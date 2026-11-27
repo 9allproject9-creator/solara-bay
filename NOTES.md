@@ -172,3 +172,36 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
   steering at the next waypoint (often the lane end 70+ m away -> lazy arcs, cars drifted across after fast corners);
   speed cap from the pursuit arc radius (sqrt(6 * R), min 6 m/s) so cars don't floor it while still pointing off-line.
   Traffic check: mean lane offset 0.06 m over 1002 samples, 0 wrong-side samples.
+
+## Round 7 (user request): realistic people with natural animation, ghost-like hit sounds
+- Safety audit before use (all passed): github.com/microsoft/Microsoft-Rocketbox is in the verified `microsoft` org,
+  not a fork, linked from the Microsoft Research blog on microsoft.com, archived (read-only) since 2022; LICENSE.md is
+  MIT since 2020-11-17 (was research-only before; GitHub-verified commit by the Microsoft Research maintainer); the
+  whole tree (3203 files, 24 GB) is data (tga/fbx/max/png) plus 6 editor import scripts we never fetch or run; no
+  security advisories. Every downloaded file (186 + 26 = 212 files, ~844 MB, kept in _rocketbox_raw/, gitignored) was
+  checked: byte size + git blob SHA-1 equal to the official tree entry, and a valid FBX / TGA / PNG / JPEG signature.
+- tools/convert.html + tools/rbconvert.js (dev server): FBX -> GLB (welded, one group per material, uint8 skin data,
+  root node scale 0.01 = cm), TGA colour maps -> WebP (1024 body, 512 head / hair / gear), 42 clips -> clips.bin
+  (53 body bones, int16 quaternions + root height; horizontal root travel dropped). Output docs/assets/people (13 MB,
+  18 avatars). server.mjs: POST /__save (docs/assets only), /assets/* served from docs/assets.
+- src/actors/realbody.js: PEOPLE loader (boot step 0.69-0.72; falls back to procedural humans if files missing),
+  pickAvatar (pools civ_m/civ_f/cop/swat/army/player/thug_*, avoids the last 4 picks so groups aren't twins),
+  RealBody per character (SkeletonUtils clone; the per-material pieces share one skeleton; proxies haR/haL/head with
+  inverse calibration offsets + 100x scale so guns / head reads behave like the procedural bones).
+  Calibration: the avatar A-pose is swung to the procedural rest pose (spine up, limbs down); because procedural rest
+  rotations are identity, each avatar bone's matched root-space rotation is its retarget offset (T = Pw * off).
+  Per frame: procedural pose (humanoid.js animate, still the state machine) -> retargeted locals; motion-capture
+  layer sampled by hand (gait phase locked to ground speed using each clip's measured planted-foot speed "eff" and
+  heel-strike offset "off" from analyzeLoco; stand idles cycle through a Deck with cross-fades; talk / angry talk /
+  texting / drunk / filming / dancing clips when standing); lower and upper body blend separately (aim / punch keep
+  mocap legs); grip curls fingers on gun / wheel; look + hit jolt added on top; root height from clips or procedural
+  hips; height correction from planted feet only (runs keep their flight phase); foot locking = 2-bone IK on each leg,
+  heel or toe pivot, ground position only, released when the leg would over-stretch or > 45 cm off; skipped > 40 m.
+  Measured planted-foot speed (median): standing 0.01, walking 0.01-0.14, running 4.5-6.5 m/s 0.06-0.16 m/s.
+  Cost: ~0.05 ms per character, ~2 ms render; 62 people median frame 15.8 ms vs 13.8 with the old bodies.
+- humanoid.js: pb/pmesh (procedural rig = animation source, hidden mesh), attachReal / setLook / dispose; looks via
+  variant.look (COP/COP_F -> cop, SOLDIER -> army, SWAT_VARIANT from 4 stars, PLAYER -> m_adult12, story LOOKS).
+  Clothing store / barber / wardrobe use REAL_MENUS when PEOPLE.ready (a look = a whole avatar).
+- Ghost sounds: bank.js vocals are now 0.1-0.3 s gritty grunts (5 formants, jitter / shimmer / vocal fry) + a plain
+  broadband exhale; death = choked grunt + breath (was a 0.6-0.85 s falling "aah-ooh" moan), scream = short yelp;
+  vocal reverb send 0.18 -> 0.05; one yelp per crowd alarm. Sustained tonal part per sound 0.03-0.22 s (was 0.3-1.3 s).

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { G } from '../core/state.js';
 import { WEAPON_BY_ID } from '../combat/weapons.js';
 import { randomVariant } from '../actors/humanoid.js';
+import { PEOPLE } from '../actors/realbody.js';
 
 const heal = (n) => (P) => { P.health = Math.min(100, P.health + n); return `체력 +${n}`; };
 const give = (id, ammo) => (P) => { P.inv.give(id, ammo); P.equip(id); return `${WEAPON_BY_ID[id].name} 구매`; };
@@ -132,6 +133,29 @@ const MENUS = {
   ],
 };
 
+// with realistic people an outfit is a whole person (Rocketbox avatars come dressed), so the boutique sells looks
+const LOOKS = [
+  ['청재킷 룩', 'm_adult12', '청재킷 + 흰 티 + 청바지 (처음 모습)', 120],
+  ['레드 헨리 셔츠', 'm_adult06', '빨간 셔츠 + 청바지', 140],
+  ['네이비 티셔츠', 'm_adult09', '프린트 티 + 청바지', 130],
+  ['트랙 재킷', 'm_adult10', '저지 재킷 + 트레이닝 바지', 160],
+  ['블랙 재킷', 'm_adult04', '재킷 + 운동화', 220],
+  ['그레이 후디', 'm_adult18', '후드티 + 검은 바지', 180],
+  ['비즈니스 정장', 'biz_m01', '정장 + 넥타이', 450],
+];
+const wearLook = (id, name) => (P) => { P.human.setLook(id); P.outfitChanged = true; return `${name}(으)로 갈아입었어요`; };
+const REAL_MENUS = {
+  clothes: LOOKS.map(([n, id, d, price]) => [n, price, d + ' · 얼굴까지 다른 인물로 바뀌어요', wearLook(id, n)]),
+  store: MENUS.store.filter((it) => it[0] !== '선글라스'),
+  barber: [
+    ['깔끔하게 다듬기', 25, '기분 전환 · 체력 +10 (겉모습은 그대로)', heal(10)],
+    ['면도 + 스타일링', 40, '기분 전환 · 체력 +20 (겉모습은 그대로)', heal(20)],
+  ],
+  safehouse: [...MENUS.safehouse.slice(0, 2),
+    ['옷장 (랜덤 코디)', 0, '무료로 갈아입기 · 얼굴까지 바뀌어요', (P) => { const l = LOOKS[Math.floor(Math.random() * LOOKS.length)]; return wearLook(l[1], l[0])(P); }]],
+};
+const menuFor = (key) => (PEOPLE.ready && REAL_MENUS[key]) || MENUS[key] || [];
+
 export function saveGame(quiet = false) {
   const P = G.player;
   const data = {
@@ -183,7 +207,7 @@ export class ShopUI {
   render() {
     const s = this.shop, P = G.player;
     if (!s) return;
-    const items = MENUS[s.menu || s.kind] || [];
+    const items = menuFor(s.menu || s.kind);
     this.el.innerHTML = `<div class="shop-card">
       <div class="shop-head"><h3>${s.name}</h3><span class="shop-money">$${Math.floor(P.money).toLocaleString('en-US')}</span></div>
       <div class="ph-list">${items.map(([n, price, desc], i) => `<button class="ph-item" data-i="${i}"><span>${n}<small>${desc}</small></span><span>${price ? '$' + price.toLocaleString('en-US') : '무료'}</span></button>`).join('')}</div>
@@ -193,7 +217,7 @@ export class ShopUI {
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.close) { G.closeUI(); return; }
-    const item = (MENUS[this.shop.menu || this.shop.kind] || [])[+b.dataset.i];
+    const item = menuFor(this.shop.menu || this.shop.kind)[+b.dataset.i];
     if (!item) return;
     const [name, price, , fn] = item;
     const P = G.player;

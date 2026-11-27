@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Rocketbox converter</title>
+<!-- Dev tool (served by `npm run dev`): turns the Microsoft Rocketbox FBX/TGA files in _rocketbox_raw/ into the
+     small game assets in assets/people/. Driven from the browser console / automation via window.RB. -->
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+</head>
+<body style="background:#222;color:#ddd;font:14px sans-serif">
+<p>Rocketbox converter — use window.RB from the console.</p>
+<script type="module">
+import * as THREE from 'three';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { TGALoader } from 'three/addons/loaders/TGALoader.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as CONV from './rbconvert.js';
+
+const manager = new THREE.LoadingManager();
+manager.addHandler(/\.tga$/i, new TGALoader(manager));
+// textures are resolved by the converter itself (only the colour maps were downloaded)
+manager.setURLModifier((url) => (/\.(tga|png|jpg|dds)$/i.test(url) ? 'data:,' : url));
+
+window.RB = { THREE, FBXLoader, TGALoader, GLTFExporter, GLTFLoader, manager, CONV,
+  loadFBX: (url) => new Promise((res, rej) => new FBXLoader(manager).load(url, res, undefined, rej)),
+  loadTGA: (url) => new Promise((res, rej) => new TGALoader().load(url, res, undefined, rej)),
+  async save(path, data) {
+    const body = data instanceof Blob ? data : new Blob([data]);
+    const r = await fetch('/__save?path=' + encodeURIComponent(path), { method: 'POST', body });
+    if (!r.ok) throw new Error('save failed ' + r.status);
+    return body.size;
+  },
+};
+document.body.dataset.ready = '1';
+</script>
+</body>
+</html>

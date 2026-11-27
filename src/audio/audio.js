@@ -219,9 +219,10 @@ export class AudioSys {
     this.vocT.push(now);
     const src = ctx.createBufferSource(); src.buffer = list[Math.floor(Math.random() * list.length)];
     src.playbackRate.value = rand(0.93, 1.07);
-    const g = ctx.createGain(); g.gain.value = clamp(1.15 - d / 75, 0.2, 1) * (kind === 'scream' ? 0.75 : 0.85);
+    const g = ctx.createGain(); g.gain.value = clamp(1.15 - d / 75, 0.2, 1) * (kind === 'scream' ? 0.6 : 0.85);
     src.connect(g); g.connect(this.out(x, y, z, x === undefined));
-    const send = ctx.createGain(); send.gain.value = 0.18; g.connect(send); send.connect(this.verbIn);
+    // only a touch of street reverb: long tails on a voice are what made it sound like a ghost
+    const send = ctx.createGain(); send.gain.value = 0.05; g.connect(send); send.connect(this.verbIn);
     src.start(now + (d / 343));
   }
   gunshotSynth(kind, x, y, z, isPlayer) {

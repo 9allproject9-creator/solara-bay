@@ -1,0 +1,561 @@
+// Realistic people: Microsoft Rocketbox avatars (MIT licence, see assets/people/LICENSE.txt).
+// Walking, running, standing, talking, texting, filming, dancing and cheering come from motion-capture clips,
+// sampled and blended here with the gait phase locked to the real ground speed (no foot sliding). Everything
+// else - aiming, punching, driving, car-jacking, cowering, lying down, swimming, jumping, scripted poses - comes
+// from the procedural animator in humanoid.js, retargeted bone by bone onto the avatar skeleton. Upper and lower
+// body blend separately (aim / punch while walking), feet are kept on the ground, gun hands grip.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { atmoMat } from '../engine/shaderlib.js';
+import { clamp, damp } from '../core/math.js';
+import { G } from '../core/state.js';
+
+const BASE = 'assets/people/';
+export const AVATARS = {
+  f_adult01: 'f', f_adult04: 'f', f_adult08: 'f', f_adult12: 'f', f_party02: 'f', biz_f01: 'f',
+  m_adult04: 'm', m_adult06: 'm', m_adult09: 'm', m_adult10: 'm', m_adult12: 'm', m_adult18: 'm',
+  biz_m01: 'm', biz_m04: 'm', cop_m01: 'm', cop_m03: 'm', swat_m02: 'm', army_m01: 'm',
+};
+const POOLS = {
+  civ_f: ['f_adult01', 'f_adult04', 'f_adult08', 'f_adult12', 'f_party02', 'biz_f01'],
+  civ_m: ['m_adult04', 'm_adult06', 'm_adult09', 'm_adult10', 'm_adult18', 'biz_m01', 'biz_m04'],
+  cop: ['cop_m01', 'cop_m03'], swat: ['swat_m02'], army: ['army_m01'], player: ['m_adult12'],
+  thug_suit: ['m_adult18', 'm_adult06'], thug_street: ['m_adult18', 'm_adult06'], thug_dock: ['m_adult09', 'm_adult06'],
+};
+export const PEOPLE = { ready: false, failed: false, av: {}, clips: {}, relaxed: {} };
+
+// recent picks are avoided, so friends spawned together (and crowds) aren't identical twins
+const recent = [];
+export function pickAvatar(look, sex) {
+  if (look && AVATARS[look]) return look;
+  const pool = POOLS[look] || POOLS[sex === 'f' ? 'civ_f' : 'civ_m'];
+  const fresh = pool.filter((id) => !recent.includes(id));
+  const list = fresh.length ? fresh : pool;
+  const id = list[Math.floor(Math.random() * list.length)];
+  recent.push(id); if (recent.length > 4) recent.shift();
+  return id;
+}
+
+// procedural bone -> avatar bone (Spine and Spine1 both follow the procedural "spine")
+const MAP = [['hips', 'Bip01_Pelvis'], ['spine', 'Bip01_Spine'], ['spine', 'Bip01_Spine1'], ['chest', 'Bip01_Spine2'], ['neck', 'Bip01_Neck'], ['head', 'Bip01_Head'],
+  ['uaL', 'Bip01_L_UpperArm'], ['faL', 'Bip01_L_Forearm'], ['haL', 'Bip01_L_Hand'], ['uaR', 'Bip01_R_UpperArm'], ['faR', 'Bip01_R_Forearm'], ['haR', 'Bip01_R_Hand'],
+  ['thL', 'Bip01_L_Thigh'], ['shinL', 'Bip01_L_Calf'], ['ftL', 'Bip01_L_Foot'], ['thR', 'Bip01_R_Thigh'], ['shinR', 'Bip01_R_Calf'], ['ftR', 'Bip01_R_Foot']];
+// the procedural rig's chain (parent of each bone), to get its root-space rotations
+const PCHAIN = [['hips', null], ['spine', 'hips'], ['chest', 'spine'], ['neck', 'chest'], ['head', 'neck'], ['uaL', 'chest'], ['faL', 'uaL'], ['haL', 'faL'],
+  ['uaR', 'chest'], ['faR', 'uaR'], ['haR', 'faR'], ['thL', 'hips'], ['shinL', 'thL'], ['ftL', 'shinL'], ['thR', 'hips'], ['shinR', 'thR'], ['ftR', 'shinR']];
+const UP = new THREE.Vector3(0, 1, 0), DOWN = new THREE.Vector3(0, -1, 0);
+// bring the avatar's A-pose to the procedural rest pose (spine straight up, arms and legs straight down)
+const ALIGN = [['Bip01_Pelvis', 'Bip01_Spine', UP], ['Bip01_Spine', 'Bip01_Spine1', UP], ['Bip01_Spine1', 'Bip01_Spine2', UP], ['Bip01_Spine2', 'Bip01_Neck', UP], ['Bip01_Neck', 'Bip01_Head', UP],
+  ['Bip01_L_UpperArm', 'Bip01_L_Forearm', DOWN], ['Bip01_L_Forearm', 'Bip01_L_Hand', DOWN], ['Bip01_R_UpperArm', 'Bip01_R_Forearm', DOWN], ['Bip01_R_Forearm', 'Bip01_R_Hand', DOWN],
+  ['Bip01_L_Thigh', 'Bip01_L_Calf', DOWN], ['Bip01_L_Calf', 'Bip01_L_Foot', DOWN], ['Bip01_R_Thigh', 'Bip01_R_Calf', DOWN], ['Bip01_R_Calf', 'Bip01_R_Foot', DOWN]];
+const LOWER = new Set(['Bip01', 'Bip01_Pelvis', 'Bip01_L_Thigh', 'Bip01_L_Calf', 'Bip01_L_Foot', 'Bip01_L_Toe0', 'Bip01_R_Thigh', 'Bip01_R_Calf', 'Bip01_R_Foot', 'Bip01_R_Toe0']);
+const LOCO = {
+  m: ['m_walk_stroll_01', 'm_walk_neutral_01', 'm_walk_neutral', 'm_run_neutral_01', 'm_run_fast_01'],
+  f: ['f_walk_stroll_01', 'f_walk_neutral_01', 'f_walk_neutral', 'f_run_neutral_01', 'f_run_fast_01'],
+};
+const IDLES = ['idle_neutral_01', 'idle_neutral_02', 'idle_neutral_03', 'idle_waiting_01', 'idle_look_around_01'];
+// poses played from motion capture (the rest - cheering with arms up, kneeling, guard... - stay procedural:
+// the Rocketbox cheer is a polite clap, too mild for a street-fight crowd)
+const POSE_CLIP = { film: 'take_picture', dance: 'dancing_neutral' };
+
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
+
+// ------------------------------------------------------------------ loading ------------------------------------------------------------------
+const skinPatch = (sh) => {
+  // a little warmth where light would scatter under the skin
+  sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vec3(0.035, 0.010, 0.005);');
+};
+function makeMaterials(id, roles, tl) {
+  const mats = {};
+  for (const r of roles) {
+    const tex = tl.load(BASE + id + '_' + r + '.webp');
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const hair = r === 'opacity';
+    const hard = r === 'equipment' || r === 'helmet' || r === 'pistol' || r === 'combat_knife';
+    const m = new THREE.MeshStandardMaterial({ name: r, map: tex, roughness: r === 'head' ? 0.6 : hard ? 0.55 : 0.84, metalness: r === 'pistol' || r === 'combat_knife' ? 0.5 : 0 });
+    if (hair) { m.alphaTest = 0.42; m.side = THREE.DoubleSide; m.alphaToCoverage = true; }
+    atmoMat(m, hair ? 'rb_hair' : r === 'head' ? 'rb_skin' : 'rb_cloth', r === 'head' ? skinPatch : null);
+    mats[r] = m;
+  }
+  return mats;
+}
+
+function prepareAvatar(id, gltf, tl) {
+  const scene = gltf.scene;
+  // glTF splits the multi-material mesh into one skinned mesh per material (body, head, hair, gear...)
+  const meshes = [];
+  scene.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
+  const roles = [...new Set(meshes.flatMap((m) => (Array.isArray(m.material) ? m.material : [m.material]).map((x) => x.name)))];
+  const mats = makeMaterials(id, roles, tl);
+  for (const m of meshes) m.material = Array.isArray(m.material) ? m.material.map((x) => mats[x.name]) : mats[m.material.name];
+  // (the skeleton root Bip01 skins no vertices, so it comes back as a plain node rather than a Bone)
+  const byName = {};
+  scene.traverse((o) => { if (o.name && o.name.startsWith('Bip01')) byName[o.name] = o; });
+  // body bones in parent-first order (facial bones are left at their bind pose)
+  const order = [], parent = [];
+  const walk = (b, pi) => {
+    if (!PEOPLE.bodySet.has(b.name)) return;
+    const i = order.length; order.push(b.name); parent.push(pi);
+    for (const c of b.children) walk(c, i);
+  };
+  walk(byName.Bip01, -1);
+  const bindQ = order.map((n) => byName[n].quaternion.clone());
+  const bindP = order.map((n) => byName[n].position.clone());
+  const av = { id, sex: AVATARS[id], scene, mats, order, parent, bindQ, bindP, index: Object.fromEntries(order.map((n, i) => [n, i])) };
+  av.leg = byName.Bip01_L_Calf.position.length() + byName.Bip01_L_Foot.position.length();
+  // avatar space = the node holding Bip01 (centimetres; that node carries the 0.01 scale)
+  const space = byName.Bip01.parent;
+  scene.updateMatrixWorld(true);
+  av.unit = space.getWorldScale(_v).x;
+  const ly = (n) => space.worldToLocal(byName[n].getWorldPosition(_v)).y;
+  av.pelvisY = byName.Bip01.position.y;
+  av.footY = ly('Bip01_L_Foot'); av.toeY = ly('Bip01_L_Toe0');
+  calibrate(av);
+  return av;
+}
+
+// match the avatar's A-pose to the procedural rest pose; the procedural rest rotations are all identity, so the
+// avatar bones' matched root-space rotations ARE the retargeting offsets
+function calibrate(av) {
+  const root = cloneSkinned(av.scene);
+  root.scale.setScalar(1); root.position.set(0, 0, 0); root.quaternion.identity();
+  root.updateMatrixWorld(true);
+  const get = (n) => root.getObjectByName(n);
+  for (const [a, b, dir] of ALIGN) {
+    const A = get(a), B = get(b);
+    if (!A || !B) continue;
+    const d = B.getWorldPosition(_v2).sub(A.getWorldPosition(_v));
+    if (d.length() < 0.005) continue; // world units are metres here (the avatar node carries the 0.01 scale)
+    d.normalize();
+    const nw = _q.setFromUnitVectors(d, dir).multiply(A.getWorldQuaternion(_q2));
+    A.quaternion.copy(A.parent.getWorldQuaternion(_q3).invert().multiply(nw));
+    A.updateMatrixWorld(true);
+  }
+  av.off = {};
+  for (const [, r] of MAP) av.off[r] = get(r).getWorldQuaternion(new THREE.Quaternion());
+  av.neutral = av.order.map((n) => get(n).quaternion.clone());
+}
+
+function decodeClips(hdr, bin) {
+  const B = hdr.bones.length;
+  for (const c of hdr.clips) {
+    const rot = new Int16Array(bin, c.offset, c.frames * B * 4);
+    const rootY = new Int16Array(bin, c.offset + c.frames * B * 8, c.frames);
+    PEOPLE.clips[c.name] = { ...c, B, rot, rootY, period: (c.frames - 1) / c.fps };
+  }
+}
+
+// For each walk / run clip, on a reference avatar:
+//  off = normalised time of the left heel strike (left foot furthest forward), so all clips play in step;
+//  eff = the speed the planted foot actually slides back under the body (m/s). That - not the clip's recorded
+//        root travel - is the ground speed the clip must be played at for the feet to stay put.
+function analyzeLoco(av, clip) {
+  const root = cloneSkinned(av.scene);
+  root.scale.setScalar(1); root.updateMatrixWorld(true);
+  const bones = av.order.map((n) => root.getObjectByName(n));
+  const space = bones[0].parent;
+  const hb = PEOPLE.hdrIndex, F = clip.frames - 1;
+  const feet = ['L', 'R'].map((s) => ({ ft: root.getObjectByName(`Bip01_${s}_Foot`), toe: root.getObjectByName(`Bip01_${s}_Toe0`), p: [] }));
+  const pel = root.getObjectByName('Bip01_Pelvis');
+  let best = -1e9, bf = 0;
+  for (let f = 0; f < F; f++) {
+    for (let i = 0; i < bones.length; i++) {
+      const k = hb[av.order[i]]; if (k === undefined) continue;
+      const o = (f * clip.B + k) * 4, R = clip.rot;
+      bones[i].quaternion.set(R[o], R[o + 1], R[o + 2], R[o + 3]).normalize();
+    }
+    bones[0].position.y = clip.rootY[f] * 0.1;
+    root.updateMatrixWorld(true);
+    for (const ft of feet) ft.p.push([space.worldToLocal(ft.ft.getWorldPosition(new THREE.Vector3())), space.worldToLocal(ft.toe.getWorldPosition(new THREE.Vector3()))]);
+    const z = feet[0].ft.getWorldPosition(_v).z - pel.getWorldPosition(_v2).z;
+    if (z > best) { best = z; bf = f; }
+  }
+  // a foot is planted when its heel or toes are near the ground AND it slides back with the ground; height alone
+  // also catches a heel skimming forward low in a running swing
+  const back = [], lowA = [];
+  for (const ft of feet) {
+    const minH = Math.min(...ft.p.map((p) => p[0].y)), minT = Math.min(...ft.p.map((p) => p[1].y));
+    const b = [], lo = [];
+    for (let i = 0; i < F; i++) {
+      const j = (i + 1) % F;
+      const heel = ft.p[i][0].y < minH + 2.5, toe = ft.p[i][1].y < minT + 2.5;
+      const k = heel ? 0 : 1;
+      b.push(-(ft.p[j][k].z - ft.p[i][k].z) * clip.fps); lo.push(heel || toe);
+    }
+    back.push(b); lowA.push(lo);
+  }
+  const vs = [];
+  for (let s = 0; s < 2; s++) for (let i = 0; i < F; i++) if (lowA[s][i] && back[s][i] > 0) vs.push(back[s][i]);
+  vs.sort((a, b) => a - b);
+  const effCm = vs.length ? vs[Math.floor(vs.length * 0.6)] : clip.speed * 100;
+  const contact = [0, 1].map((s) => {
+    const c = new Float32Array(F + 1);
+    for (let i = 0; i < F; i++) c[i] = lowA[s][i] && back[s][i] > effCm * 0.45 ? 1 : 0;
+    c[F] = c[0];
+    return c;
+  });
+  return { off: bf / F, eff: Math.max(0.2, effCm / 100), contact };
+}
+
+export async function loadPeople(progress) {
+  try {
+    const [hdr, bin] = await Promise.all([fetch(BASE + 'clips.json').then((r) => { if (!r.ok) throw new Error('clips.json ' + r.status); return r.json(); }), fetch(BASE + 'clips.bin').then((r) => r.arrayBuffer())]);
+    PEOPLE.bodySet = new Set(hdr.bones);
+    PEOPLE.hdrIndex = Object.fromEntries(hdr.bones.map((n, i) => [n, i]));
+    decodeClips(hdr, bin);
+    const loader = new GLTFLoader(), tl = new THREE.TextureLoader();
+    const ids = Object.keys(AVATARS);
+    let done = 0;
+    await Promise.all(ids.map(async (id) => {
+      const gltf = await loader.loadAsync(BASE + id + '.glb');
+      PEOPLE.av[id] = prepareAvatar(id, gltf, tl);
+      done++; if (progress) progress(done / ids.length);
+    }));
+    // relaxed hands (from a standing clip) and the gait offsets, per sex
+    for (const sex of ['m', 'f']) {
+      const av = PEOPLE.av[sex === 'm' ? 'm_adult12' : 'f_adult01'];
+      const c = PEOPLE.clips[sex + '_idle_neutral_01'];
+      const rel = {};
+      for (const n of av.order) if (/Finger/.test(n)) { const k = PEOPLE.hdrIndex[n]; const R = c.rot; rel[n] = new THREE.Quaternion(R[k * 4], R[k * 4 + 1], R[k * 4 + 2], R[k * 4 + 3]).normalize(); }
+      PEOPLE.relaxed[sex] = rel;
+      PEOPLE.refLeg = PEOPLE.refLeg || {};
+      PEOPLE.refLeg[sex] = av.leg;
+      for (const name of LOCO[sex]) Object.assign(PEOPLE.clips[name], analyzeLoco(av, PEOPLE.clips[name]));
+    }
+    PEOPLE.ready = true;
+  } catch (e) {
+    console.warn('realistic people unavailable, using procedural humans', e);
+    PEOPLE.failed = true;
+    PEOPLE.error = String((e && e.stack) || e);
+  }
+  return PEOPLE.ready;
+}
+
+// ------------------------------------------------------------------ one character ------------------------------------------------------------------
+// a clip "deck": plays one clip at a time, cross-fading into the next pick when the current one ends
+class Deck {
+  constructor(names) { this.names = names; this.cur = null; this.t = 0; this.prev = null; this.pt = 0; this.fade = 1; }
+  pick() { const n = this.names.filter((x) => !this.cur || x !== this.cur.name); return PEOPLE.clips[n[Math.floor(Math.random() * n.length)]] || this.cur; }
+  update(dt, active) {
+    if (!this.cur) { this.cur = this.pick(); this.t = Math.random() * (this.cur.period * 0.6); }
+    if (!active) return;
+    this.t += dt; this.pt += dt; this.fade = Math.min(1, this.fade + dt / 0.6);
+    if (this.t > this.cur.period - 0.65) { this.prev = this.cur; this.pt = this.t; this.cur = this.pick(); this.t = 0; this.fade = 0; }
+  }
+  emit(out, w) {
+    if (w <= 0.001 || !this.cur) return;
+    out.push([this.cur, this.t, w * this.fade]);
+    if (this.fade < 1 && this.prev) out.push([this.prev, Math.min(this.pt, this.prev.period), w * (1 - this.fade)]);
+  }
+}
+
+export class RealBody {
+  constructor(id, human) {
+    const av = PEOPLE.av[id];
+    this.av = av; this.id = id; this.sex = av.sex; this.human = human;
+    this.scene = cloneSkinned(av.scene);
+    this.scene.name = 'real_' + id;
+    const byName = {};
+    const meshes = [];
+    this.scene.traverse((o) => {
+      if (o.isSkinnedMesh) meshes.push(o);
+      if (o.name && o.name.startsWith('Bip01')) byName[o.name] = o;
+    });
+    // the per-material pieces share one skeleton (one bone texture to update instead of several)
+    for (const m of meshes) {
+      if (m !== meshes[0]) { m.skeleton.dispose(); m.bind(meshes[0].skeleton, m.bindMatrix); }
+      m.castShadow = true; m.receiveShadow = true;
+      m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 95, 0), 150);
+    }
+    this.meshes = meshes;
+    // what the rest of the game sees as "the mesh" (shadow on/off, skeleton disposal)
+    this.mesh = {
+      get castShadow() { return meshes[0].castShadow; },
+      set castShadow(v) { for (const m of meshes) m.castShadow = v; },
+      skeleton: { dispose: () => meshes[0].skeleton.dispose() },
+    };
+    this.byName = byName;
+    this.bones = av.order.map((n) => byName[n]);
+    this.n = this.bones.length;
+    this.lower = av.order.map((n) => LOWER.has(n));
+    this.isFinger = av.order.map((n) => /Finger/.test(n));
+    this.rightFinger = av.order.map((n) => /_R_Finger/.test(n));
+    this.leftFinger = av.order.map((n) => /_L_Finger/.test(n));
+    this.mapped = av.order.map((n) => { const m = MAP.find((x) => x[1] === n); return m ? m[0] : null; });
+    this.relaxed = av.order.map((n) => PEOPLE.relaxed[this.sex][n] || null);
+    this.fist = av.order.map((n, i) => {
+      const r = this.relaxed[i]; if (!r) return null;
+      // bend axis = the way the relaxed finger already curls from the straight bind pose
+      const d = _q.copy(av.bindQ[i]).invert().multiply(r);
+      const ang = 2 * Math.acos(clamp(Math.abs(d.w), 0, 1));
+      const axis = ang > 0.05 ? _v.set(d.x, d.y, d.z).normalize().multiplyScalar(d.w < 0 ? -1 : 1) : _v.set(0, 0, 1);
+      const thumb = /Finger0/.test(n), tip = /Finger\d2$/.test(n), mid = /Finger\d1$/.test(n);
+      const extra = thumb ? (tip ? 0.35 : mid ? 0.45 : 0.25) : tip ? 0.75 : mid ? 1.2 : 1.05;
+      return r.clone().multiply(new THREE.Quaternion().setFromAxisAngle(axis, extra));
+    });
+    // scratch
+    this.T = av.order.map(() => new THREE.Quaternion());      // procedural targets (root space)
+    this.F = av.order.map(() => new THREE.Quaternion());      // final pose (root space)
+    this.P = av.order.map(() => new THREE.Vector3());         // final positions (root space, cm) for the leg chains
+    this.acc = new Float32Array(this.n * 4);
+    this.pw = {};
+    for (const [p] of PCHAIN) this.pw[p] = new THREE.Quaternion();
+    // blend state
+    this.wLo = 1; this.wUp = 1; this.phase = Math.random(); this.gOff = 0; this.grip = 0; this.gripL = 0;
+    this.wTalk = 0; this.wPhone = 0; this.wPose = 0; this.wDrunk = 0; this.poseClip = null; this.poseT = 0;
+    this.idle = new Deck(IDLES.map((x) => this.sex + '_' + x));
+    this.talk = new Deck([this.sex + '_gestic_talk_neutral_01']);
+    this.angry = new Deck([this.sex + '_gestic_talk_excited_01']);
+    this.phone = new Deck([this.sex + '_cell_phone_textmessage']);
+    this.drunk = new Deck([this.sex + '_idle_drunk_01']);
+    this.loco = LOCO[this.sex].map((n) => PEOPLE.clips[n]);
+    this.ratio = av.leg / (this.loco[0].leg || av.leg);
+    // ground speed of each walk / run clip for this avatar (longer legs cover more ground per step)
+    this.ls = this.loco.map((c) => c.eff * (av.leg / PEOPLE.refLeg[this.sex]));
+    // attachment points that behave like the procedural bones (same orientation, metre scale)
+    const proxy = (bn, pn) => {
+      const o = new THREE.Object3D(); o.name = 'proxy_' + pn;
+      o.quaternion.copy(av.off[bn]).invert();
+      o.scale.setScalar(1 / av.unit);
+      byName[bn].add(o); return o;
+    };
+    this.proxy = { haR: proxy('Bip01_R_Hand', 'haR'), haL: proxy('Bip01_L_Hand', 'haL'), head: proxy('Bip01_Head', 'head') };
+    this.outs = [];
+    this.cL = 0; this.cR = 0; this.moveW = 0;
+    this.locks = [0, 1].map(() => ({ on: false, w: 0, pos: new THREE.Vector3() }));
+    this.legIx = ['L', 'R'].map((s) => [`Bip01_${s}_Thigh`, `Bip01_${s}_Calf`, `Bip01_${s}_Foot`, `Bip01_${s}_Toe0`].map((n) => av.index[n]));
+  }
+
+  setHeadVisible(v) { this.byName.Bip01_Head.scale.setScalar(v ? 1 : 0.0001); }
+
+  dispose() {
+    if (this.meshes[0] && this.meshes[0].skeleton) this.meshes[0].skeleton.dispose();
+    this.scene.removeFromParent();
+  }
+
+  // sample the active clips into this.acc (summed, hemisphere-aligned quaternions) and return the root height (cm)
+  sample(list) {
+    const acc = this.acc, av = this.av, hi = PEOPLE.hdrIndex;
+    acc.fill(0);
+    let wsum = 0, ry = 0;
+    for (const [c, t0, w] of list) {
+      let ft = t0 * c.fps;
+      if (c.loop) { const P = c.frames - 1; ft %= P; if (ft < 0) ft += P; } else ft = clamp(ft, 0, c.frames - 1);
+      const f0 = Math.floor(ft), f1 = Math.min(c.frames - 1, f0 + 1), a = ft - f0, R = c.rot, B = c.B;
+      for (let i = 0; i < this.n; i++) {
+        const k = hi[av.order[i]];
+        const o0 = (f0 * B + k) * 4, o1 = (f1 * B + k) * 4;
+        let x1 = R[o1], y1 = R[o1 + 1], z1 = R[o1 + 2], w1 = R[o1 + 3];
+        const x0 = R[o0], y0 = R[o0 + 1], z0 = R[o0 + 2], w0 = R[o0 + 3];
+        if (x0 * x1 + y0 * y1 + z0 * z1 + w0 * w1 < 0) { x1 = -x1; y1 = -y1; z1 = -z1; w1 = -w1; }
+        let x = x0 + (x1 - x0) * a, y = y0 + (y1 - y0) * a, z = z0 + (z1 - z0) * a, ww = w0 + (w1 - w0) * a;
+        const inv = w / (Math.hypot(x, y, z, ww) || 1);
+        x *= inv; y *= inv; z *= inv; ww *= inv;
+        const j = i * 4;
+        if (acc[j] * x + acc[j + 1] * y + acc[j + 2] * z + acc[j + 3] * ww < 0) { x = -x; y = -y; z = -z; ww = -ww; }
+        acc[j] += x; acc[j + 1] += y; acc[j + 2] += z; acc[j + 3] += ww;
+      }
+      ry += (c.rootY[f0] + (c.rootY[f1] - c.rootY[f0]) * a) * 0.1 * w;
+      wsum += w;
+    }
+    return wsum > 0 ? (ry / wsum) * this.ratio : this.av.pelvisY;
+  }
+
+  update(dt, Pm, s, human) {
+    const av = this.av;
+    const spd = Pm.speed || 0;
+    // ---- how much of the body follows motion capture ----
+    const poseName = Pm.pose || null;
+    const clipPose = poseName && POSE_CLIP[poseName];
+    const procPose = poseName && !clipPose ? s.poseW : 0;
+    const block = Math.max(s.sitW, s.cowerW, s.downW, s.swimW, s.airW, s.act ? s.actW : 0, procPose);
+    const fullT = clamp(1 - block * 1.6, 0, 1);
+    const upT = fullT * (1 - Math.max(s.aimW, s.punch >= 0 ? 1 : 0));
+    this.wLo = damp(this.wLo, fullT, 12, dt);
+    this.wUp = damp(this.wUp, upT, 14, dt);
+    const mocap = this.wLo > 0.002 || this.wUp > 0.002;
+
+    // ---- motion capture layer ----
+    let rootY = av.pelvisY;
+    if (mocap) {
+      const out = this.outs; out.length = 0;
+      const L = this.loco, ls = this.ls;
+      // speed axis: idle -> stroll -> walk -> brisk walk -> run -> sprint
+      const stand = clamp(1 - spd / 0.38, 0, 1);
+      const moveW = this.moveW = 1 - stand;
+      if (moveW > 0.001) {
+        let i = 0;
+        while (i < L.length - 2 && spd > ls[i + 1]) i++;
+        const a = ls[i], b = ls[i + 1];
+        const k = clamp((spd - a) / Math.max(0.01, b - a), 0, 1);
+        const strideA = ls[i] * L[i].period, strideB = ls[i + 1] * L[i + 1].period;
+        const stride = strideA + (strideB - strideA) * k;
+        this.phase = (this.phase + (dt * Math.max(spd, 0.25)) / stride) % 1;
+        const pa = (this.phase + L[i].off) % 1, pb2 = (this.phase + L[i + 1].off) % 1;
+        if (k < 0.999) out.push([L[i], pa * L[i].period, moveW * (1 - k)]);
+        if (k > 0.001) out.push([L[i + 1], pb2 * L[i + 1].period, moveW * k]);
+        // which feet are planted right now (for foot locking)
+        const cAt = (c, p, f) => { const x = p * (c.frames - 1), f0 = Math.floor(x); return c.contact[f][f0] + (c.contact[f][Math.min(c.frames - 1, f0 + 1)] - c.contact[f][f0]) * (x - f0); };
+        this.cL = moveW * ((1 - k) * cAt(L[i], pa, 0) + k * cAt(L[i + 1], pb2, 0));
+        this.cR = moveW * ((1 - k) * cAt(L[i], pa, 1) + k * cAt(L[i + 1], pb2, 1));
+      } else { this.cL = 0; this.cR = 0; }
+      // standing: idle, or a clip that fits what the character is doing
+      const standing = spd < 0.5;
+      this.wTalk = damp(this.wTalk, standing && s.talk > 0 ? 1 : 0, 6, dt);
+      const phoneOn = (Pm.idleStyle !== undefined ? Pm.idleStyle : s.idleStyle) === 1;
+      this.wPhone = damp(this.wPhone, standing && phoneOn && s.talk <= 0 ? 1 : 0, 4, dt);
+      if (clipPose && (!this.poseClip || this.poseClip.name !== this.sex + '_' + clipPose)) { this.poseClip = PEOPLE.clips[this.sex + '_' + clipPose]; this.poseT = 0; }
+      this.wPose = damp(this.wPose, clipPose ? s.poseW : 0, 6, dt);
+      this.wDrunk = damp(this.wDrunk, Pm.drunk ? 1 : 0, 3, dt);
+      const special = Math.min(1, this.wTalk + this.wPhone + this.wPose + this.wDrunk);
+      const idleW = stand * (1 - special);
+      this.idle.update(dt, idleW > 0.001); this.idle.emit(out, idleW);
+      const tw = stand * this.wTalk;
+      if (s.angry > 0) { this.angry.update(dt, tw > 0.001); this.angry.emit(out, tw); } else { this.talk.update(dt, tw > 0.001); this.talk.emit(out, tw); }
+      this.phone.update(dt, this.wPhone > 0.001); this.phone.emit(out, stand * this.wPhone * (1 - this.wTalk));
+      this.drunk.update(dt, this.wDrunk > 0.001); this.drunk.emit(out, stand * this.wDrunk * (1 - this.wTalk) * (1 - this.wPhone));
+      if (this.poseClip && this.wPose > 0.001) {
+        this.poseT += dt;
+        if (this.poseT > this.poseClip.period) this.poseT -= this.poseClip.period * 0.7; // keep going
+        out.push([this.poseClip, this.poseT, this.wPose]);
+      }
+      rootY = this.sample(out);
+    }
+
+    // ---- procedural layer, retargeted ----
+    const pb = human.pb, pw = this.pw;
+    for (const [p, par] of PCHAIN) { const q = pw[p].copy(pb[p].quaternion); if (par) q.premultiply(pw[par]); }
+    const n = this.n, T = this.T, F = this.F, Pp = this.P, bones = this.bones, acc = this.acc;
+    const gripR = this.grip = damp(this.grip, human.bones.haR && human.bones.haR.children.length ? 1 : 0, 10, dt);
+    const gripL = this.gripL = damp(this.gripL, (s.aimW > 0.5 && s.twoHand > 0.5) || (s.sitW > 0.5 && !Pm.bench) ? 1 : 0, 8, dt);
+    const look = this.wUp > 0.01 ? s.look * this.wUp : 0;
+    const hit = s.hit * this.wUp;
+    for (let i = 0; i < n; i++) {
+      const pi = av.parent[i];
+      const m = this.mapped[i];
+      // procedural target in root space
+      if (m) T[i].copy(pw[m]).multiply(av.off[av.order[i]]);
+      else if (this.relaxed[i]) T[i].copy(pi >= 0 ? T[pi] : _q.identity()).multiply(this.relaxed[i]);
+      else T[i].copy(pi >= 0 ? T[pi] : _q.identity()).multiply(av.neutral[i]);
+      // procedural local
+      const local = _q2.copy(pi >= 0 ? T[pi] : _q.identity()).invert().multiply(T[i]);
+      // blend with motion capture
+      const w = this.lower[i] ? this.wLo : this.wUp;
+      if (mocap && w > 0.001) {
+        const j = i * 4;
+        _q3.set(acc[j], acc[j + 1], acc[j + 2], acc[j + 3]);
+        if (_q3.lengthSq() > 1e-8) { _q3.normalize(); local.slerp(_q3, w); }
+      }
+      // hands: grip the gun / wheel
+      if (this.isFinger[i]) {
+        const g = this.rightFinger[i] ? gripR : this.leftFinger[i] ? gripL : 0;
+        if (g > 0.01 && this.fist[i]) local.slerp(this.fist[i], g);
+      }
+      // final root-space rotation, plus the additive head turn and hit jolt on top of motion capture
+      F[i].copy(pi >= 0 ? F[pi] : _q.identity()).multiply(local);
+      const name = av.order[i];
+      if ((look !== 0 || hit > 0.01) && (name === 'Bip01_Neck' || name === 'Bip01_Head' || name === 'Bip01_Spine2')) {
+        const yaw = name === 'Bip01_Spine2' ? look * 0.18 : look * 0.36;
+        const pitch = name === 'Bip01_Spine2' ? -hit * 0.25 : name === 'Bip01_Head' ? -hit * 0.3 : 0;
+        _q3.setFromAxisAngle(UP, yaw);
+        if (pitch) _q3.multiply(_q.setFromAxisAngle(_v.set(1, 0, 0), pitch));
+        F[i].premultiply(_q3);
+        local.copy(pi >= 0 ? _q.copy(F[pi]).invert() : _q.identity()).multiply(F[i]);
+      }
+      bones[i].quaternion.copy(local);
+    }
+
+    // ---- root: height from the clips / the procedural hips, then keep the feet on the ground ----
+    const procY = av.pelvisY * (pb.hips.position.y / human.baseHipY);
+    let y = procY + (rootY - procY) * this.wLo;
+    const root = bones[0];
+    root.position.set(av.bindP[0].x + pb.hips.position.x * 100 * (1 - this.wLo), y, av.bindP[0].z);
+    const ground = 1 - Math.max(s.sitW, s.downW, s.swimW, s.airW);
+    if (ground > 0.01) {
+      // forward kinematics for the two leg chains only (cheap), in avatar space (cm)
+      Pp[0].copy(root.position);
+      for (let i = 1; i < n; i++) {
+        if (!this.lower[i] && av.order[i] !== 'Bip01_Spine') continue;
+        const pi = av.parent[i];
+        Pp[i].copy(av.bindP[i]).applyQuaternion(F[pi]).add(Pp[pi]);
+      }
+      // height correction from the planted foot only (both feet when standing): a running stride must still
+      // leave the ground between steps, so in a flight phase the correction just holds
+      let minY = 1e9;
+      const both = !mocap || this.moveW < 0.5;
+      for (let s = 0; s < 2; s++) {
+        if (!both && (s ? this.cR : this.cL) < 0.5) continue;
+        const [, , iF, iTo] = this.legIx[s];
+        minY = Math.min(minY, Pp[iF].y - av.footY, Pp[iTo].y - av.toeY);
+      }
+      if (minY < 1e8) this.gOff = damp(this.gOff, -minY, 10, dt);
+      root.position.y = y + this.gOff * ground;
+      const lift = root.position.y - Pp[0].y;
+      for (let i = 0; i < n; i++) if (this.lower[i] || av.order[i] === 'Bip01_Spine') Pp[i].y += lift;
+      // planted feet stay where they touched down (two-bone IK on each leg); not worth it far from the camera
+      const cam = G.camera ? G.camera.position : null, rp = human.root.position;
+      const nearCam = !cam || (rp.x - cam.x) ** 2 + (rp.z - cam.z) ** 2 < 40 * 40;
+      if (this.wLo > 0.5 && mocap && nearCam) { this.lockFoot(0, this.cL * this.wLo, dt); this.lockFoot(1, this.cR * this.wLo, dt); }
+      else { this.locks[0].on = false; this.locks[1].on = false; this.locks[0].w = this.locks[1].w = 0; }
+    } else this.gOff = damp(this.gOff, 0, 6, dt);
+  }
+
+  // foot locking: when a foot touches down its ankle position is pinned in the world; while it stays planted the
+  // thigh and calf are re-solved (law of cosines, knee kept in the animated bend plane) so the body walks over it
+  lockFoot(side, contact, dt) {
+    const av = this.av, L = this.locks[side], ix = this.legIx[side];
+    const [iT, iC, iF, iTo] = ix;
+    const space = this.bones[0].parent;
+    const F = this.F, Pp = this.P;
+    // pivot: whichever of heel / toes is lower (relative to standing); walking hands over heel -> toes mid-stance
+    const toePivot = Pp[iTo].y - av.toeY < Pp[iF].y - av.footY - 1;
+    const inv = _m.copy(space.matrixWorld).invert();
+    if (!L.on && contact > 0.6) { L.on = true; L.toe = toePivot; L.pos.copy(toePivot ? Pp[iTo] : Pp[iF]).applyMatrix4(space.matrixWorld); }
+    else if (L.on && contact < 0.35) L.on = false;
+    else if (L.on && toePivot && !L.toe) {
+      // heel rolled up: re-pin at the toes, where the (corrected) foot puts them right now
+      const ank = _v.copy(L.pos).applyMatrix4(inv); ank.y = Pp[iF].y;
+      L.pos.copy(ank).add(_v2.copy(Pp[iTo]).sub(Pp[iF])).applyMatrix4(space.matrixWorld);
+      L.toe = true;
+    }
+    L.w = damp(L.w, L.on ? 1 : 0, L.on ? 30 : 14, dt);
+    if (L.w < 0.01) return;
+    // ankle target: the pinned pivot (ground position only - heights stay animated), shifted back to the ankle
+    const piv = L.toe ? Pp[iTo] : Pp[iF];
+    const tgt = _v.copy(L.pos).applyMatrix4(inv);
+    tgt.y = piv.y;
+    if (L.toe) tgt.add(_v2.copy(Pp[iF]).sub(Pp[iTo]));
+    const err = tgt.distanceTo(Pp[iF]);
+    const H = Pp[iT], K = Pp[iC], A = Pp[iF];
+    const l1 = av.bindP[iC].length(), l2 = av.bindP[iF].length();
+    if (this.dbg) this.dbg.push([side, +err.toFixed(1), +tgt.distanceTo(H).toFixed(1), +(l1 + l2).toFixed(1), +contact.toFixed(2)]);
+    // teleported / way off, or the leg would have to over-stretch: let the foot go (it lifts in a moment anyway)
+    if (err > 45 || tgt.distanceTo(H) > (l1 + l2) * 0.985) { L.on = false; if (err > 45) { L.w = 0; return; } }
+    tgt.lerp(Pp[iF], 1 - L.w);
+    const d = clamp(tgt.distanceTo(H), Math.abs(l1 - l2) + 0.5, l1 + l2 - 0.3);
+    const dir = _v2.copy(tgt).sub(H).normalize();
+    // knee bend plane from the animated pose
+    const pole = _v3.copy(K).sub(H); pole.addScaledVector(dir, -pole.dot(dir));
+    if (pole.lengthSq() < 1e-6) pole.set(0, 0, 1).addScaledVector(dir, -dir.z);
+    pole.normalize();
+    const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d), hh = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+    const K2 = _v4.copy(H).addScaledVector(dir, a).addScaledVector(pole, hh);
+    const T2 = _v5.copy(H).addScaledVector(dir, d);
+    // thigh: swing H->K onto H->K2; calf: swing (rotated) K->A onto K2->T2; foot keeps its animated orientation
+    const q1 = _qa.setFromUnitVectors(_v6.copy(K).sub(H).normalize(), _v7.copy(K2).sub(H).normalize());
+    const footF = _qc.copy(F[iF]);
+    F[iT].premultiply(q1);
+    F[iC].premultiply(q1);
+    const ka = _v6.copy(A).sub(K).applyQuaternion(q1).normalize();
+    const q2 = _qb.setFromUnitVectors(ka, _v7.copy(T2).sub(K2).normalize());
+    F[iC].premultiply(q2);
+    const pT = av.parent[iT];
+    this.bones[iT].quaternion.copy(_q.copy(F[pT]).invert().multiply(F[iT]));
+    this.bones[iC].quaternion.copy(_q.copy(F[iT]).invert().multiply(F[iC]));
+    F[iF].copy(footF);
+    this.bones[iF].quaternion.copy(_q.copy(F[iC]).invert().multiply(F[iF]));
+  }
+}
+const _m = new THREE.Matrix4(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3(), _v5 = new THREE.Vector3(), _v6 = new THREE.Vector3(), _v7 = new THREE.Vector3();
+const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion();

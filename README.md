@@ -10,6 +10,8 @@
 
 ## 특징
 
+- **실사 인물**: 시민·경찰·특공대·군인 18명의 사실적인 3D 인물. 걷기·달리기·서 있기·대화·휴대폰은 실제 사람을 녹화한
+  모션캡처 동작이고, 발이 땅에서 미끄러지지 않도록 디딘 발을 고정해요(IK). 조준·주먹·운전·차 탈취 같은 동작도 같은 몸으로 움직여요.
 - **스토리 모드**: 3년 만에 도시로 돌아온 레이의 이야기, 7개 챕터 (추격, 네온 레이스, 280m 전망대, 화물선…)
 - **자유 모드**: 차량 탈취, 가게 강도, 6단계 수배 (경찰 → 헬기 → 군대), 레이스·배달·스턴트 점프
 - **살아 있는 도시**: 신호를 지키는 교통, 무리 지어 다니고 맞으면 반격하거나 도망가는 시민, 들어갈 수 있는 가게와 건물
@@ -17,7 +19,7 @@
 - **차량**: 운전석 시점, 부딪히면 찌그러지고 유리가 깨지고 범퍼가 떨어지는 파손 표현
 - **무기**: 권총부터 산탄총, 저격총, 로켓, 경기관총, 미니건까지
 - **낮과 밤, 날씨**: 네온과 빛 번짐, 비 오는 거리
-- 이미지·사운드 파일 없이 그래픽과 소리(총소리, 목소리, 음악)를 전부 코드로 만들어요.
+- 실사 인물을 빼면 도시·차량 그래픽과 소리(총소리, 목소리, 음악)를 전부 코드로 만들어요.
   CDN에서는 Three.js와 웹 폰트만 불러와요.
 
 ## 조작법
@@ -66,16 +68,25 @@ src/
   engine/        렌더러(HDR·블룸), 카메라, 입력, 하늘·날씨
   fx/            총구 화염, 피, 연기, 파편 같은 효과
   world/         도시 배치, 도로, 건물, 항만·마리나·스카이 타워, 실내
-  actors/        플레이어와 사람 모델·애니메이션
+  actors/        플레이어와 사람 (realbody.js: 실사 인물·모션캡처·발 고정 IK, humanoid.js: 동작 계산)
   ai/            시민, 교통, 경찰·군대
   vehicles/      차량 물리·파손, 헬기
   combat/        무기
   game/          스토리 모드, 미션, 대사
   audio/         효과음 합성, 목소리, 라디오, 인트로 음악
   ui/            HUD, 지도, 폰, 상점, 로딩 화면
+docs/            GitHub Pages로 서비스되는 게임 (index.html은 빌드 결과)
+  assets/people/ 실사 인물 모델(.glb)·텍스처(.webp)·모션캡처 동작(clips.bin)
+tools/           개발 도구: Rocketbox 원본 변환기(convert.html), 동작 점검용 포즈 랩(lab.js)
 index.template.html  화면 레이아웃과 스타일
 build.mjs        esbuild로 한 개의 HTML 파일로 묶기
 server.mjs       로컬 개발 서버
 ```
 
 기술: [Three.js](https://threejs.org/) r170, [esbuild](https://esbuild.github.io/)
+
+## 사용한 외부 자료
+
+- 실사 인물 모델·텍스처·모션캡처 동작: [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox)
+  (MIT 라이선스, Copyright (c) 2020 Microsoft). 게임용으로 변환(정점 정리, 텍스처 축소, 동작 압축)해서 넣었어요.
+  라이선스 전문은 [docs/assets/people/LICENSE.txt](docs/assets/people/LICENSE.txt)에 있어요.

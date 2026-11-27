@@ -32,8 +32,23 @@ http.createServer((req, res) => {
     });
     return;
   }
+  // POST /__save?path=docs/assets/people/x.glb writes converter output (dev tool, only inside docs/assets/)
+  if (req.method === 'POST' && url.pathname === '/__save') {
+    const rel = path.normalize(url.searchParams.get('path') || '');
+    const file = path.join(root, rel);
+    if (!rel.startsWith(path.join('docs', 'assets') + path.sep) || !file.startsWith(path.join(root, 'docs', 'assets'))) { res.writeHead(403); res.end(); return; }
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, Buffer.concat(chunks));
+      res.writeHead(200); res.end('ok');
+    });
+    return;
+  }
   let p = decodeURIComponent(url.pathname);
   if (p === '/') p = '/dist/dev.html';
+  if (p.startsWith('/assets/')) p = '/docs' + p; // runtime assets (realistic people) live in docs/assets
   const file = path.normalize(path.join(root, p));
   if (!file.startsWith(root)) { res.writeHead(403); res.end(); return; }
   fs.readFile(file, (err, data) => {

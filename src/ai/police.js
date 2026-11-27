@@ -25,7 +25,8 @@ const COP_GUN = { ...WEAPON_BY_ID.pistol, dmg: 8, sound: 'pistol' };
 const SOLDIER_GUN = { ...WEAPON_BY_ID.rifle, dmg: 7, sound: 'rifle', spread: 0.02 };
 const HELI_GUN = { ...WEAPON_BY_ID.rifle, dmg: 6, sound: 'rifle', spread: 0.02 };
 const TANK_GUN = { ...WEAPON_BY_ID.rpg, sound: 'rpg' };
-const SOLDIER_VARIANT = { sex: 'm', hair: 'cap', top: 'uniform', bottom: 'pants', shoes: 'boot', beard: false, glasses: false, bag: false, heavy: false };
+const SOLDIER_VARIANT = { sex: 'm', hair: 'cap', top: 'uniform', bottom: 'pants', shoes: 'boot', beard: false, glasses: false, bag: false, heavy: false, look: 'army' };
+const SWAT_VARIANT = { ...COP_VARIANT, look: 'swat' };
 function militaryPalette() {
   const p = copPalette();
   const set = (i, hex) => { if (p[i]) p[i].set(hex); };
@@ -212,7 +213,8 @@ class TankDriver extends PoliceDriver {
 
 export class Cop extends Ped {
   constructor(pal = null, variant = null, gunId = 'pistol') {
-    super(pal || copPalette(), rand(0.97, 1.07), variant || (Math.random() < 0.22 ? COP_VARIANT_F : COP_VARIANT));
+    // patrol officers; the tactical team (SWAT) turns up from four stars
+    super(pal || copPalette(), rand(0.97, 1.07), variant || (G.police && G.police.heat >= 4 ? SWAT_VARIANT : Math.random() < 0.22 ? COP_VARIANT_F : COP_VARIANT));
     this.isCop = true;
     this.health = this.maxHealth = 110;
     this.gun = makeGunMesh(gunId);

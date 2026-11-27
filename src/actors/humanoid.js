@@ -7,6 +7,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { atmoMat } from '../engine/shaderlib.js';
 import { clamp, damp, lerp } from '../core/math.js';
+import { PEOPLE, RealBody, pickAvatar } from './realbody.js';
 
 export const PART = { SKIN: 0, TOP: 1, BOTTOM: 2, SHOES: 3, HAIR: 4, DARK: 5, ACCENT: 6, WHITE: 7, LIP: 8 };
 const P = PART;
@@ -435,9 +436,10 @@ function genVariant() {
   v.heavy = r() < 0.15;
   return v;
 }
-export const COP_VARIANT = { sex: 'm', hair: 'short', top: 'uniform', bottom: 'pants', shoes: 'boot', beard: false, glasses: false, bag: false, heavy: false };
-export const COP_VARIANT_F = { sex: 'f', hair: 'bun', top: 'uniform', bottom: 'pants', shoes: 'boot', beard: false, glasses: false, bag: false, heavy: false };
-export const PLAYER_VARIANT = { sex: 'm', hair: 'short', top: 'tee', bottom: 'pants', shoes: 'sneaker', beard: true, glasses: false, bag: false, heavy: false };
+// `look` picks the realistic avatar (an avatar id or a pool name in realbody.js)
+export const COP_VARIANT = { sex: 'm', hair: 'short', top: 'uniform', bottom: 'pants', shoes: 'boot', beard: false, glasses: false, bag: false, heavy: false, look: 'cop' };
+export const COP_VARIANT_F = { sex: 'f', hair: 'bun', top: 'uniform', bottom: 'pants', shoes: 'boot', beard: false, glasses: false, bag: false, heavy: false, look: 'cop' };
+export const PLAYER_VARIANT = { sex: 'm', hair: 'short', top: 'tee', bottom: 'pants', shoes: 'sneaker', beard: true, glasses: false, bag: false, heavy: false, look: 'player' };
 
 // ---------- character instance ----------
 export class Humanoid {
@@ -458,6 +460,8 @@ export class Humanoid {
     mesh.receiveShadow = true;
     mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 2.4);
     this.mesh = mesh;
+    this.pmesh = mesh;  // procedural body (hidden when a realistic avatar is attached: its bones still drive the pose)
+    this.pb = bones;    // procedural bones = animation source
     this.root = new THREE.Group();
     this.root.add(mesh);
     this.root.scale.setScalar(scale);
@@ -468,28 +472,59 @@ export class Humanoid {
       hit: 0, twoHand: 0, talk: 0, angry: 0, idleStyle: Math.floor(Math.random() * 5), idleT: 4 + Math.random() * 8, actW: 0, act: null, actT: 0,
       downSeed: Math.random(), look: 0, poseW: 0, poseName: null,
     };
+    this.real = null;
+    if (PEOPLE.ready) this.attachReal(pickAvatar(this.variant.look, this.variant.sex));
+  }
+
+  // realistic avatar (Rocketbox) on top of the procedural rig; attachment points (gun hand, head) move to it
+  attachReal(id) {
+    const kids = this.real ? this.real.proxy.haR.children.slice() : this.pb.haR.children.slice();
+    if (this.real) this.real.dispose();
+    this.real = new RealBody(id, this);
+    this.root.add(this.real.scene);
+    this.pmesh.visible = false;
+    this.mesh = this.real.mesh;
+    this.mesh.castShadow = this.pmesh.castShadow;
+    this.gender = this.real.sex;
+    this.bones = { ...this.pb, haR: this.real.proxy.haR, haL: this.real.proxy.haL, head: this.real.proxy.head };
+    for (const c of kids) this.real.proxy.haR.add(c);
+  }
+  // clothing store: realistic avatars come as whole people, so a new outfit is a new avatar
+  setLook(id) {
+    if (!this.real) return;
+    this.variant = { ...this.variant, look: id };
+    this.attachReal(id);
   }
 
   // swap to a new outfit / variant (player customisation)
   rebuild(variant, pal) {
     const shared = sharedVariant(variant);
-    if (this.mesh.skeleton) this.mesh.skeleton.dispose();
+    const pm = this.pmesh;
+    if (pm.skeleton) pm.skeleton.dispose();
     this.variant = variant;
     this.gender = variant.sex;
     const { bones, list } = createBones(variant);
-    this.mesh.remove(this.bones.hips);
-    const hand = this.bones.haR.children.slice();
-    this.bones = bones;
-    this.mesh.geometry = shared.geo;
-    this.mesh.add(bones.hips);
-    this.mesh.bind(new THREE.Skeleton(list, shared.inverses.map((m) => m.clone())), new THREE.Matrix4());
+    pm.remove(this.pb.hips);
+    const hand = this.real ? [] : this.pb.haR.children.slice();
+    this.pb = bones;
+    pm.geometry = shared.geo;
+    pm.add(bones.hips);
+    pm.bind(new THREE.Skeleton(list, shared.inverses.map((m) => m.clone())), new THREE.Matrix4());
     for (const c of hand) bones.haR.add(c);
     this.baseHipY = shared.hipsY;
     if (pal) { for (let i = 0; i < 9; i++) this.pal[i].copy(pal[i]); }
+    if (this.real) this.attachReal(variant.look ? pickAvatar(variant.look, variant.sex) : this.real.id);
+    else this.bones = bones;
+  }
+
+  dispose() {
+    if (this.real) this.real.dispose();
+    if (this.pmesh.skeleton) this.pmesh.skeleton.dispose();
+    this.mat.dispose();
   }
 
   setVisible(v) { this.root.visible = v; }
-  setHeadVisible(v) { this.bones.head.scale.setScalar(v ? 1 : 0.0001); }
+  setHeadVisible(v) { if (this.real) this.real.setHeadVisible(v); else this.bones.head.scale.setScalar(v ? 1 : 0.0001); }
   punch() { if (this.s.punch < 0) this.s.punch = 0; }
   hitReact() { this.s.hit = 1; }
   talk(sec, angry = false) { this.s.talk = sec; this.s.angry = angry ? sec : 0; }
@@ -497,7 +532,7 @@ export class Humanoid {
   action(name, dur = 1) { this.s.act = name; this.s.actT = 0; this.s.actDur = dur; }
 
   animate(dt, Pm) {
-    const s = this.s, b = this.bones;
+    const s = this.s, b = this.pb;
     s.t += dt;
     const fem = this.gender === 'f';
     const spd = Pm.speed || 0;
@@ -796,5 +831,6 @@ export class Humanoid {
     b.ftL.rotation.set(ftL, 0, 0); b.ftR.rotation.set(ftR, 0, 0);
     b.uaL.rotation.set(uaLx, 0, uaLz); b.uaR.rotation.set(uaRx, 0, uaRz);
     b.faL.rotation.set(faLx, 0, 0); b.faR.rotation.set(faRx, 0, 0);
+    if (this.real && this.root.visible) this.real.update(dt, Pm, s, this);
   }
 }

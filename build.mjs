@@ -41,6 +41,9 @@ fs.writeFileSync('dist/dev.html', page({
 }, true));
 fs.mkdirSync('docs', { recursive: true });
 fs.copyFileSync('dist/index.html', 'docs/index.html');
+// realistic people (Rocketbox avatars, motion clips) are loaded at runtime from assets/ next to the page.
+// They live in docs/assets (served by GitHub Pages as-is); dist/ gets a copy for local testing / publishing.
+if (fs.existsSync('docs/assets')) { fs.rmSync('dist/assets', { recursive: true, force: true }); fs.cpSync('docs/assets', 'dist/assets', { recursive: true }); }
 if (!fs.existsSync('docs/.nojekyll')) fs.writeFileSync('docs/.nojekyll', ''); // serve the file as-is, no Jekyll
 const kb = (fs.statSync('dist/index.html').size / 1024).toFixed(0);
 console.log(`built dist/index.html (${kb} KB) + dist/dev.html + docs/index.html`);

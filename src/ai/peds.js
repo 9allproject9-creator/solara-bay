@@ -811,8 +811,7 @@ export class Peds {
       ped.group = null;
     }
     this.scene.remove(ped.human.root);
-    ped.human.mat.dispose();
-    if (ped.human.mesh.skeleton) ped.human.mesh.skeleton.dispose();
+    ped.human.dispose();
   }
 
   spawnOne(minD = 35, maxD = 120) {
@@ -946,12 +945,12 @@ export class Peds {
       if (d < radius && dc < sd) { sd = dc; spk = p; }
     }
     if (spk) spk.say(cat, { priority: 2, cooldown: 9000 });
-    // a couple of real screams from the crowd
+    // one startled yelp from the crowd (the shouted panic line above does the talking)
     if (G.audio && G.audio.vocal && cat === 'panic') {
       let n = 0;
       for (const p of this.list) {
-        if (n >= 2 || p.dead || p.isCop || p.keep) continue;
-        if (Math.hypot(p.pos.x - x, p.pos.z - z) < radius && Math.random() < 0.35) { n++; G.audio.vocal('scream', p.human.gender === 'f', p.pos.x, p.pos.y + 1.6, p.pos.z); }
+        if (n >= 1 || p.dead || p.isCop || p.keep || p === spk) continue;
+        if (Math.hypot(p.pos.x - x, p.pos.z - z) < radius && Math.random() < 0.3) { n++; G.audio.vocal('scream', p.human.gender === 'f', p.pos.x, p.pos.y + 1.6, p.pos.z); }
       }
     }
     for (const p of this.list) {

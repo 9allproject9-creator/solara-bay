@@ -25,6 +25,7 @@ import { Speech } from './audio/speech.js';
 import { ShopUI, loadGame } from './ui/shop.js';
 import { Loader } from './ui/loader.js';
 import { Theme } from './audio/theme.js';
+import { loadPeople, PEOPLE, RealBody, AVATARS } from './actors/realbody.js';
 
 const $ = (id) => document.getElementById(id);
 const nextFrame = () => new Promise((r) => { let done = false; const f = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(f); setTimeout(f, 60); });
@@ -259,6 +260,7 @@ async function boot() {
   G.input = new Input(R.r.domElement);
   G.input.onUnlock = () => { if (G.mode === 'play' && !G.uiOpen) G.openUI('pause'); };
   window.__G = G;
+  window.__PEOPLE = PEOPLE;
   // debug helpers (used for automated visual checks)
   window.__frame = () => frame();
   window.__shot = async (name = 'shot', w = 1280, h = 720) => {
@@ -294,6 +296,9 @@ async function boot() {
     await nextFrame();
     steps[i][1]();
   }
+  // realistic people (Rocketbox avatars + motion capture); procedural humans if the files can't be loaded
+  setLoad(0.69, '실사 인물과 모션캡처 동작을 불러오는 중');
+  await loadPeople((f) => setLoad(0.69 + f * 0.03, '실사 인물과 모션캡처 동작을 불러오는 중'));
   setLoad(0.72, '차와 사람들을 불러오는 중');
   await nextFrame();
   G.fx = new FX(scene); G.fx.setQuality(G.q);
@@ -338,6 +343,11 @@ async function boot() {
     const box = new THREE.BoxGeometry(0.1, 0.1, 0.1);
     const dummies = [new THREE.MeshStandardMaterial(), new THREE.MeshStandardMaterial({ emissive: 0x333333, emissiveIntensity: 0.4 }), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.2, depthWrite: false }), new THREE.MeshBasicMaterial()].map((m) => { const d = new THREE.Mesh(box, m); d.position.set(0, -50, 0); scene.add(d); return d; });
     warmExtra.push(() => { for (const d of dummies) scene.remove(d); });
+    // every avatar once (police / SWAT / army only show up later): compiles their shaders, uploads textures
+    if (PEOPLE.ready) {
+      const bodies = Object.keys(AVATARS).map((id, i) => { const b = new RealBody(id, null); b.scene.position.set((i % 6) * 2, -60, Math.floor(i / 6) * 2); scene.add(b.scene); return b; });
+      warmExtra.push(() => { for (const b of bodies) b.dispose(); });
+    }
   } catch (e) { console.warn('warm extras failed', e); }
   try { warmUp(R, scene, camera); } catch (e) { console.warn('warm-up failed', e); }
   for (const f of warmExtra) { try { f(); } catch (e) { /* ignore */ } }

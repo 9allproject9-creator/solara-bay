@@ -26,16 +26,17 @@ const VOICES = {
   marco: { gender: 'm', pitch: 0.74, rate: 1.04, seed: 0.36, label: '마르코 (크레인의 부하)', id: 'st_marco' },
   thug: { gender: 'm', pitch: 0.7, rate: 1.08, seed: 0.91, label: '조직원', id: 'st_thug' },
 };
+// v.look = realistic avatar for the cast (realbody.js); the rest of v / c styles the procedural fallback
 const LOOKS = {
-  maya: { v: { sex: 'f', hair: 'pony', top: 'jacket', bottom: 'pants', shoes: 'boot', beard: false, glasses: false, bag: false, heavy: false }, c: ['#c98f68', '#5a2e1f', '#1f2733', '#191919', '#1b1210', null, '#ff7448'] },
-  diego: { v: { sex: 'm', hair: 'curly', top: 'hoodie', bottom: 'pants', shoes: 'sneaker', beard: true, glasses: false, bag: false, heavy: false }, c: ['#b07a52', '#1f8a70', '#2b2b2b', '#f2f2f2', '#120c08', null, '#ffd23f'] },
-  eli: { v: { sex: 'm', hair: 'bald', top: 'long', bottom: 'pants', shoes: 'boot', beard: true, glasses: true, bag: false, heavy: true }, c: ['#e0b48f', '#3c4f6e', '#4a4038', '#2a2018', '#d8d8d8', null, '#c0392b'] },
-  crane: { v: { sex: 'm', hair: 'short', top: 'suit', bottom: 'pants', shoes: 'boot', beard: false, glasses: false, bag: false, heavy: true }, c: ['#e2b897', '#efefea', '#e8e6df', '#3a2a1e', '#bdbdbd', null, '#b8860b'] },
-  han: { v: { sex: 'm', hair: 'short', top: 'jacket', bottom: 'pants', shoes: 'boot', beard: false, glasses: true, bag: false, heavy: false }, c: ['#d9a27c', '#6b5a43', '#2a2d33', '#141414', '#101010', null, '#c0c0c0'] },
-  marco: { v: { sex: 'm', hair: 'buzz', top: 'suit', bottom: 'pants', shoes: 'boot', beard: true, glasses: true, bag: false, heavy: false }, c: ['#c4936c', '#1c1c20', '#16161a', '#0e0e0e', '#0e0b09', null, '#8b0000'] },
-  suit: { v: { sex: 'm', hair: 'short', top: 'suit', bottom: 'pants', shoes: 'boot', beard: false, glasses: true, bag: false, heavy: false }, c: [null, '#1d1f24', '#18191d', '#0d0d0d', null, null, '#7a0f0f'] },
-  street: { v: { sex: 'm', hair: 'cap', top: 'hoodie', bottom: 'pants', shoes: 'sneaker', beard: true, glasses: false, bag: false, heavy: false }, c: [null, '#2d2d33', '#23252b', '#e8e8e8', null, null, '#c0392b'] },
-  dock: { v: { sex: 'm', hair: 'buzz', top: 'jacket', bottom: 'pants', shoes: 'boot', beard: true, glasses: false, bag: false, heavy: true }, c: [null, '#3e4a2f', '#2a2f35', '#1a1410', null, null, '#ff9f1c'] },
+  maya: { v: { sex: 'f', hair: 'pony', top: 'jacket', bottom: 'pants', shoes: 'boot', beard: false, glasses: false, bag: false, heavy: false, look: 'f_adult04' }, c: ['#c98f68', '#5a2e1f', '#1f2733', '#191919', '#1b1210', null, '#ff7448'] },
+  diego: { v: { sex: 'm', hair: 'curly', top: 'hoodie', bottom: 'pants', shoes: 'sneaker', beard: true, glasses: false, bag: false, heavy: false, look: 'm_adult10' }, c: ['#b07a52', '#1f8a70', '#2b2b2b', '#f2f2f2', '#120c08', null, '#ffd23f'] },
+  eli: { v: { sex: 'm', hair: 'bald', top: 'long', bottom: 'pants', shoes: 'boot', beard: true, glasses: true, bag: false, heavy: true, look: 'biz_m04' }, c: ['#e0b48f', '#3c4f6e', '#4a4038', '#2a2018', '#d8d8d8', null, '#c0392b'] },
+  crane: { v: { sex: 'm', hair: 'short', top: 'suit', bottom: 'pants', shoes: 'boot', beard: false, glasses: false, bag: false, heavy: true, look: 'biz_m01' }, c: ['#e2b897', '#efefea', '#e8e6df', '#3a2a1e', '#bdbdbd', null, '#b8860b'] },
+  han: { v: { sex: 'm', hair: 'short', top: 'jacket', bottom: 'pants', shoes: 'boot', beard: false, glasses: true, bag: false, heavy: false, look: 'm_adult09' }, c: ['#d9a27c', '#6b5a43', '#2a2d33', '#141414', '#101010', null, '#c0c0c0'] },
+  marco: { v: { sex: 'm', hair: 'buzz', top: 'suit', bottom: 'pants', shoes: 'boot', beard: true, glasses: true, bag: false, heavy: false, look: 'm_adult04' }, c: ['#c4936c', '#1c1c20', '#16161a', '#0e0e0e', '#0e0b09', null, '#8b0000'] },
+  suit: { v: { sex: 'm', hair: 'short', top: 'suit', bottom: 'pants', shoes: 'boot', beard: false, glasses: true, bag: false, heavy: false, look: 'thug_suit' }, c: [null, '#1d1f24', '#18191d', '#0d0d0d', null, null, '#7a0f0f'] },
+  street: { v: { sex: 'm', hair: 'cap', top: 'hoodie', bottom: 'pants', shoes: 'sneaker', beard: true, glasses: false, bag: false, heavy: false, look: 'thug_street' }, c: [null, '#2d2d33', '#23252b', '#e8e8e8', null, null, '#c0392b'] },
+  dock: { v: { sex: 'm', hair: 'buzz', top: 'jacket', bottom: 'pants', shoes: 'boot', beard: true, glasses: false, bag: false, heavy: true, look: 'thug_dock' }, c: [null, '#3e4a2f', '#2a2f35', '#1a1410', null, null, '#ff9f1c'] },
 };
 function lookPalette(name) {
   const L = LOOKS[name], pal = randomPalette();

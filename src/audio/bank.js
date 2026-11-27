@@ -151,72 +151,78 @@ function shell(sr, seed) {
 }
 
 // ---------------------------------------------------------------- voices ----------------------------------------------------------------
-const VOWELS = { a: [730, 1090, 2440], uh: [640, 1190, 2390], ae: [660, 1720, 2410], o: [570, 840, 2410], u: [300, 870, 2240], e: [530, 1840, 2480] };
-// o: { dur, f0: [start, peak, end] (Hz), peakAt (0..1), v0, v1 (vowels), breath, rough, vib, attack, female }
+// Short, gritty grunts instead of sung vowels. The old pain / death / scream sounds were 0.6-1.3 s vowels gliding
+// smoothly ("aah-ooh", with vibrato and reverb) - which reads as a ghost moan, not a person getting hurt.
+// Now: a hard onset, a 0.1-0.3 s voiced grunt with jitter, shimmer and vocal fry, then an unvoiced exhale.
+const VOWELS = { a: [730, 1090, 2440, 3300, 3750], uh: [640, 1190, 2390, 3300, 3750], ae: [660, 1720, 2410, 3300, 3750], e: [530, 1840, 2480, 3300, 3750] };
+// o: { dur (voiced part), exhale (s), f0: [start, peak, end] (Hz), peakAt (0..1), v0, v1 (vowels), breath, rough, fry, attack, decayPow, female }
 function vocal(sr, o, seed) {
   const r = rng(seed);
-  const N = Math.floor(o.dur * sr);
+  const vN = Math.floor(o.dur * sr), xN = Math.floor((o.exhale || 0) * sr), N = vN + xN;
   const src = new Float32Array(N);
-  let ph = 0, per = 0, jit = 1, prev = 0;
-  for (let i = 0; i < N; i++) {
-    const t = i / o.dur / sr;
-    const [fs, fp, fe] = o.f0;
-    const f = t < o.peakAt ? fs + (fp - fs) * Math.sin((t / o.peakAt) * Math.PI / 2) : fp + (fe - fp) * ((t - o.peakAt) / (1 - o.peakAt));
-    const vib = 1 + o.vib * Math.sin(2 * Math.PI * 5.6 * (i / sr));
-    ph += (f * vib * jit) / sr;
-    if (ph >= 1) { ph -= 1; per++; jit = 1 + (r() - 0.5) * 0.06; }
-    // Rosenberg glottal pulse, then its derivative (brighter, more voice-like)
+  let ph = 0, per = 0, jit = 1, shim = 1, prev = 0;
+  const [fs, fp, fe] = o.f0;
+  for (let i = 0; i < vN; i++) {
+    const t = i / vN;
+    const f = t < o.peakAt ? fs + (fp - fs) * Math.sin((t / o.peakAt) * Math.PI / 2) : fp + (fe - fp) * Math.pow((t - o.peakAt) / (1 - o.peakAt), 0.7);
+    ph += (f * jit) / sr;
+    if (ph >= 1) { ph -= 1; per++; jit = 1 + (r() - 0.5) * 0.1; shim = 1 + (r() - 0.5) * 0.55; }
+    // glottal pulse with a sharp closure (buzzy, not flute-like); vocal fry = every other period weaker
     const p = ph;
-    const g = p < 0.42 ? 0.5 * (1 - Math.cos((Math.PI * p) / 0.42)) : p < 0.6 ? Math.cos((Math.PI * (p - 0.42)) / 0.36) : 0;
+    const g = p < 0.5 ? 0.5 * (1 - Math.cos((Math.PI * p) / 0.5)) : p < 0.62 ? Math.cos((Math.PI * (p - 0.5)) / 0.24) : 0;
     const dg = g - prev; prev = g;
-    // roughness: random amplitude per glottal period (raspy / strained)
-    const rough = 1 + o.rough * (Math.sin(per * 2.39) * 0.5 + (r() - 0.5) * 0.6);
-    src[i] = dg * 18 * rough + (r() * 2 - 1) * o.breath * (0.35 + g * 0.65);
+    const fry = 1 - (o.fry || 0) * (per & 1);
+    src[i] = dg * 16 * shim * fry * (1 + o.rough * (r() - 0.5)) + (r() * 2 - 1) * o.breath * (0.4 + g * 0.6);
   }
-  // formant filter bank, coefficients updated every 64 samples while the vowel morphs
+  // formant filter bank: five resonances with natural bandwidths (the old three narrow ones rang like a whistle)
   const out = new Float32Array(N);
-  const fm = o.female ? [1.17, 1.15, 1.13] : [1, 1, 1];
-  const bws = [90, 120, 170];
-  const gains = [1.0, 0.55, 0.28];
-  const st = [[0, 0], [0, 0], [0, 0]];
-  const A = o.v0 ? VOWELS[o.v0] : VOWELS.a, B = o.v1 ? VOWELS[o.v1] : A;
+  const fm = o.female ? 1.16 : 1;
+  const bws = [80, 110, 160, 250, 320], gains = [1.0, 0.6, 0.35, 0.18, 0.1];
+  const A = VOWELS[o.v0 || 'uh'], B = VOWELS[o.v1 || o.v0 || 'uh'];
+  const st = bws.map(() => [0, 0]);
   let c = null;
   for (let i = 0; i < N; i++) {
     if ((i & 63) === 0) {
-      const t = i / N;
-      c = [0, 1, 2].map((k) => {
-        const F = (A[k] + (B[k] - A[k]) * t) * fm[k];
-        const R = Math.exp((-Math.PI * bws[k]) / sr), th = (2 * Math.PI * F) / sr;
+      const t = Math.min(1, i / vN);
+      c = bws.map((bw, k) => {
+        const F = (A[k] + (B[k] - A[k]) * t) * (k < 3 ? fm : 1 + (fm - 1) * 0.5);
+        const R = Math.exp((-Math.PI * bw * (o.female ? 1.15 : 1)) / sr), th = (2 * Math.PI * F) / sr;
         return [2 * R * Math.cos(th), -R * R, (1 - R * R) * gains[k]];
       });
     }
     const x = src[i];
     let y = 0;
-    for (let k = 0; k < 3; k++) {
-      const s = st[k], [b1, b2, g0] = c[k];
-      const v = g0 * x + b1 * s[0] + b2 * s[1];
-      s[1] = s[0]; s[0] = v; y += v;
-    }
+    for (let k = 0; k < 5; k++) { const s = st[k], [b1, b2, g0] = c[k]; const v = g0 * x + b1 * s[0] + b2 * s[1]; s[1] = s[0]; s[0] = v; y += v; }
     out[i] = y;
   }
-  biquad(out, 'hp', o.female ? 160 : 90, 0.7, sr);
-  // envelope
-  const at = Math.floor((o.attack || 0.012) * sr);
-  for (let i = 0; i < N; i++) {
-    const t = i / N;
-    const e = (i < at ? i / at : 1) * Math.pow(1 - t, o.decayPow || 1.3);
-    out[i] *= e;
+  biquad(out, 'hp', o.female ? 170 : 100, 0.7, sr);
+  // voiced part: hard onset, fast decay
+  const at = Math.floor((o.attack || 0.006) * sr);
+  let rv = 0, rx = 0;
+  for (let i = 0; i < vN; i++) { const t = i / vN; out[i] *= (i < at ? i / at : 1) * Math.pow(1 - t, o.decayPow || 1.8); rv += out[i] * out[i]; }
+  // unvoiced exhale after the grunt ("uh-hhh"): plain broadband breath, NOT run through the vowel resonances
+  // (a vowel-coloured whisper is exactly the eerie part); sits well under the grunt
+  if (xN) {
+    const ex = new Float32Array(N);
+    for (let i = 0; i < xN; i++) { const t = i / xN; ex[vN + i] = (r() * 2 - 1) * Math.pow(1 - t, 1.6) * Math.min(1, i / (0.012 * sr)); }
+    biquad(ex, 'bp', o.female ? 1500 : 1150, 0.55, sr);
+    biquad(ex, 'lp', 3200, 0.7, sr);
+    for (let i = vN; i < N; i++) rx += ex[i] * ex[i];
+    const k = rx > 0 ? (o.exhaleLevel || 0.3) * Math.sqrt(rv / vN) / Math.sqrt(rx / xN) : 0;
+    for (let i = vN; i < N; i++) out[i] += ex[i] * k;
   }
   normalize(out, 0.7);
-  saturate(out, 1.15);
+  saturate(out, 1.1);
   return normalize(out, 0.85);
 }
 const VOCALS = {
-  pain:   (f, r) => ({ dur: 0.26 + r() * 0.16, f0: f ? [330, 360, 240] : [175, 190, 118], peakAt: 0.15, v0: 'uh', v1: 'a', breath: 0.22, rough: 0.45, vib: 0, attack: 0.008, decayPow: 1.6 }),
-  painBig:(f, r) => ({ dur: 0.55 + r() * 0.25, f0: f ? [420, 560, 300] : [210, 290, 140], peakAt: 0.3, v0: 'a', v1: 'ae', breath: 0.3, rough: 0.55, vib: 0.02, attack: 0.02, decayPow: 1.2 }),
-  scream: (f, r) => ({ dur: 0.85 + r() * 0.5, f0: f ? [640, 880, 600] : [330, 450, 290], peakAt: 0.25, v0: 'ae', v1: 'a', breath: 0.32, rough: 0.4, vib: 0.035, attack: 0.03, decayPow: 0.9 }),
-  effort: (f, r) => ({ dur: 0.14 + r() * 0.08, f0: f ? [270, 280, 230] : [140, 150, 118], peakAt: 0.2, v0: 'uh', v1: 'uh', breath: 0.5, rough: 0.3, vib: 0, attack: 0.006, decayPow: 1.8 }),
-  death:  (f, r) => ({ dur: 0.6 + r() * 0.25, f0: f ? [260, 270, 150] : [135, 140, 78], peakAt: 0.1, v0: 'a', v1: 'o', breath: 0.6, rough: 0.6, vib: 0, attack: 0.015, decayPow: 1.1 }),
+  pain:   (f, r) => ({ dur: 0.13 + r() * 0.08, exhale: 0.12, f0: f ? [280, 310, 225] : [150, 168, 118], peakAt: 0.12, v0: 'uh', breath: 0.45, rough: 0.7, fry: f ? 0.15 : 0.35, attack: 0.004, decayPow: 2.2 }),
+  painBig:(f, r) => ({ dur: 0.22 + r() * 0.1, exhale: 0.18, f0: f ? [340, 430, 285] : [185, 235, 145], peakAt: 0.2, v0: 'a', v1: 'uh', breath: 0.5, rough: 0.8, fry: f ? 0.15 : 0.3, attack: 0.006, decayPow: 1.8 }),
+  // a startled yelp from someone in the crowd (the shouted panic lines carry the rest)
+  scream: (f, r) => ({ dur: 0.2 + r() * 0.1, exhale: 0.08, f0: f ? [470, 610, 540] : [255, 335, 295], peakAt: 0.22, v0: 'ae', v1: 'a', breath: 0.55, rough: 0.6, fry: 0, attack: 0.01, decayPow: 1.4 }),
+  effort: (f, r) => ({ dur: 0.1 + r() * 0.06, exhale: 0.06, f0: f ? [240, 252, 215] : [130, 140, 115], peakAt: 0.2, v0: 'uh', breath: 0.6, rough: 0.5, fry: 0.2, attack: 0.004, decayPow: 2.4 }),
+  // choked grunt, then the breath goes out - no falling moan
+  death:  (f, r) => ({ dur: 0.12 + r() * 0.06, exhale: 0.38, exhaleLevel: 0.42, f0: f ? [225, 232, 170] : [122, 126, 86], peakAt: 0.1, v0: 'uh', breath: 0.6, rough: 0.9, fry: f ? 0.3 : 0.5, attack: 0.005, decayPow: 2.0 }),
 };
 
 // ---------------------------------------------------------------- urban reverb ----------------------------------------------------------------

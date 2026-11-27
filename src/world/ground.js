@@ -1,0 +1,458 @@
+// Ground surfaces: asphalt road grid with analytic markings, raised block slabs (sidewalks, parks,
+// plazas, parking), promenade, sand beach with rounded corners, ocean and distant islands.
+import * as THREE from 'three';
+import { atmoMat, GLSL_NOISE, GLSL_LAMPS } from '../engine/shaderlib.js';
+import { CELL, HALF_ROAD, N, COAST, PROM, BLOCK_HALF, CURB_H, BT, beachHeight, SEA_LEVEL } from './layout.js';
+import { mulberry32 } from '../core/math.js';
+
+const VWP_VERT = (sh) => {
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;')
+    .replace('#include <project_vertex>', '#include <project_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);');
+};
+
+const ROAD_FN = /* glsl */`
+struct SurfOut { vec3 albedo; float rough; };
+SurfOut roadSurface(vec3 wp){
+  vec2 p = wp.xz;
+  vec2 rc = floor(p / 100.0 + 0.5) * 100.0;
+  vec2 d = p - rc;
+  float ax = abs(d.x), az = abs(d.y);
+  bool ns = ax < 8.0;
+  bool ew = az < 8.0;
+  float n = fbm3(p * 0.33);
+  float n2 = vnoise(p * 3.3);
+  vec3 asph = vec3(0.05, 0.052, 0.056) * (0.78 + 0.38 * n) * (0.9 + 0.2 * n2);
+  float patchN = vnoise(p * 0.05 + 3.0);
+  asph *= mix(1.0, 0.78, smoothstep(0.72, 0.74, patchN));
+  float mark = 0.0, yellow = 0.0, track = 0.0;
+  if (!(ns && ew)) {
+    float across = ns ? d.x : d.y;
+    float along = ns ? p.y : p.x;
+    float alongD = ns ? az : ax;
+    float aa = abs(across);
+    float inCross = step(8.6, alongD) * step(alongD, 12.0);
+    float nearInt = step(alongD, 13.2);
+    yellow = aaband(aa, 0.1, 0.22) * (1.0 - nearInt);
+    float dash = step(fract(along / 9.0), 0.38);
+    float lane = aaband(aa, 3.43, 3.57) * dash * (1.0 - nearInt);
+    float edge = aaband(aa, 7.05, 7.2) * (1.0 - inCross);
+    float zebra = inCross * step(fract((across + 8.0) / 1.15), 0.55) * step(aa, 7.4);
+    float side = ns ? sign(d.y) * d.x : -sign(d.x) * d.y;
+    float stopL = aaband(alongD, 12.35, 12.85) * step(0.0, side) * step(aa, 7.2) * step(0.3, aa);
+    mark = max(max(lane, edge), max(zebra, stopL));
+    float l1 = abs(aa - 1.95), l2 = abs(aa - 5.45);
+    track = (smoothstep(0.9, 0.5, abs(l1 - 0.8)) + smoothstep(0.9, 0.5, abs(l2 - 0.8))) * 0.5;
+  } else {
+    float mh = length(fract(p / 37.0) - 0.5);
+    asph = mix(asph, vec3(0.08), aaband(mh, 0.0, 0.025) * 0.6);
+  }
+  float wear = smoothstep(0.2, 0.8, vnoise(p * 1.6));
+  mark *= mix(0.5, 1.0, wear);
+  yellow *= mix(0.55, 1.0, wear);
+  vec3 col = asph * (1.0 - track * 0.18);
+  col = mix(col, vec3(0.74, 0.74, 0.71), mark);
+  col = mix(col, vec3(0.82, 0.58, 0.1), yellow);
+  float rough = mix(0.93, 0.72, max(mark, yellow));
+  float puddle = smoothstep(0.52, 0.68, fbm3(p * 0.11 + 7.0));
+  col *= mix(1.0, 0.5, uWet);
+  rough = mix(rough, mix(0.3, 0.035, puddle), uWet);
+  return SurfOut(col, rough);
+}
+`;
+
+const BLOCK_FN = /* glsl */`
+SurfOut blockSurface(vec3 wp, float type, float seed, float ny){
+  vec2 p = wp.xz;
+  float wetDark = mix(1.0, 0.62, uWet);
+  if (ny < 0.5) {
+    vec3 c = vec3(0.42, 0.41, 0.39) * (0.85 + 0.2 * vnoise(p * 4.0));
+    return SurfOut(c * wetDark, mix(0.85, 0.35, uWet));
+  }
+  if (type > 3.5 && type < 4.5) { // promenade: wooden boardwalk with tile borders
+    bool alongX = abs(p.y) > abs(p.x);
+    float across = alongX ? abs(p.y) : abs(p.x);
+    float along = alongX ? p.x : p.y;
+    if (across < 709.2 || across > 714.8) {
+      vec2 tl = fract(p / 0.9);
+      float j = aaband(tl.x, 0.0, 0.05) + aaband(tl.y, 0.0, 0.05);
+      vec3 c = vec3(0.45, 0.42, 0.38) * (0.9 + 0.12 * hash12(floor(p / 0.9))) * (1.0 - 0.25 * clamp(j, 0.0, 1.0));
+      return SurfOut(c * wetDark, mix(0.8, 0.3, uWet));
+    }
+    float plank = floor((across - 709.2) / 0.28);
+    float ph = hash12(vec2(plank, floor(along / 3.7 + hash12(vec2(plank, 2.0)))));
+    float seam = aaband(fract((across - 709.2) / 0.28), 0.0, 0.08);
+    vec3 wood = mix(vec3(0.42, 0.29, 0.18), vec3(0.55, 0.4, 0.26), ph) * (0.85 + 0.25 * vnoise(vec2(along * 0.8, across * 9.0)));
+    wood *= 1.0 - seam * 0.5;
+    return SurfOut(wood * wetDark, mix(0.75, 0.25, uWet));
+  }
+  vec2 bc = (floor(p / 100.0) + 0.5) * 100.0;
+  vec2 bl = p - bc;
+  float m = max(abs(bl.x), abs(bl.y));
+  if (m > 41.65) {
+    vec3 c = vec3(0.46, 0.45, 0.43) * (0.9 + 0.12 * vnoise(p * 3.0));
+    return SurfOut(c * wetDark, mix(0.8, 0.3, uWet));
+  }
+  if (m > 37.5) {
+    vec2 tl = fract(p / 1.5);
+    vec2 ti = floor(p / 1.5);
+    float j = max(aaband(tl.x, 0.0, 0.035), aaband(tl.y, 0.0, 0.035));
+    vec3 c = vec3(0.34, 0.335, 0.32) * (0.88 + 0.14 * hash12(ti)) * (0.9 + 0.15 * vnoise(p * 0.7));
+    c *= 1.0 - j * 0.35;
+    float stain = smoothstep(0.6, 0.85, fbm3(p * 0.4 + seed));
+    c *= 1.0 - stain * 0.18;
+    return SurfOut(c * wetDark, mix(0.86, 0.22, uWet));
+  }
+  if (type > 9.5) { // Sky Tower plaza: granite rings around the tower
+    float rr = length(bl);
+    vec2 tl = fract(p / 2.0); vec2 ti = floor(p / 2.0);
+    float j = max(aaband(tl.x, 0.0, 0.02), aaband(tl.y, 0.0, 0.02));
+    vec3 c = mix(vec3(0.6, 0.58, 0.55), vec3(0.4, 0.39, 0.38), aaband(fract(rr / 6.0), 0.0, 0.5)) * (0.92 + 0.1 * hash12(ti));
+    c *= 1.0 - j * 0.25;
+    return SurfOut(c * wetDark, mix(0.55, 0.12, uWet));
+  }
+  if (type > 8.5) { // container yard: concrete slabs, oil, yellow lane lines between the rows
+    vec2 tl = fract(p / 6.0);
+    float j = max(aaband(tl.x, 0.0, 0.008), aaband(tl.y, 0.0, 0.008));
+    vec3 c = vec3(0.47, 0.46, 0.44) * (0.85 + 0.2 * fbm3(p * 0.15)) * (1.0 - j * 0.3);
+    float oil = smoothstep(0.65, 0.85, fbm3(p * 0.3 + 3.0));
+    c *= 1.0 - oil * 0.3;
+    float lane = aaband(fract((bl.y + 37.5) / 15.0), 0.0, 0.014);
+    c = mix(c, vec3(0.78, 0.62, 0.12), lane * 0.9);
+    return SurfOut(c * wetDark, mix(0.85, 0.25, uWet));
+  }
+  if (type > 7.5) { // stadium surroundings: big paving slabs
+    vec2 tl = fract(p / 2.4); vec2 ti = floor(p / 2.4);
+    float j = max(aaband(tl.x, 0.0, 0.025), aaband(tl.y, 0.0, 0.025));
+    vec3 c = vec3(0.5, 0.48, 0.45) * (0.9 + 0.1 * hash12(ti)) * (1.0 - j * 0.3);
+    return SurfOut(c * wetDark, mix(0.75, 0.2, uWet));
+  }
+  if (type > 6.5) { // construction site: packed dirt, gravel and tyre ruts
+    float n = fbm3(p * 0.35);
+    vec3 dirt = mix(vec3(0.33, 0.25, 0.17), vec3(0.45, 0.37, 0.27), n) * (0.85 + 0.25 * vnoise(p * 3.0));
+    float rut = aaband(fract((bl.x + bl.y * 0.2) / 7.0), 0.45, 0.55) * 0.25;
+    dirt *= 1.0 - rut;
+    return SurfOut(dirt * mix(1.0, 0.6, uWet), mix(0.97, 0.5, uWet));
+  }
+  if (type > 5.5) { // gas station forecourt: concrete slabs with oil stains
+    vec2 tl = fract(p / 4.0);
+    float j = max(aaband(tl.x, 0.0, 0.012), aaband(tl.y, 0.0, 0.012));
+    vec3 c = vec3(0.52, 0.51, 0.49) * (0.88 + 0.15 * fbm3(p * 0.3));
+    float oil = smoothstep(0.62, 0.8, fbm3(p * 0.5 + 7.0));
+    c *= (1.0 - j * 0.35) * (1.0 - oil * 0.45);
+    return SurfOut(c * wetDark, mix(0.7, 0.1, uWet));
+  }
+  if (type > 4.5) { // suburban lawns (mowed stripes)
+    float gn = fbm3(p * 0.3);
+    vec3 grass = mix(vec3(0.09, 0.2, 0.045), vec3(0.17, 0.28, 0.07), gn) * (0.85 + 0.25 * vnoise(p * 3.0));
+    grass *= 0.9 + 0.1 * step(0.5, fract((bl.x + bl.y) / 3.0));
+    return SurfOut(grass * mix(1.0, 0.75, uWet), mix(0.95, 0.7, uWet));
+  }
+  if (type > 2.5) { // parking lot
+    vec3 c = vec3(0.06, 0.062, 0.066) * (0.8 + 0.35 * fbm3(p * 0.4));
+    float row = mod(bl.y + 37.5, 18.0);
+    float inStall = step(0.4, row) * step(row, 11.4);
+    float lineX = aaband(fract((bl.x + 37.5) / 2.7), 0.0, 0.045) * inStall * step(abs(row - 5.9), 5.3);
+    float lineY = aaband(row, 5.8, 5.95) * step(abs(bl.x), 34.0);
+    float mk = max(lineX, lineY) * step(abs(bl.x), 34.0);
+    c = mix(c, vec3(0.72), mk);
+    float puddle = smoothstep(0.52, 0.68, fbm3(p * 0.11 + 3.0));
+    return SurfOut(c * mix(1.0, 0.5, uWet), mix(mix(0.9, 0.7, mk), mix(0.3, 0.04, puddle), uWet));
+  }
+  if (type > 1.5) { // plaza
+    vec2 tl = fract(p / 3.0);
+    vec2 ti = floor(p / 3.0);
+    float j = max(aaband(tl.x, 0.0, 0.02), aaband(tl.y, 0.0, 0.02));
+    float checker = mod(ti.x + ti.y, 2.0);
+    vec3 c = mix(vec3(0.46, 0.43, 0.39), vec3(0.34, 0.32, 0.3), checker) * (0.92 + 0.1 * hash12(ti));
+    float ring = aaband(abs(length(bl) - 16.0), 0.0, 1.2);
+    c = mix(c, vec3(0.32, 0.3, 0.3), ring);
+    c *= 1.0 - j * 0.3;
+    return SurfOut(c * wetDark, mix(0.7, 0.15, uWet));
+  }
+  if (type > 0.5) { // park
+    float path = min(min(abs(bl.x - bl.y), abs(bl.x + bl.y)) / 1.41, abs(length(bl) - 21.0));
+    path = min(path, min(abs(bl.x), abs(bl.y)) + step(14.0, length(bl)) * 100.0);
+    float onPath = 1.0 - smoothstep(1.3, 1.6, path);
+    float gn = fbm3(p * 0.25);
+    vec3 grass = mix(vec3(0.07, 0.16, 0.035), vec3(0.15, 0.24, 0.06), gn) * (0.85 + 0.25 * vnoise(p * 2.5));
+    grass *= 0.92 + 0.08 * step(0.5, fract(bl.x / 4.0));
+    vec3 gravel = vec3(0.5, 0.45, 0.38) * (0.85 + 0.2 * vnoise(p * 6.0));
+    vec3 c = mix(grass, gravel, onPath);
+    return SurfOut(c * mix(1.0, 0.75, uWet), mix(0.95, 0.85, onPath) * mix(1.0, 0.7, uWet));
+  }
+  // building lots / courtyards
+  vec2 tl = fract(p / 0.6);
+  float j = max(aaband(tl.x, 0.0, 0.06), aaband(tl.y, 0.0, 0.06));
+  vec3 c = vec3(0.3, 0.295, 0.285) * (0.85 + 0.2 * fbm3(p * 0.5)) * (1.0 - j * 0.2);
+  return SurfOut(c * wetDark, mix(0.88, 0.3, uWet));
+}
+`;
+
+function roadMaterial() {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
+  return atmoMat(m, 'road', (sh) => {
+    VWP_VERT(sh);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nuniform float uWet;\n${GLSL_NOISE}\n${GLSL_LAMPS}\n${ROAD_FN}`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\nSurfOut so = roadSurface(vWP);\ndiffuseColor.rgb = so.albedo;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = so.rough;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += so.albedo * streetLight(vWP);');
+  });
+}
+
+function blockMaterial() {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
+  return atmoMat(m, 'block', (sh) => {
+    VWP_VERT(sh);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aBlock;\nvarying vec2 vBlock;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBlock = aBlock;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nvarying vec2 vBlock;\nuniform float uWet;\n${GLSL_NOISE}\n${GLSL_LAMPS}\n${ROAD_FN}\n${BLOCK_FN}`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\nSurfOut so = blockSurface(vWP, vBlock.x, vBlock.y, vWN.y);\ndiffuseColor.rgb = so.albedo;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = so.rough;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += so.albedo * streetLight(vWP);');
+  });
+}
+
+function sandMaterial() {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
+  return atmoMat(m, 'sand', (sh) => {
+    VWP_VERT(sh);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nuniform float uWet;\n${GLSL_NOISE}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec2 sp = vWP.xz;
+        float rip = sin(dot(sp, vec2(0.7, 0.5)) * 2.4 + vnoise(sp * 0.3) * 5.0) * 0.5 + 0.5;
+        vec3 sand = vec3(0.74, 0.64, 0.46) * (0.86 + 0.16 * fbm3(sp * 0.2)) * (0.95 + 0.06 * rip);
+        float wetLine = smoothstep(${(SEA_LEVEL + 0.35).toFixed(2)}, ${(SEA_LEVEL + 0.02).toFixed(2)}, vWP.y);
+        float wetAll = max(wetLine, uWet * 0.6);
+        sand = mix(sand, sand * vec3(0.55, 0.5, 0.45), wetAll);
+        diffuseColor.rgb = sand;`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.96, 0.35, wetAll);');
+  });
+}
+
+function oceanMaterial() {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.06, metalness: 0 });
+  return atmoMat(m, 'ocean', (sh) => {
+    VWP_VERT(sh);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nuniform float uTime;\nuniform float uWet;\n${GLSL_NOISE}
+        float islandD(vec2 p){ vec2 q = abs(p) - ${PROM.toFixed(1)}; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
+        float seabed(float d){ return d < 70.0 ? 0.12 - 0.017 * d : max(-30.0, -1.07 - (d - 70.0) * 0.06); }
+        vec2 wave(vec2 p, vec2 dir, float amp, float k, float w, float t){ float ph = dot(dir, p) * k - w * t; return dir * (amp * k * cos(ph)); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec2 op = vWP.xz;
+        float camDist = length(vWP - cameraPosition);
+        float t = uTime;
+        float storm = 1.0 + uWet * 0.8;
+        vec2 g = vec2(0.0);
+        g += wave(op, normalize(vec2(0.8, 0.6)), 0.22 * storm, 0.18, 0.9, t);
+        g += wave(op, normalize(vec2(-0.3, 1.0)), 0.12 * storm, 0.33, 1.3, t);
+        g += wave(op, normalize(vec2(1.0, -0.2)), 0.07, 0.61, 1.9, t);
+        g += wave(op, normalize(vec2(-0.7, -0.6)), 0.04, 1.1, 2.6, t);
+        float detail = 1.0 / (1.0 + camDist * 0.006);
+        float e = 0.2;
+        vec2 rp = op * 0.8 + vec2(t * 0.35, t * 0.22);
+        float r0 = vnoise(rp), rx = vnoise(rp + vec2(e, 0.0)), rz = vnoise(rp + vec2(0.0, e));
+        g += vec2(rx - r0, rz - r0) / e * 0.12 * detail;
+        vec2 rp2 = op * 2.7 - vec2(t * 0.6, t * 0.4);
+        float s0 = vnoise(rp2), sx = vnoise(rp2 + vec2(e, 0.0)), sz = vnoise(rp2 + vec2(0.0, e));
+        g += vec2(sx - s0, sz - s0) / e * 0.05 * detail;
+        g *= mix(1.0, 0.35, smoothstep(300.0, 3000.0, camDist));
+        vec3 wN = normalize(vec3(-g.x, 1.0, -g.y));
+        float idist = islandD(op);
+        float depth = ${SEA_LEVEL.toFixed(2)} - seabed(idist);
+        vec3 shallow = vec3(0.06, 0.42, 0.40);
+        vec3 deep = vec3(0.006, 0.04, 0.07);
+        vec3 wcol = mix(shallow, deep, smoothstep(0.0, 16.0, depth));
+        wcol = mix(vec3(0.42, 0.4, 0.3), wcol, smoothstep(0.0, 1.1, depth));
+        float foamBand = smoothstep(0.75, 0.0, depth) * (0.55 + 0.45 * sin(idist * 0.75 - t * 1.7 + vnoise(op * 0.15) * 6.0));
+        float foamN = smoothstep(0.45, 0.75, vnoise(op * 1.3 + t * 0.2));
+        float foam = clamp(foamBand * (0.4 + foamN), 0.0, 1.0) * step(0.02, depth);
+        wcol = mix(wcol, vec3(0.85, 0.88, 0.9), foam);
+        diffuseColor.rgb = wcol;`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(0.035, 0.12, smoothstep(200.0, 2500.0, camDist)), 0.7, foam);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(wN, 0.0)).xyz);');
+  });
+}
+
+// ---------- geometry builders ----------
+function pushQuad(pos, nrm, idx, a, b, c, d, n) {
+  const base = pos.length / 3;
+  pos.push(...a, ...b, ...c, ...d);
+  for (let i = 0; i < 4; i++) nrm.push(...n);
+  idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+}
+
+function buildRoads() {
+  const pos = [], nrm = [], idx = [];
+  const up = [0, 1, 0];
+  // N-S roads (full length)
+  for (let i = -N; i <= N; i++) {
+    const x = i * CELL;
+    pushQuad(pos, nrm, idx, [x - HALF_ROAD, 0, -COAST], [x - HALF_ROAD, 0, COAST], [x + HALF_ROAD, 0, COAST], [x + HALF_ROAD, 0, -COAST], up);
+  }
+  // E-W roads between N-S roads
+  for (let j = -N; j <= N; j++) {
+    const z = j * CELL;
+    for (let i = -N; i < N; i++) {
+      const x0 = i * CELL + HALF_ROAD, x1 = (i + 1) * CELL - HALF_ROAD;
+      pushQuad(pos, nrm, idx, [x0, 0, z - HALF_ROAD], [x0, 0, z + HALF_ROAD], [x1, 0, z + HALF_ROAD], [x1, 0, z - HALF_ROAD], up);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setIndex(idx);
+  return g;
+}
+
+// raised slab (top + 4 sides) with per-vertex block attributes
+function slab(pos, nrm, idx, blk, x0, z0, x1, z1, y0, y1, type, seed) {
+  const add = (a, b, c, d, n) => { pushQuad(pos, nrm, idx, a, b, c, d, n); for (let i = 0; i < 4; i++) blk.push(type, seed); };
+  add([x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [0, 1, 0]);
+  add([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0]);
+  add([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0]);
+  add([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1]);
+  add([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1]);
+}
+
+function buildSlabs(blocks) {
+  const pos = [], nrm = [], idx = [], blk = [];
+  for (const b of blocks) {
+    slab(pos, nrm, idx, blk, b.cx - BLOCK_HALF, b.cz - BLOCK_HALF, b.cx + BLOCK_HALF, b.cz + BLOCK_HALF, 0, CURB_H, b.type, (b.seed % 1000) / 10);
+  }
+  // promenade ring
+  const P = BT.PROMENADE, y0 = 0.0, y1 = CURB_H;
+  slab(pos, nrm, idx, blk, -PROM, COAST, PROM, PROM, y0, y1, P, 0);
+  slab(pos, nrm, idx, blk, -PROM, -PROM, PROM, -COAST, y0, y1, P, 0);
+  slab(pos, nrm, idx, blk, COAST, -COAST, PROM, COAST, y0, y1, P, 0);
+  slab(pos, nrm, idx, blk, -PROM, -COAST, -COAST, COAST, y0, y1, P, 0);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('aBlock', new THREE.Float32BufferAttribute(blk, 2));
+  g.setIndex(idx);
+  return g;
+}
+
+function buildBeach() {
+  const ds = [-3, 0, 4, 8, 14, 20, 27, 34, 40, 46, 52, 60, 70, 84, 100, 125, 160, 220];
+  const pos = [], idx = [];
+  const h = (d) => (d <= 0 ? 0.1 : beachHeight(d));
+  const grid = (pts, cols, rows) => { // pts: function(i,j)->[x,z,d]
+    const base = pos.length / 3;
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const [x, z, d] = pts(i, j);
+      pos.push(x, h(d), z);
+    }
+    for (let j = 0; j < rows - 1; j++) for (let i = 0; i < cols - 1; i++) {
+      const a = base + j * cols + i, b = a + 1, c = a + cols, e = c + 1;
+      idx.push(a, c, b, b, c, e);
+    }
+  };
+  const L = PROM, seg = 120;
+  // four sides: +X, -X, +Z, -Z (u along side, v outward)
+  const sides = [
+    (u, d) => [L + d, u], (u, d) => [-L - d, -u], (u, d) => [-u, L + d], (u, d) => [u, -L - d],
+  ];
+  for (const s of sides) {
+    grid((i, j) => { const u = -L + (2 * L * i) / seg; const d = ds[j]; const [x, z] = s(u, d); return [x, z, d]; }, seg + 1, ds.length);
+  }
+  // corners
+  const corners = [[L, L, 0], [-L, L, Math.PI / 2], [-L, -L, Math.PI], [L, -L, Math.PI * 1.5]];
+  for (const [cx, cz, a0] of corners) {
+    grid((i, j) => { const a = a0 + (Math.PI / 2) * (i / 12); const d = Math.max(ds[j], 0); return [cx + Math.cos(a) * d, cz + Math.sin(a) * d, ds[j]]; }, 13, ds.length);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  // make every triangle face up
+  const ia = g.index.array, p = g.attributes.position.array;
+  for (let t = 0; t < ia.length; t += 3) {
+    const a = ia[t] * 3, b = ia[t + 1] * 3, c = ia[t + 2] * 3;
+    const ux = p[b] - p[a], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vz = p[c + 2] - p[a + 2];
+    const ny = uz * vx - ux * vz;
+    if (ny < 0) { const tmp = ia[t + 1]; ia[t + 1] = ia[t + 2]; ia[t + 2] = tmp; }
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+function buildOcean() {
+  const I = 742, O = 22000, y = SEA_LEVEL;
+  const pos = [
+    -I, y, -I, I, y, -I, I, y, I, -I, y, I,
+    -O, y, -O, O, y, -O, O, y, O, -O, y, O,
+  ];
+  const idx = [];
+  const quad = (a, b, c, d) => idx.push(a, b, c, a, c, d);
+  // ring between inner (0..3) and outer (4..7); winding facing up
+  quad(0, 4, 7, 3); quad(1, 5, 4, 0); quad(2, 6, 5, 1); quad(3, 7, 6, 2);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(24).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  g.setIndex(idx);
+  // ensure up-facing winding
+  const ia = g.index.array;
+  for (let t = 0; t < ia.length; t += 3) {
+    const a = ia[t] * 3, b = ia[t + 1] * 3, c = ia[t + 2] * 3;
+    const ux = pos[b] - pos[a], uz = pos[b + 2] - pos[a + 2], vx = pos[c] - pos[a], vz = pos[c + 2] - pos[a + 2];
+    if (uz * vx - ux * vz < 0) { const tmp = ia[t + 1]; ia[t + 1] = ia[t + 2]; ia[t + 2] = tmp; }
+  }
+  return g;
+}
+
+function buildIslands() {
+  const rnd = mulberry32(42);
+  const geos = [];
+  const spots = [[3200, -800], [-2900, 1900], [600, 3600], [-1800, -3300], [3900, 2600], [-4200, -600]];
+  for (const [x, z] of spots) {
+    const r = 500 + rnd() * 600, h = 120 + rnd() * 260;
+    const g = new THREE.IcosahedronGeometry(1, 3);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      let vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
+      const n = 0.75 + 0.35 * Math.sin(vx * 3.1 + rnd() * 0.2) * Math.cos(vz * 2.7) + 0.15 * Math.sin(vx * 9 + vz * 7);
+      vy = Math.max(vy, -0.05);
+      p.setXYZ(i, vx * r, vy * h * n, vz * r * (0.7 + rnd() * 0.02));
+    }
+    g.translate(x, SEA_LEVEL - 8, z);
+    geos.push(g.toNonIndexed());
+  }
+  return geos;
+}
+
+export function buildGround(scene, blocks) {
+  const road = new THREE.Mesh(buildRoads(), roadMaterial());
+  road.receiveShadow = true;
+  road.matrixAutoUpdate = false;
+  scene.add(road);
+
+  const slabs = new THREE.Mesh(buildSlabs(blocks), blockMaterial());
+  slabs.receiveShadow = true;
+  slabs.matrixAutoUpdate = false;
+  scene.add(slabs);
+
+  const beach = new THREE.Mesh(buildBeach(), sandMaterial());
+  beach.receiveShadow = true;
+  beach.matrixAutoUpdate = false;
+  scene.add(beach);
+
+  const ocean = new THREE.Mesh(buildOcean(), oceanMaterial());
+  ocean.matrixAutoUpdate = false;
+  ocean.frustumCulled = false;
+  scene.add(ocean);
+
+  const islMat = atmoMat(new THREE.MeshStandardMaterial({ color: 0x2d3f2c, roughness: 1, flatShading: true }));
+  for (const g of buildIslands()) {
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, islMat);
+    m.matrixAutoUpdate = false;
+    scene.add(m);
+  }
+  return { road, slabs, beach, ocean };
+}

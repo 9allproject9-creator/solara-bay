@@ -1,0 +1,39 @@
+// Graphics quality presets. pr = pixel ratio multiplier (capped by devicePixelRatio).
+export const QUALITY = {
+  low: {
+    id: 'low', label: '낮음', pr: 0.7, shadow: 0, shadowRange: 0, msaa: 0, bloom: false, fxaa: true,
+    traffic: 18, peds: 20, parked: 10, particles: 0.5, rain: 2500, env: 128,
+  },
+  medium: {
+    id: 'medium', label: '중간', pr: 0.9, shadow: 2048, shadowRange: 75, msaa: 0, bloom: true, fxaa: true,
+    traffic: 30, peds: 36, parked: 14, particles: 0.8, rain: 4500, env: 128,
+  },
+  high: {
+    id: 'high', label: '높음', pr: 1.0, shadow: 2048, shadowRange: 90, msaa: 4, bloom: true, fxaa: false,
+    traffic: 42, peds: 54, parked: 18, particles: 1, rain: 6500, env: 256,
+  },
+  ultra: {
+    id: 'ultra', label: '최상', pr: 1.6, shadow: 4096, shadowRange: 130, msaa: 4, bloom: true, fxaa: false,
+    traffic: 50, peds: 66, parked: 22, particles: 1, rain: 8000, env: 256,
+  },
+};
+
+export const GRAVITY = 20; // snappier than 9.8 for arcade feel (characters)
+export const CAR_GRAVITY = 14;
+
+export const CONTROLS = [
+  [['W', 'A', 'S', 'D'], '이동 / 운전'],
+  [['Shift'], '전력질주 · 차량 부스트(치트)'],
+  [['Space'], '점프 · 핸드브레이크 · 컷신 대사 넘기기'],
+  [['F'], '차량 타기 / 내리기 (빼앗기)'],
+  [['E'], '가게 메뉴 · 엘리베이터(스카이 타워 · 화물선) · 시체 주머니 뒤지기'],
+  [['우클릭'], '가게 직원에게 총 겨누면 강도 · 행인은 손들고 도망'],
+  [['마우스'], '시점 · 좌클릭 공격 · 우클릭 조준'],
+  [['1', '–', '0'], '무기 선택 (휠도 가능) · 9 경기관총 · 0 미니건'],
+  [['R'], '재장전 · 차 안에서 라디오 변경 · 스토리 임무 다시 시도'],
+  [['H'], '경적'],
+  [['V'], '카메라 전환 (차 안에서는 운전석 시점)'],
+  [['T'], '폰 (차량 소환 · 치트 · 날씨 · 설정)'],
+  [['M'], '전체 지도 · 목적지 지정'],
+  [['Esc'], '일시정지'],
+];

@@ -1,0 +1,155 @@
+// Shared shader pieces: global uniforms, height fog with sun glow, noise, street light pools, signals.
+import * as THREE from 'three';
+import { CELL, LAMP_HEAD, LAMP_H, SIG_CYCLE } from '../world/layout.js';
+
+// Uniform objects shared by reference across every material.
+export const ATMO = {
+  uFogSunDir: { value: new THREE.Vector3(0, 1, 0) },
+  uFogSunColor: { value: new THREE.Color(0, 0, 0) },
+  uFogHeightFalloff: { value: 0.0045 },
+  uFogBase: { value: 0 },
+  uNight: { value: 0 },
+  uTime: { value: 0 },
+  uSigTime: { value: 0 },
+  uWet: { value: 0 },
+  uLitRatio: { value: 0.4 },
+  uLampColor: { value: new THREE.Color(1.0, 0.68, 0.38) },
+  uLampI: { value: 0 },
+  uWind: { value: 1 },
+};
+
+export function addAtmo(shader) {
+  for (const k in ATMO) shader.uniforms[k] = ATMO[k];
+}
+
+// Wrap a material so it receives shared uniforms and an optional shader patch.
+export function atmoMat(mat, key = 'atmo', patch = null) {
+  mat.onBeforeCompile = (sh, r) => { addAtmo(sh); if (patch) patch(sh, r); };
+  mat.customProgramCacheKey = () => key;
+  return mat;
+}
+
+// ---------- global fog override (exponential height fog + sun in-scattering) ----------
+THREE.ShaderChunk.fog_pars_vertex = /* glsl */`
+#ifdef USE_FOG
+  varying vec3 vFogWorldPos;
+#endif`;
+THREE.ShaderChunk.fog_vertex = /* glsl */`
+#ifdef USE_FOG
+  vec4 fogWP = vec4( transformed, 1.0 );
+  #ifdef USE_INSTANCING
+    fogWP = instanceMatrix * fogWP;
+  #endif
+  #ifdef USE_BATCHING
+    fogWP = batchingMatrix * fogWP;
+  #endif
+  fogWP = modelMatrix * fogWP;
+  vFogWorldPos = fogWP.xyz;
+#endif`;
+THREE.ShaderChunk.fog_pars_fragment = /* glsl */`
+#ifdef USE_FOG
+  uniform vec3 fogColor;
+  uniform float fogDensity;
+  uniform vec3 uFogSunDir;
+  uniform vec3 uFogSunColor;
+  uniform float uFogHeightFalloff;
+  uniform float uFogBase;
+  varying vec3 vFogWorldPos;
+#endif`;
+THREE.ShaderChunk.fog_fragment = /* glsl */`
+#ifdef USE_FOG
+  {
+    vec3 fogRay = vFogWorldPos - cameraPosition;
+    float fogDist = length( fogRay );
+    float fh = max( uFogHeightFalloff, 1e-4 );
+    float fogInt = fogDensity * fogDist * exp( -fh * max( cameraPosition.y - uFogBase, 0.0 ) );
+    float ry = fogRay.y * fh;
+    if ( abs( ry ) > 1e-3 ) fogInt *= ( 1.0 - exp( -ry ) ) / ry;
+    float fogFactor = clamp( 1.0 - exp( -max( fogInt, 0.0 ) ), 0.0, 1.0 );
+    vec3 fogDirN = fogRay / max( fogDist, 1e-3 );
+    float fogSun = pow( max( dot( fogDirN, uFogSunDir ), 0.0 ), 6.0 );
+    vec3 fogCol = fogColor + uFogSunColor * fogSun;
+    #ifdef FOG_ADDITIVE
+      gl_FragColor.rgb *= ( 1.0 - fogFactor );
+    #else
+      gl_FragColor.rgb = mix( gl_FragColor.rgb, fogCol, fogFactor );
+    #endif
+  }
+#endif`;
+
+// Fog for custom ShaderMaterials: call fogFactorAt(worldPos) in the fragment shader.
+export const GLSL_FOG_FN = /* glsl */`
+uniform vec3 fogColor;
+uniform float fogDensity;
+uniform vec3 uFogSunDir;
+uniform vec3 uFogSunColor;
+uniform float uFogHeightFalloff;
+uniform float uFogBase;
+float fogFactorAt(vec3 wp) {
+  vec3 fogRay = wp - cameraPosition;
+  float fogDist = length(fogRay);
+  float fh = max(uFogHeightFalloff, 1e-4);
+  float fogInt = fogDensity * fogDist * exp(-fh * max(cameraPosition.y - uFogBase, 0.0));
+  float ry = fogRay.y * fh;
+  if (abs(ry) > 1e-3) fogInt *= (1.0 - exp(-ry)) / ry;
+  return clamp(1.0 - exp(-max(fogInt, 0.0)), 0.0, 1.0);
+}
+vec3 fogColorAt(vec3 wp) {
+  vec3 d = normalize(wp - cameraPosition);
+  return fogColor + uFogSunColor * pow(max(dot(d, uFogSunDir), 0.0), 6.0);
+}`;
+
+export const FOG_UNIFORMS = () => THREE.UniformsUtils.merge([THREE.UniformsLib.fog]);
+
+// ---------- noise ----------
+export const GLSL_NOISE = /* glsl */`
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float hash13(vec3 p3){ p3 = fract(p3 * 0.1031); p3 += dot(p3, p3.zyx + 31.32); return fract((p3.x + p3.y) * p3.z); }
+vec2 hash22(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
+float vnoise(vec2 p){
+  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm3(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 3; i++){ s += a * vnoise(p); p = p * 2.03 + vec2(13.1, 7.7); a *= 0.5; } return s; }
+float fbm5(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++){ s += a * vnoise(p); p = p * 2.03 + vec2(13.1, 7.7); a *= 0.5; } return s; }
+float aastep(float th, float x){ float w = max(fwidth(x), 1e-5) * 0.7; return smoothstep(th - w, th + w, x); }
+float aaband(float x, float a, float b){ return aastep(a, x) * (1.0 - aastep(b, x)); }
+`;
+
+// ---------- street light pools (analytic, matches props.js lamp placement) ----------
+export const GLSL_LAMPS = /* glsl */`
+uniform float uLampI;
+uniform vec3 uLampColor;
+float lampTerm(vec2 d, float hh){
+  float r2 = dot(d, d) + hh * hh;
+  return 1.0 / (1.0 + r2 * 0.05) + exp(-dot(d, d) * 0.045) * 0.55;
+}
+vec3 streetLight(vec3 wp){
+  if (uLampI <= 0.001) return vec3(0.0);
+  const float C = ${CELL.toFixed(1)};
+  vec2 p = wp.xz;
+  if (abs(p.x) > 760.0 || abs(p.y) > 760.0) return vec3(0.0);
+  vec2 rc = floor(p / C + 0.5) * C;
+  float hh = ${LAMP_H.toFixed(2)} - max(wp.y, 0.0);
+  float smz = floor(p.y / C) * C + C * 0.5;
+  float lz = smz + clamp(floor((p.y - smz) / 30.0 + 0.5), -1.0, 1.0) * 30.0;
+  float smx = floor(p.x / C) * C + C * 0.5;
+  float lx = smx + clamp(floor((p.x - smx) / 30.0 + 0.5), -1.0, 1.0) * 30.0;
+  float s = 0.0;
+  s += lampTerm(vec2(p.x - (rc.x + ${LAMP_HEAD.toFixed(2)}), p.y - lz), hh);
+  s += lampTerm(vec2(p.x - (rc.x - ${LAMP_HEAD.toFixed(2)}), p.y - lz), hh);
+  s += lampTerm(vec2(p.x - lx, p.y - (rc.y + ${LAMP_HEAD.toFixed(2)})), hh);
+  s += lampTerm(vec2(p.x - lx, p.y - (rc.y - ${LAMP_HEAD.toFixed(2)})), hh);
+  return uLampColor * s * uLampI;
+}
+`;
+
+// ---------- traffic signals (mirrors layout.signalState) ----------
+export const GLSL_SIGNAL = /* glsl */`
+uniform float uSigTime;
+float sigState(float offs, float axis){
+  float c = mod(uSigTime + offs, ${SIG_CYCLE.toFixed(1)});
+  if (axis < 0.5) return (c >= 0.5 && c < 11.0) ? 0.0 : ((c >= 11.0 && c < 13.5) ? 1.0 : 2.0);
+  return (c >= 14.0 && c < 24.0) ? 0.0 : (c >= 24.0 ? 1.0 : 2.0);
+}
+`;

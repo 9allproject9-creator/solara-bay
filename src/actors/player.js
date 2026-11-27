@@ -1,0 +1,633 @@
+// The player: on-foot movement, aiming & shooting, entering / stealing / driving / bailing out of
+// vehicles, health & armor regen, money, death and arrest with respawn.
+import * as THREE from 'three';
+import { G } from '../core/state.js';
+import { Actor } from './actor.js';
+import { Humanoid, playerPalette, PLAYER_VARIANT } from './humanoid.js';
+import { Inventory, WEAPONS, WEAPON_BY_ID, makeGunMesh } from '../combat/weapons.js';
+import { clamp, damp, dampAngle, wrapAngle, lerp } from '../core/math.js';
+import { groundHeight } from '../world/layout.js';
+
+const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _e = new THREE.Euler();
+const TANK_SHELL = { ...WEAPON_BY_ID.rpg, sound: 'rpg' };
+
+export class Player extends Actor {
+  constructor(scene, x, z) {
+    super(new Humanoid(playerPalette(), 1.0, { ...PLAYER_VARIANT }));
+    this.isPlayer = true;
+    scene.add(this.human.root);
+    this.pos.set(x, groundHeight(x, z), z);
+    this.money = 2500;
+    this.inv = new Inventory();
+    this.inv.give('pistol', 96);
+    this.gun = null;
+    this.gunId = null;
+    this.cooldown = 0;
+    this.reloadT = 0;
+    this.aiming = false;
+    this.lastDamage = 0;
+    this.state = 'foot';
+    this.enterT = 0;
+    this.enterTarget = null;
+    this.deadT = 0;
+    this.stats = { kills: 0, stunts: 0, distance: 0 };
+    this.voice = { gender: 'm', pitch: 0.9, rate: 1.05, seed: 0.73, label: '나', id: 'player' };
+    this.equip('fist');
+  }
+
+  get weapon() { return this.inv.weapon; }
+
+  headPos() {
+    this.human.bones.head.getWorldPosition(_v);
+    return _v.clone();
+  }
+
+  equip(id) {
+    if (!this.inv.has(id)) return;
+    this.inv.current = id;
+    if (this.gun) { this.gun.parent && this.gun.parent.remove(this.gun); this.gun = null; }
+    const m = makeGunMesh(id);
+    if (m) { this.human.bones.haR.add(m); this.gun = m; }
+    if (id !== 'minigun' && this.spinUp) { this.spinUp = 0; if (G.audio && G.audio.minigunSpin) G.audio.minigunSpin(0); }
+    this.gunId = id;
+    this.reloadT = 0;
+    if (G.hud) G.hud.weaponChanged();
+  }
+
+  cycleWeapon(dir) {
+    const owned = WEAPONS.filter((w) => this.inv.has(w.id));
+    let i = owned.findIndex((w) => w.id === this.inv.current);
+    i = (i + dir + owned.length) % owned.length;
+    this.equip(owned[i].id);
+  }
+
+  damage(amount, by = null, dx = 0, dz = 0) {
+    if (G.cheats.god) return;
+    if (this.vehicle) amount *= 0.5;
+    this.lastDamage = G.time;
+    super.damage(amount, by, dx, dz);
+    if (G.audio && G.audio.vocal && amount > 5 && (!this.voxT || G.time - this.voxT > 0.7)) { this.voxT = G.time; G.audio.vocal(this.dead ? 'death' : amount > 25 ? 'painBig' : 'pain', false, this.pos.x, this.pos.y + 1.6, this.pos.z); }
+    if (G.hud) G.hud.hurt(Math.min(1, amount / 40));
+  }
+
+  die() {
+    super.die();
+    this.state = 'dead';
+    this.deadT = 0;
+    if (this.vehicle) this.exitVehicle(true);
+    if (G.hud) G.hud.big('쓰러졌습니다', '병원으로 이송합니다', 'dead');
+    G.slowmo = 0.35;
+    if (G.audio) G.audio.stinger('dead');
+  }
+
+  bust() {
+    if (this.state === 'dead' || this.state === 'busted') return;
+    this.state = 'busted';
+    this.deadT = 0;
+    if (this.vehicle) this.exitVehicle(false);
+    if (G.hud) G.hud.big('체포되었습니다', '보석금이 청구됩니다', 'busted');
+    if (G.audio) G.audio.stinger('busted');
+  }
+
+  respawn(kind) {
+    const list = kind === 'busted' ? G.world.stations : G.world.hospitals;
+    const p = G.world.nearest(list, this.pos.x, this.pos.z) || { x: 0, z: 40.5 };
+    this.pos.set(p.x, groundHeight(p.x, p.z), p.z);
+    this.vel.set(0, 0, 0);
+    this.heading = 0;
+    this.health = 100;
+    this.dead = false;
+    this.downT = 0;
+    this.lie = 0;
+    this.state = 'foot';
+    const fee = Math.min(this.money, kind === 'busted' ? 1000 : 500);
+    this.money -= fee;
+    if (kind === 'busted') this.armor = 0;
+    if (G.police) G.police.clear();
+    if (G.hud) G.hud.toast(kind === 'busted' ? `보석금 <b>$${fee}</b> 납부. 다음엔 조심하세요.` : `치료비 <b>$${fee}</b> 청구.`);
+    G.slowmo = 1;
+    G.cam.yaw = Math.PI;
+  }
+
+  addMoney(n, quiet = false) {
+    this.money = Math.max(0, this.money + n);
+    if (G.hud) G.hud.moneyPulse(n, quiet);
+  }
+
+  // ---------------- vehicles ----------------
+  findEnterable() {
+    let best = null, bd = 4.2 * 4.2;
+    for (const v of G.vehicles) {
+      if (v.destroyed || v.sinking > 0.5 || v.speed > 11) continue; // too fast to grab
+      const [dx, dz] = v.local(v.halfW + 0.5, 0.3);
+      const [ox, oz] = v.local(-v.halfW - 0.5, 0.3);
+      const d1 = (dx - this.pos.x) ** 2 + (dz - this.pos.z) ** 2;
+      const d2 = (ox - this.pos.x) ** 2 + (oz - this.pos.z) ** 2;
+      const d3 = (v.x - this.pos.x) ** 2 + (v.z - this.pos.z) ** 2;
+      const d = Math.min(d1, d2, d3 * 0.7);
+      if (d < bd) { bd = d; best = v; }
+    }
+    if (G.helis) for (const h of G.helis.list) {
+      if (h.destroyed || h.police) continue;
+      const d = (h.x - this.pos.x) ** 2 + (h.z - this.pos.z) ** 2;
+      if (d < 4.5 * 4.5 && Math.abs(h.y - this.pos.y) < 2.5 && d < bd + 4) { bd = d; best = h; }
+    }
+    return best;
+  }
+
+  enterVehicle(v) {
+    this.state = 'enter';
+    this.enterT = 0;
+    this.enterTarget = v;
+    if (v.isHeli) { this.seq = null; this.enterFrom = this.pos.clone(); v.driver = 'player'; return; }
+    this.seq = { v, stage: 'walk', t: 0, jack: !!(v.driver && v.driver !== 'player') };
+    if (v.ai) v.ai.hold = true;
+    if (this.seq.jack && G.speech) G.speech.say('playerJack', this.voice, { priority: 3, cooldown: 2500 });
+  }
+
+  abortSeq() {
+    const q = this.seq;
+    if (q && q.v) { if (q.v.ai) q.v.ai.hold = false; q.v.parkBrake = false; if (q.v.driver !== 'player') q.v.doorTarget = 0; }
+    this.seq = null;
+    this.state = 'foot';
+    this.hidden = false;
+  }
+
+  // world position of a seat-relative point (follows car yaw / pitch / roll)
+  carPoint(v, lx, ly, lz) {
+    _e.set(v.pitch + v.visPitch, v.heading, -v.visRoll, 'YXZ');
+    _v.set(lx, ly, lz).applyEuler(_e);
+    return _v.set(_v.x + v.x, _v.y + v.y - v.bounce, _v.z + v.z);
+  }
+
+  updateEnterSeq(dt) {
+    const q = this.seq, v = q.v;
+    if (!v || v.removed || v.destroyed || v.sinking > 0.3) { this.abortSeq(); return; }
+    q.t += dt;
+    const dp = v.doorPoint, st = v.seat;
+    const [dx, dz] = v.local(dp.x, dp.z);
+    const faceCar = Math.atan2(-Math.cos(v.heading), Math.sin(v.heading));
+    switch (q.stage) {
+      case 'walk': {
+        // the held car needs a moment to brake; only give up if it is still running away
+        if (v.speed > 6 && q.t > 1.6) { this.abortSeq(); if (G.hud) G.hud.toast('차가 출발해 버렸어요.'); return; }
+        // walk around the car if we are on the wrong side
+        const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+        const rx0 = this.pos.x - v.x, rz0 = this.pos.z - v.z;
+        const lx = rx0 * fz - rz0 * fx, lz = rx0 * fx + rz0 * fz;
+        let tx = dx, tz = dz;
+        if (lx < v.halfW + 0.25) {
+          const sgn = lz >= dp.z ? 1 : -1;
+          const [cx, cz] = v.local(v.halfW + 0.95, sgn * (v.halfL + 0.85));
+          if (lx < v.halfW - 0.2 || Math.abs(lz) < v.halfL + 0.4) { tx = cx; tz = cz; }
+        }
+        const ddx = tx - this.pos.x, ddz = tz - this.pos.z, d = Math.max(1e-3, Math.hypot(ddx, ddz));
+        const dDoor = Math.hypot(dx - this.pos.x, dz - this.pos.z);
+        if (dDoor < 0.3 || q.t > 4) {
+          q.stage = 'open'; q.t = 0;
+          this.human.action('reach', 0.5);
+          v.doorTarget = 1;
+          if (G.audio) G.audio.door(v.x, v.z);
+          break;
+        }
+        const sp = Math.min(5.2, 1.2 + d * 4);
+        this.physics(dt, (ddx / d) * sp, (ddz / d) * sp, 22);
+        this.heading = dampAngle(this.heading, Math.atan2(ddx, ddz), 12, dt);
+        this.human.animate(dt, { speed: this.speedNow, grounded: true });
+        break;
+      }
+      case 'open':
+        this.pos.set(dx, groundHeight(dx, dz), dz);
+        this.heading = dampAngle(this.heading, faceCar, 14, dt);
+        this.human.animate(dt, { speed: 0, grounded: true });
+        if (q.t > 0.42) {
+          q.t = 0;
+          if (q.jack && v.driver && v.driver !== 'player' && G.peds) {
+            q.stage = 'jack';
+            q.victim = G.peds.jackStart(v);
+            this.human.action('yank', 1.0);
+            if (G.police) G.police.crime(v.type === 'police' ? 'stealcop' : 'carjack', v.x, v.z);
+          } else q.stage = 'getin';
+          if (q.stage === 'getin') this.human.action('enter', 0.75);
+        }
+        break;
+      case 'jack': {
+        const [jx, jz] = v.local(dp.x - 0.05, dp.z + 0.4);
+        this.pos.set(jx, groundHeight(jx, jz), jz);
+        this.heading = dampAngle(this.heading, faceCar, 14, dt);
+        this.human.animate(dt, { speed: 0, grounded: true });
+        if (q.t > 0.95) { q.stage = 'getin'; q.t = 0; this.human.action('enter', 0.75); }
+        break;
+      }
+      case 'getin': {
+        const k = Math.min(1, q.t / 0.75), e = k * k * (3 - 2 * k);
+        const seat = this.carPoint(v, st.x, st.y - 0.5, st.z);
+        this.pos.x = lerp(dx, seat.x, e); this.pos.z = lerp(dz, seat.z, e);
+        this.pos.y = lerp(groundHeight(dx, dz), seat.y, e);
+        this.heading = dampAngle(this.heading, k < 0.35 ? faceCar : v.heading, 9, dt);
+        this.human.animate(dt, { speed: 0, grounded: true, sit: k > 0.4 });
+        if (k >= 1) {
+          v.doorTarget = 0;
+          setTimeout(() => { if (G.audio) G.audio.door(v.x, v.z); }, 250);
+          this.seq = null;
+          this.finishEnter();
+        }
+        break;
+      }
+    }
+    this.syncMesh();
+  }
+
+  finishEnter() {
+    const v = this.enterTarget;
+    this.vehicle = v;
+    this.state = 'drive';
+    this.hidden = !!v.isHeli;
+    v.driver = 'player';
+    v.ai = null;
+    v.parkBrake = false;
+    v.siren = false;
+    v.persistent = true;
+    v.sleeping = false;
+    if (G.hud) G.hud.vehicleName(v.spec.name);
+    if (G.audio) { G.audio.door(v.x, v.z); G.audio.radioOn(); }
+    G.cam.yaw = v.heading + Math.PI;
+  }
+
+  exitVehicle(force = false) {
+    const v = this.vehicle;
+    if (!v) return;
+    const sp = v.speed;
+    if (!force && !v.isHeli && sp < 4 && v.doorPoint) {
+      const [dx, dz] = v.local(v.doorPoint.x, v.doorPoint.z);
+      const probe = { x: dx, z: dz };
+      if (!G.world.statics.resolveCircle(probe, v.y, 1.6, 0.35)) {
+        this.state = 'exit';
+        this.seq = { v, stage: 'open', t: 0 };
+        v.doorTarget = 1;
+        v.inThrottle = 0; v.inBrake = 1; v.inSteer = 0; v.inHandbrake = true; v.inBoost = false;
+        if (G.audio) { G.audio.radioOff(); G.audio.door(v.x, v.z); }
+        return;
+      }
+    }
+    let [ex, ez] = v.local(v.halfW + 0.85, 0.2);
+    const probe = { x: ex, z: ez };
+    if (G.world.statics.resolveCircle(probe, v.y, 1.6, 0.4)) { [ex, ez] = v.local(-v.halfW - 0.85, 0.2); }
+    this.pos.set(ex, Math.max(groundHeight(ex, ez), v.y), ez);
+    this.heading = v.heading;
+    this.vehicle = null;
+    this.hidden = false;
+    v.driver = null;
+    v.inThrottle = 0; v.inBrake = 0; v.inSteer = 0; v.inHandbrake = sp < 4; v.inBoost = false;
+    v.siren = false;
+    if (G.audio) { G.audio.radioOff(); G.audio.door(v.x, v.z); }
+    if (sp > 6 && !force) {
+      this.state = 'foot';
+      this.knock(v.vx * 0.7, 3, v.vz * 0.7, Math.max(0, sp - 12) * 2.5, null);
+      if (G.hud) G.hud.toast('달리는 차에서 <b>뛰어내렸습니다!</b>');
+    } else {
+      this.state = this.dead ? 'dead' : 'foot';
+      this.vel.set(v.vx * 0.5, 0, v.vz * 0.5);
+    }
+    G.cam.yaw = this.heading + Math.PI;
+  }
+
+  // ---------------- update ----------------
+  update(dt) {
+    const I = G.input;
+    const ui = !!G.uiOpen || !!G.cutscene;
+    this.cooldown = Math.max(0, this.cooldown - dt);
+
+    if (this.state === 'dead' || this.state === 'busted') {
+      this.deadT += G.rawDt;
+      if (this.state === 'busted') { this.vel.set(0, this.vel.y, 0); }
+      this.physics(dt, 0, 0, 10);
+      this.human.animate(dt, { speed: 0, grounded: true, down: this.state === 'dead', cower: this.state === 'busted' });
+      if (this.deadT > 4.2 && !this.fading) {
+        this.fading = true;
+        G.hud && G.hud.fade(true);
+        setTimeout(() => { this.respawn(this.state); G.hud && G.hud.fade(false); this.fading = false; }, 900);
+      }
+      this.syncMesh();
+      return;
+    }
+
+    // the minigun motor stops when you are no longer on foot holding it
+    if (this.spinUp && (this.vehicle || this.state !== 'foot' || this.dead)) { this.spinUp = 0; if (G.audio && G.audio.minigunSpin) G.audio.minigunSpin(0); }
+    // regen
+    if (G.time - this.lastDamage > 6 && this.health < this.maxHealth) this.health = Math.min(this.maxHealth, this.health + dt * 5);
+    if (this.tipsy > 0) this.tipsy = Math.max(0, this.tipsy - dt * 2.2);
+
+    if (this.state === 'exit' && this.seq) { this.updateExitSeq(dt); return; }
+    if (this.state === 'enter' && this.seq) { this.updateEnterSeq(dt); return; }
+    if (this.state === 'enter') {
+      this.enterT += dt / 0.55;
+      const v = this.enterTarget;
+      if (!v || v.removed || v.destroyed) { this.state = 'foot'; }
+      else {
+        const [dx, dz] = v.local(v.halfW + 0.55, 0.3);
+        this.pos.x = THREE.MathUtils.lerp(this.enterFrom.x, dx, Math.min(1, this.enterT));
+        this.pos.z = THREE.MathUtils.lerp(this.enterFrom.z, dz, Math.min(1, this.enterT));
+        this.pos.y = groundHeight(this.pos.x, this.pos.z);
+        this.heading = dampAngle(this.heading, Math.atan2(v.x - this.pos.x, v.z - this.pos.z), 10, dt);
+        this.human.animate(dt, { speed: 2.5, grounded: true });
+        if (this.enterT >= 1) this.finishEnter();
+      }
+      this.syncMesh();
+      return;
+    }
+
+    if (this.vehicle) { this.updateDriving(dt, ui); return; }
+    if (G.hud) G.hud.actionPrompt = '';
+    if (this.state === 'loot' && this.lootSeq) { this.updateLoot(dt); return; }
+
+    // ---------- on foot ----------
+    const cam = G.cam;
+    let mx = ui ? 0 : I.axis('KeyA', 'KeyD');
+    let mz = ui ? 0 : I.axis('KeyS', 'KeyW');
+    const fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw);
+    const rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);
+    let dx = fx * mz + rx * mx, dz = fz * mz + rz * mx;
+    const dl = Math.hypot(dx, dz);
+    if (dl > 0) { dx /= dl; dz /= dl; }
+    const sprint = I.isDown('ShiftLeft') || I.isDown('ShiftRight');
+    const w = this.weapon;
+    this.aiming = !ui && I.mb[2] && !this.swimming && !this.isDown;
+    let speed = this.swimming ? 2.3 : this.aiming ? 2.6 : sprint ? 7.4 : 4.6;
+    if (G.cheats.superJump && sprint) speed *= 1.25;
+    this.physics(dt, dx * speed * (dl > 0 ? 1 : 0), dz * speed * (dl > 0 ? 1 : 0), this.isDown ? 0 : 14);
+
+    if (!this.isDown) {
+      if (this.aiming || (I.mb[0] && !w.melee && !ui)) {
+        this.heading = dampAngle(this.heading, cam.yaw + Math.PI, 18, dt);
+      } else if (dl > 0) {
+        this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 11, dt);
+      }
+      if (!ui && I.hit('Space') && this.grounded && !this.swimming) {
+        this.vel.y = G.cheats.superJump ? 17 : 6.6;
+        this.grounded = false;
+        if (G.audio) G.audio.jump();
+      }
+      if (!ui && I.hit('KeyF')) {
+        const v = this.findEnterable();
+        if (v) this.enterVehicle(v);
+      }
+      // search a body
+      const body = G.peds && !this.aiming && this.grounded && !this.swimming ? G.peds.lootable(this.pos.x, this.pos.z) : null;
+      if (body && G.hud && !G.hud.missionPrompt) {
+        G.hud.actionPrompt = '<span class="kc">E</span> 주머니 뒤지기';
+        if (!ui && I.hit('KeyE')) this.startLoot(body);
+      }
+      // weapons
+      if (!ui) {
+        for (const ww of WEAPONS) if (I.hit('Digit' + ww.key) && this.inv.has(ww.id)) this.equip(ww.id);
+        if (I.wheel) this.cycleWeapon(I.wheel > 0 ? 1 : -1);
+        if (I.hit('KeyR')) this.reload();
+        this.handleFire(dt, I);
+      }
+    }
+    this.stats.distance += this.speedNow * dt;
+    const pitch = clamp(-cam.pitch, -1.1, 1.1);
+    this.human.animate(dt, {
+      speed: this.speedNow, grounded: this.grounded, aim: (this.aiming || this.cooldown > 0.05 || I.mb[0]) && !w.melee && !this.swimming,
+      aimPitch: pitch, twoHand: w.twoHand, sprint: sprint && this.speedNow > 5.5, down: this.isDown, swim: this.swimming,
+    });
+    if (this.gun) this.gun.visible = !this.swimming && !this.isDown;
+    this.syncMesh();
+    if (G.fx && !this.swimming) G.fx.charBlob(this.pos.x, this.pos.y, this.pos.z, 0.9 + this.lie * 0.8);
+  }
+
+  // ---------------- looting bodies ----------------
+  startLoot(body) {
+    this.state = 'loot';
+    const s = -body.lieDir, fx = Math.sin(body.heading), fz = Math.cos(body.heading);
+    const tx = body.pos.x + fx * 0.6 * s, tz = body.pos.z + fz * 0.6 * s;
+    this.lootSeq = { body, t: 0, face: Math.atan2(tx - this.pos.x, tz - this.pos.z), done: false };
+    this.vel.set(0, this.vel.y, 0);
+    if (G.audio && G.audio.click) G.audio.click();
+  }
+  updateLoot(dt) {
+    const q = this.lootSeq;
+    q.t += dt;
+    this.physics(dt, 0, 0, 14);
+    this.heading = dampAngle(this.heading, q.face, 10, dt);
+    this.human.animate(dt, { speed: 0, grounded: true, pose: q.t < 1.7 ? 'kneel' : null });
+    if (this.gun) this.gun.visible = false;
+    if (G.hud) G.hud.actionPrompt = q.t < 1.6 ? '주머니 뒤지는 중…' : '';
+    if (q.t > 1.55 && !q.done) { q.done = true; this.takeLoot(q.body); }
+    if (q.t > 2.05 || this.isDown) { this.state = 'foot'; this.lootSeq = null; if (this.gun) this.gun.visible = true; }
+    this.syncMesh();
+  }
+  takeLoot(body) {
+    const L = body.loot;
+    if (!L || L.looted) return;
+    L.looted = true;
+    const parts = [];
+    if (L.cash > 0) { this.addMoney(L.cash, true); parts.push(`현금 <b>${L.cash.toLocaleString('en-US')}</b>`); }
+    for (const it of L.items) {
+      if (it.ammo) {
+        const had = this.inv.has(it.ammo);
+        this.inv.give(it.ammo, it.n);
+        parts.push(had ? `${WEAPON_BY_ID[it.ammo].name} 탄약 <b>${it.n}발</b>` : `<b>${WEAPON_BY_ID[it.ammo].name}</b> + 탄약 ${it.n}발`);
+        if (!had && G.hud) G.hud.weaponChanged();
+      } else if (it.heal) { this.health = Math.min(this.maxHealth, this.health + it.heal); parts.push(`진통제 (체력 +${it.heal})`); }
+      else if (it.ticket) {
+        const win = Math.random() < 0.25 ? [20, 50, 100, 500][Math.floor(Math.random() * 4)] : 0;
+        if (win) { this.addMoney(win, true); parts.push(`즉석 복권 당첨 <b>${win}</b>`); } else parts.push('즉석 복권 (꽝)');
+      }
+    }
+    if (!parts.length) parts.push('빈 지갑뿐이에요');
+    if (G.hud) G.hud.toast('🔎 ' + parts.join(' · '), 4);
+    if (G.audio && G.audio.pickup && (L.cash > 0 || L.items.length)) G.audio.pickup();
+    if (G.peds) G.peds.witnessLoot(this.pos.x, this.pos.z);
+  }
+
+  reload() {
+    const w = this.weapon;
+    if (w.melee || w.projectile && w.id === 'grenade') return;
+    const inClip = this.inv.clip[w.id] || 0;
+    if (inClip >= w.clip || (this.inv.ammo[w.id] || 0) <= 0) return;
+    this.reloadT = w.reload || (w.id === 'shotgun' ? 1.6 : 1.25);
+    if (G.audio) G.audio.reload();
+  }
+
+  handleFire(dt, I) {
+    const w = this.weapon;
+    if (this.reloadT > 0) {
+      this.reloadT -= dt;
+      if (this.reloadT <= 0) {
+        const need = w.clip - (this.inv.clip[w.id] || 0);
+        const take = G.cheats.infAmmo ? need : Math.min(need, this.inv.ammo[w.id] || 0);
+        this.inv.clip[w.id] = (this.inv.clip[w.id] || 0) + take;
+        if (!G.cheats.infAmmo) this.inv.ammo[w.id] -= take;
+      }
+      return;
+    }
+    const trigger = w.auto ? I.mb[0] : I.mPressed[0];
+    // sustained fire opens up the spread; it settles when you let go
+    this.bloomS = Math.max(0, (this.bloomS || 0) - dt * (trigger ? 0.6 : 2.4));
+    if (w.spin) {
+      this.spinUp = Math.max(0, Math.min(1, (this.spinUp || 0) + (trigger && !this.swimming ? dt / w.spin : -dt / (w.spin * 1.6))));
+      if (G.audio && G.audio.minigunSpin) G.audio.minigunSpin(this.spinUp);
+      if (this.gun && this.gun.userData.spin) this.gun.userData.spin.rotation.z += this.spinUp * dt * 55;
+      if (this.spinUp < 1) return;
+    } else if (this.spinUp) { this.spinUp = 0; if (G.audio && G.audio.minigunSpin) G.audio.minigunSpin(0); }
+    if (!trigger || this.cooldown > 0 || this.swimming) return;
+    this.cooldown = 1 / w.rate;
+    if (w.melee) {
+      this.human.punch();
+      if (G.audio) G.audio.whoosh(this.pos.x, this.pos.y + 1.4, this.pos.z);
+      setTimeout(() => this.meleeHit(w), 110);
+      return;
+    }
+    const inClip = this.inv.clip[w.id] || 0;
+    if (inClip <= 0) {
+      if ((this.inv.ammo[w.id] || 0) > 0 || G.cheats.infAmmo) this.reload();
+      else if (G.audio) G.audio.click();
+      return;
+    }
+    if (!G.cheats.infAmmo) this.inv.clip[w.id] = inClip - 1;
+    else this.inv.clip[w.id] = Math.max(1, inClip - 1);
+    // muzzle
+    const muzzle = new THREE.Vector3();
+    if (this.gun) { this.gun.updateMatrixWorld(true); muzzle.copy(this.gun.userData.muzzle); this.gun.localToWorld(muzzle); }
+    else muzzle.copy(this.headPos());
+    G.cam.aimDir(_d);
+    const camPos = G.camera.position;
+    if (w.auto) this.bloomS = Math.min(1, (this.bloomS || 0) + (w.id === 'minigun' ? 0.03 : 0.07));
+    const spreadMul = (this.aiming ? (this.speedNow > 1 ? 1.4 : 0.8) : 2.2) * (1 + (this.bloomS || 0) * 1.3);
+    G.weapons.fire(this, w, muzzle.x, muzzle.y, muzzle.z, _d.x, _d.y, _d.z, camPos, spreadMul);
+    G.cam.shake(w.kick || (w.id === 'sniper' ? 0.35 : w.id === 'rpg' ? 0.5 : 0.08));
+    if (G.hud) G.hud.recoil();
+    if ((this.inv.clip[w.id] || 0) <= 0 && ((this.inv.ammo[w.id] || 0) > 0 || G.cheats.infAmmo)) this.reload();
+  }
+
+  meleeHit(w) {
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    let best = null, bd = 99;
+    for (const a of G.chars) {
+      if (a === this || a.vehicle || a.dead) continue;
+      const dx = a.pos.x - this.pos.x, dz = a.pos.z - this.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > w.range || Math.abs(a.pos.y - this.pos.y) > 1.2) continue;
+      if ((dx * fx + dz * fz) / (d || 1) < 0.45) continue;
+      if (d < bd) { bd = d; best = a; }
+    }
+    if (best) {
+      best.damage(w.dmg * (G.cheats.superJump ? 3 : 1), this, fx, fz);
+      if (best.health < 35 || Math.random() < 0.3 || G.cheats.superJump) best.knock(fx * 4, 2, fz * 4, 0, this);
+      if (G.audio) G.audio.punch(best.pos.x, best.pos.z);
+      if (best.onPunched && !best.isCop && !best.isThug && !best.storyId) best.onPunched(this);
+      else if (best.onShot) best.onShot(this);
+      if (best.say && (best.isCop || best.state !== 'fight')) best.say(best.isCop ? 'copFreeze' : 'punched', { priority: 2, cooldown: 5000 });
+      if (G.police) G.police.crime(best.isCop ? 'hitcop' : 'assault', best.pos.x, best.pos.z);
+      G.cam.shake(0.12);
+      return;
+    }
+    // punch cars
+    for (const v of G.vehicles) {
+      const [px, pz] = [this.pos.x + fx * 1.2, this.pos.z + fz * 1.2];
+      const dx = px - v.x, dz = pz - v.z;
+      if (dx * dx + dz * dz < v.halfL * v.halfL) { v.damage(6); if (G.audio) G.audio.impact(0.2, px, this.pos.y + 1, pz, 'metal'); break; }
+    }
+  }
+
+  updateDriving(dt, ui) {
+    const I = G.input;
+    const v = this.vehicle;
+    if (v.removed) { this.vehicle = null; this.state = 'foot'; this.hidden = false; return; }
+    const up = ui ? 0 : (I.isDown('KeyW') ? 1 : 0);
+    const down = ui ? 0 : (I.isDown('KeyS') ? 1 : 0);
+    v.inThrottle = up;
+    v.inBrake = down;
+    v.inSteer = ui ? 0 : I.axis('KeyA', 'KeyD');
+    v.inHandbrake = !ui && I.isDown('Space');
+    v.inBoost = !ui && (I.isDown('ShiftLeft') || I.isDown('ShiftRight'));
+    if (!ui && I.hit('KeyH') && G.audio) G.audio.horn(v.x, v.z, true);
+    if (!ui && I.hit('KeyR') && G.audio) G.audio.nextStation();
+    if (!ui && I.hit('KeyF')) { this.exitVehicle(); return; }
+    // tank: the turret follows the camera, left click fires the main gun
+    if (v.spec.tank) {
+      v.turretYaw = dampAngle(v.turretYaw ?? v.heading, G.cam.yaw + Math.PI, 2.2, dt);
+      this.tankCd = Math.max(0, (this.tankCd || 0) - dt);
+      if (!ui && I.mPressed[0] && this.tankCd <= 0) {
+        this.tankCd = 2.2;
+        const sy = Math.sin(v.turretYaw), cy = Math.cos(v.turretYaw);
+        const my = v.y + 2.0, mx = v.x + sy * 6.3, mz = v.z + cy * 6.3;
+        const el = clamp(-G.cam.pitch * 0.6 + 0.05, -0.15, 0.35);
+        G.weapons.launch(this, TANK_SHELL, mx, my, mz, sy * Math.cos(el), Math.sin(el), cy * Math.cos(el));
+        v.vx -= sy * 1.5; v.vz -= cy * 1.5;
+        if (G.cam) G.cam.shake(0.45);
+        if (G.fx) G.fx.smoke(mx, my, mz, 0.4, 2.2);
+      }
+    }
+    // drive-by: shoot sideways with one-handed guns
+    const w = this.weapon;
+    if (!ui && !v.spec.tank && (w.id === 'pistol' || w.id === 'smg') && (w.auto ? I.mb[0] : I.mPressed[0]) && this.cooldown <= 0) {
+      this.cooldown = 1 / w.rate;
+      const inClip = this.inv.clip[w.id] || 0;
+      if (inClip > 0) {
+        if (!G.cheats.infAmmo) this.inv.clip[w.id] = inClip - 1;
+        G.cam.aimDir(_d);
+        const side = (_d.x * Math.cos(v.heading) - _d.z * Math.sin(v.heading)) > 0 ? 1 : -1;
+        const [mxx, mzz] = v.local(side * (v.halfW + 0.3), 0.2);
+        G.weapons.fire(this, w, mxx, v.y + v.spec.beltF + 0.2, mzz, _d.x, _d.y, _d.z, G.camera.position, 1.6);
+      } else if ((this.inv.ammo[w.id] || 0) > 0 || G.cheats.infAmmo) {
+        const take = G.cheats.infAmmo ? w.clip : Math.min(w.clip, this.inv.ammo[w.id]);
+        this.inv.clip[w.id] = take; if (!G.cheats.infAmmo) this.inv.ammo[w.id] -= take;
+      }
+    }
+    if (!ui) for (const ww of WEAPONS) if (I.hit('Digit' + ww.key) && this.inv.has(ww.id)) this.equip(ww.id);
+    this.stats.distance += v.speed * dt;
+    // auto-eject from sinking / burning cars
+    if (v.sinking > 2.5) { this.exitVehicle(true); this.pos.y = -0.6 - 1.3; this.syncMesh(); return; }
+    if (v.isHeli || !v.seat) { this.pos.set(v.x, v.y, v.z); this.heading = v.heading; this.syncMesh(); return; }
+    const seat = this.carPoint(v, v.seat.x, v.seat.y - 0.5, v.seat.z);
+    this.pos.copy(seat);
+    this.heading = v.heading;
+    this.hidden = false;
+    this.human.animate(dt, { speed: 0, grounded: true, sit: true, steer: v.inSteer });
+    if (this.gun) this.gun.visible = false;
+    this.syncMesh();
+    const r = this.human.root;
+    r.rotation.x = v.pitch + v.visPitch;
+    r.rotation.z = -v.visRoll;
+    this.human.setHeadVisible(G.cam.mode !== 2);
+  }
+
+  updateExitSeq(dt) {
+    const q = this.seq, v = q.v;
+    if (!v || v.removed) { this.seq = null; this.vehicle = null; this.state = 'foot'; this.hidden = false; return; }
+    q.t += dt;
+    v.inThrottle = 0; v.inBrake = 1; v.inHandbrake = true; v.inSteer = 0; v.parkBrake = true;
+    const st = v.seat;
+    const [dx, dz] = v.local(v.doorPoint.x, v.doorPoint.z);
+    const seat = this.carPoint(v, st.x, st.y - 0.5, st.z);
+    if (q.stage === 'open') {
+      this.pos.copy(seat); this.heading = v.heading;
+      this.human.animate(dt, { speed: 0, grounded: true, sit: true });
+      if (q.t > 0.38) { q.stage = 'out'; q.t = 0; this.human.action('enter', 0.65); }
+    } else {
+      const k = Math.min(1, q.t / 0.65), e = k * k * (3 - 2 * k);
+      this.pos.x = lerp(seat.x, dx, e); this.pos.z = lerp(seat.z, dz, e);
+      this.pos.y = lerp(seat.y, groundHeight(dx, dz), e);
+      const faceOut = Math.atan2(Math.cos(v.heading), -Math.sin(v.heading));
+      this.heading = dampAngle(this.heading, k < 0.5 ? v.heading : faceOut, 8, dt);
+      this.human.animate(dt, { speed: 0, grounded: true, sit: k < 0.45 });
+      if (k >= 1) {
+        this.seq = null;
+        this.vehicle = null;
+        this.state = 'foot';
+        this.hidden = false;
+        v.driver = null;
+        v.inBrake = 0; v.inHandbrake = true;
+        setTimeout(() => { v.doorTarget = 0; if (G.audio) G.audio.door(v.x, v.z); }, 380);
+        this.vel.set(0, 0, 0);
+        this.human.setHeadVisible(true);
+        if (this.gun) this.gun.visible = true;
+      }
+    }
+    this.syncMesh();
+    if (q.stage === 'open' || (this.seq && q.t < 0.3)) { const r = this.human.root; r.rotation.x = v.pitch + v.visPitch; r.rotation.z = -v.visRoll; }
+  }
+}

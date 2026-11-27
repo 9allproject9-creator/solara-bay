@@ -1,0 +1,174 @@
+# Solara Bay — dev notes
+
+Original open-world action sandbox (all original names/art). Three.js r170, bundled by `node build.mjs`
+(src/main.js -> dist/index.html with jsDelivr import map; dist/dev.html uses local node_modules;
+docs/index.html = copy of dist/index.html for GitHub Pages).
+Dev server: `npm run dev` (node server.mjs, port 5173, "/" -> dist/dev.html).
+
+## Layout
+- core/: state.js (global G), math.js, config.js (quality presets, controls list)
+- engine/: renderer.js (composer: MSAA HDR -> bloom -> grade -> output -> fxaa), atmosphere.js (time, sky shader,
+  sun/moon, PMREM env, weather, rain, lightning), shaderlib.js (ATMO shared uniforms, fog chunk override, noise,
+  street light pools, signal phase GLSL), input.js, camera.js (CameraRig)
+- world/: layout.js (grid constants CELL=100, N=7, roads at k*100, groundHeight, signals, districts, block plan),
+  ground.js (roads/slabs/beach/ocean shaders), buildings.js (procedural facade shader, GeoAcc, chunked merge),
+  props.js (instanced lamps, signals, trees, palms, benches, hydrants, signs, billboards; breakables),
+  collision.js (StaticWorld grid: boxes + cylinders, raycast, resolveCircle), textures.js, world.js
+- vehicles/: specs.js (VTYPES), models.js (extruded bodies), vehicle.js (physics + collisions), fleet.js
+  (instanced rendering per type, wheels, beams, blobs, headlights), heli.js
+- actors/: humanoid.js (skinned procedural human + animator), actor.js (physics base), player.js
+- ai/: traffic.js (lanes, Driver), peds.js (Ped, Peds), police.js (heat, PoliceDriver, Cop, roadPath)
+- combat/weapons.js, fx/fx.js, ui/hud.js, ui/phone.js, audio/audio.js + radio.js, game/missions.js
+
+## Conventions
+- heading h: forward = (sin h, cos h); right = (-cos h, sin h); left-positive yaw; car local +X = left side.
+- Vehicle.local(lx, lz): lx = left offset, lz = forward offset.
+- All materials go through atmoMat(mat, key, patch) so the shared fog/time uniforms exist.
+
+## Round 2 tasks (user request 2026-11-27)
+1. wanted stars instead of diamonds; blood fx (particles, decals, pools; toggle in settings)
+2. English NPC voice lines (speechSynthesis) + Korean subtitles; dialogue triggers everywhere
+3. car door animation + carjack (open door, pull driver out, throw, get in, close); visible drivers, interiors
+4. better humans (male/female variants, clothes, hair, faces) + better animations
+5. buildings: interior-mapped windows, balconies, awnings, details
+6. enterable shops (store w/ robbery, gun shop, clothes, diner, safehouse save/sleep) + shop menu UI
+7. test, optimize, republish
+
+## Round 2 status (done)
+- HUD wanted stars (SVG) + pop animation; blood fx (fx.blood / bloodPool, settings.blood toggle)
+- audio/speech.js (Web Speech API English voices, mumble fallback) + game/dialogue.js (Korean subtitles); hooks in
+  peds (hitByCar, nearMiss, bump, panic, ambient/phone, jacked), traffic (honk, crashed), police (freeze, pursuit
+  loudspeaker, shoot, lost radio, arrest), player (playerJack, playerRob), taxi, shop staff greetings/robbery
+- humanoid.js rewritten: lofted smooth-skinned bodies (tube()/capFan), variants (sex, hair, top, bottom, shoes,
+  beard, glasses, bag, heavy), flat-varying clothing ids, idle styles, talk/angry gestures, actions
+  (reach, yank, pulled, enter, handsup), new sit pose
+- car doors: models.buildDoorParts (door panel, door glass, dark opening, interior hull, seat, doorPoint), fleet
+  door instancing (hinge rotation via v.doorL/v.doorTarget), NPC driver busts, semi-transparent glass
+- player enter/exit sequences (walk around car -> open -> pull driver (peds.jackStart / updateJacked) -> get in ->
+  close; exit: open -> climb out -> close), player visible in the driver seat (carPoint)
+- facade shader: interior mapping (roomColor) for all windows + shop fronts
+- world/interiors.js: 8 enterable shops (SHOPS in layout.js), sliding doors, staff (peds.spawnStaff), robbery flow,
+  ui/shop.js menus + saveGame/loadGame (localStorage 'solara.save'), E key interaction
+- debug: window.__frame(), window.__shot(name) -> POST /__shot (server.mjs saves shots/*.jpg), G.__fixedDt
+
+## Round 3 (user request 2026-11-27, continuing)
+Asked: loot bodies; almost every shop/building enterable with real interiors; NPC lines too repetitive; NPC
+walking / car entry awkward; many more cars + people, friends walking together, street fights; NPC talks
+back when stared at ("왜 시비야? 뭘 쳐다봐? 나랑 싸울래?"); real car interior when opening the door; city
+too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicopters, military.
+### Done
+- dialogue.js rewritten (~450 lines, shuffle bags in speech.js, gender filter g:'f'|'m', opts.line, returns duration),
+  CONVOS (two-person conversations), stare*, argue/fight/crowd, mugging, vendor, radio2..6, soldierShout, shop greets
+- peds.js rewritten: lanes (LANE_C 39.4 +- 0.72 by dir), signal-aware crossing (redLeft on G.simTime), groups
+  (leader + 'follow' slots), activities (window/phone/smoke/drink/bench via props.nearBench), stare escalation
+  (onStared: notice -> angry -> threat/scared -> fight), aim reactions (handsup + flee), soft avoidance, loot
+  (makeLoot / lootable / witnessLoot), car door sequences startCar(v,'L'|'R','enter'|'exit') + 'riding' state,
+  sim-time punches (hitAt), LOD (half-rate animation beyond 55 m, G.frame)
+- scenes.js: Brawl (argue -> fight -> KO, crowd film/cheer), Mugging (hero reward), DropOff / PickUp (curb,
+  passenger door 'R'), Vendors (carts near parks/plazas/promenade)
+- humanoid poses: kneel, cheer, film, guard, smoke/drink, wave, dance, browse, type, workout, lean, point;
+  Pm.look (head turn), Pm.bench (hands on thighs), Pm.drunk
+- player: E = search body (state 'loot', takeLoot gives cash/ammo/heal/ticket), hud.actionPrompt
+- police.js rewritten: 6 stars (LEVELS 6), units [0,2,3,5,6,8,8], helis 1 at 3*, 2 at 5*, army heli at 6*;
+  5* held 55 s -> 6* (army jeeps 'army' with Soldiers, 'tank' with TankDriver firing TANK_GUN shells);
+  cops exit through doors (deploy), walk back + board (crewBoarded) after heat clears
+- specs: army, tank; models: buildTankModel (+turret instanced in fleet, v.turretYaw); heli army variant
+- taxi passengers walk to the passenger door and get in / out; config counts raised (ultra 66 peds / 50 cars)
+### Next
+- car interiors (seats, dash, wheel, console) + right door instancing (v.doorRTarget) + better drivers
+- enterable ground-floor units in almost all buildings (facade discard + streamed interiors), roofs
+- city variety (residential houses, gas stations, construction crane, Ferris wheel pier, rooftop details)
+- car interiors done (models.buildDoorParts: cabin/glow/wheel/doorIn + mirrored R door parts, ap rect; body deck over
+  the cabin removed with dropTris; fleet: per-type apertureMat cuts the door hole while open (aDoor attr), DriverPool
+  = skinned drivers in the 12 nearest NPC cars, cockpit camera (cam.mode 2, near 0.06), tank turret/cannon for player)
+- police fixes: wrecked units don't count, nav = lane Driver with goal-directed turns + siren (runs reds, lane -1
+  overtakes), curbside stop for on-foot suspects, boxes-only LOS (collision.los(..., true)), unstuck relocate
+- traffic: abandoned cars cleaned up out of view (v.abT), fewer crash bail-outs, gentler hold
+- published v3 (intermediate) to the same artifact URL
+- enterable ground floors (world/units.js + unitkinds.js): buildings.js allocates 1-2 units per building on the longest
+  street face (u.F frame, uw x ud, doorA), facade shader discards the storefront of active units (aCut/aCutId + UNITS_U),
+  collision = lowest tier minus unit holes + storefront with door gap; roofs are walkable (statics.addFloor/floorAt,
+  parapet boxes); 22 kinds with per-kind furniture (Kit), patterned surfaces shader, merged layers (solid/glow/glass/
+  metal) + instanced sliding doors; staff + patrons ('patron' state), menus (shop.js menu ids), robbery (bank = bankrob),
+  lobbies: elevator <-> roof hut (Units.ride); static neon signs atlas, awnings, roof huts
+- city variety (world/landmarks.js): BT.HOUSES suburbs (STYLE.HOUSE walls, gable roofs, garages, driveways, pools,
+  driveway parking spots), BT.GAS stations (canopy/pumps/pylon; store = unit kind 'store'), BT.SITE construction site
+  (walkable concrete frame + stairs, animated tower crane), BT.STADIUM, pier with rotating Ferris wheel at x~121 z 716-828
+- drinks set P.tipsy (camera sway); controls text updated
+
+## Round 4 (user request): stutter fix, story mode + free mode, much more detailed / realistic map
+### Done
+- stutter: humanoid geometry shared per variant (VARIANT_POOL of 110 + GEO_CACHE), skeleton.dispose() on ped removal
+  (bone-texture + geometry leak was growing GPU memory every spawn), frame() wrapped in try/catch (an exception used to
+  stop setAnimationLoop forever = "game suddenly stops"), webglcontextlost/restored handling, units use per-interior
+  meshes (no full re-merge/upload). Result: median 6.7 ms, no >28 ms frames while moving.
+### Plan (map)
+- facade material variety (brick / stone / stucco / concrete panels / metal), ribbon windows; details mesh per chunk:
+  cornices, balconies, deco fins (+neon), fire escapes, window ACs, water towers, rooftop pools / helipads / crowns
+- composite forms (L / twin towers / pyramid crowns), landmark observation tower downtown
+- district archetypes: old town brick, art district murals, marina balconies, beach deco hotels with porches
+- new areas: container port + gantry cranes + cargo ship, marina docks + yachts, lighthouse, central park lake
+- street detail: bus shelters, street-name signs, planters, newspaper boxes, dumpsters in alleys
+### Plan (story)
+- title: 스토리 모드 / 자유 모드; Story class with chapters (talk / goto / rob / lose heat / kill / collect / escort),
+  hostile Thug peds, mission HUD, fail/retry, localStorage progress
+### Done (round 4, continued)
+- buildings: wall materials via aMat attr (vMat.x 1 brick / 2 limestone / 3 precast / 4 ribbed metal / 5 stucco / 6 mural;
+  vMat.y 1 ribbon / 2 tall classic / 3 blank industrial), district archetypes (old town brick + fire escapes + water towers,
+  art district brick/lofts + murals, heights luxury glass balconies + rooftop pools, marina white balconies, downtown
+  classic/modern/glass + lit crowns, pyramid caps, helipads, twin towers + sky bridge, midtown L-slabs on podiums),
+  DetAcc detail meshes per chunk (cornices, ACs aligned to windows, balconies, deco fins with neon)
+- NaN fix: mission marker pow(1-vUv.y) went negative under MSAA -> bloom blacked out half the screen; SanitizeShader pass
+  before bloom scrubs NaN/Inf
+- carjack fix: Vehicle.parkBrake (held / driverless cars never turn brake into reverse); Driver.hold, police deploy /
+  standoff, exit sequence, jackStart set it; grab limited to < 11 m/s and the walk stage waits 1.6 s before giving up
+- crash damage (fleet.js): aDentA/B/C + aDmg instanced attrs on paint/glass/trim/doors; vertex crumple toward the centre,
+  facet normals, scraped paint, voronoi shattered glass (holes), bumpers sag then drop off (trim region), broken lights,
+  Debris instanced pieces (paint chips, plastic, glass shards, whole bumper); severity = closing speed by mass
+- world/harbor.js: container port (quay pad over the south beach, 900 instanced containers, 3 animated STS cranes,
+  warehouses, port office + gatehouse), cargo ship SOLARA STAR (walkable deck, gangway ramp {walk:true}, bridge lift),
+  marina (boardwalk + 4 piers + finger piers, bobbing yachts), Lighthouse Point (rotating night beam), Sky Tower
+  (pavilion, 274 m shaft, glass deck at 280 m with elevator lift), Sunrise Park lake (fountain, swan boats), beach life;
+  layout.js pads[] (padHeight in groundHeight), BT.PORT / BT.TOWER, zone constants + districtName zones; per-zone meshes
+- world/streetdetail.js: bus shelters (185, list in street.shelters), street-name blades (NS_NAMES / EW_NAMES,
+  streetNameAt), dumpsters + bags, utility poles + wires (houses / outer), planters, newspaper boxes, parking meters,
+  Art District string lights, scaffolds, manholes; map shows zones + district labels
+- story mode (game/story.js): 7 chapters, Thug (armed, calm/hostile, victim), StoryNPC, steps (talk, cut, npc, spawncar,
+  getcar, enter, stop, goto, thugs, kill, alarm, vanish, pickup, chase, race, photo, heat, lose, defend, reward, ending),
+  cutscene camera (G.cutCam in main.js) + letterbox + hidden HUD widgets, R = retry, progress in localStorage
+  'solara.story'; title screen: story / free buttons + chapter select chips
+
+## Round 5 (user request): slower NPCs that fight back / flee, realistic gun + human sounds, full-auto guns, cinematic loader, camera-turn stutter
+### Done
+- stutter (camera turns): root causes were first-sight geometry/texture uploads + program compiles, and helicopter
+  SpotLights being added/removed (three.js recompiles EVERY program when the light count changes, up to 6.5 s).
+  main.js warmUp(): after R.r.compile, render the whole scene once into a 320x180 RT with frustumCulled off, hidden
+  objects visible and empty InstancedMeshes count=1 (police + army helis and 4 dummy materials are spawned for it, then
+  removed). heli.js SPOT_POOL: 2 permanent SpotLights, released = intensity 0. units.js: no interior builds while
+  driving > 12 m/s, people spawned one per 0.12 s. High quality shadow map 2048 / 90 m.
+  Result: fast camera spin max 32-50 ms (was 150-190), 4-star chase 46 ms, driving max 66 ms, 0 frames > 100 ms.
+- NPCs: walk 1.15 m/s, slower gait cadence; Peds.onPunched(by) -> fight back / flee / cower by personality,
+  groupMates() join in (startFight(by, ally)), KO handling (koDecided), alarm adds screams.
+- audio/bank.js: offline-rendered sample bank. Guns = noise blast + dark tail + noise boom + short kick + N-wave crack
+  + mechanism, normalize BEFORE saturate (no square clipping). Vocals = Rosenberg glottal pulse + jitter + breath
+  through 3 formants (pain / painBig / scream / effort / death, m+f, 3 variants). urbanIR = convolution reverb.
+  audio.gunshot() is sample based (old synth kept as gunshotSynth), audio.vocal(kind, female, x, y, z) rate-limited
+  (4 per 0.6 s, 75 m). speech.js ranks voices (natural/neural > online > google) and uses the top tier only.
+- weapons: lmg (key 9), minigun (key 0, 0.5 s spin-up, spinning barrel mesh gun.userData.spin, motor whine
+  audio.minigunSpin), autoshot (wheel only); sustained-fire spread bloom (player.bloomS); per-weapon reload time;
+  shop (6000 / 9000 / 25000) + world pickups.
+- loader: ui/loader.js + #loader CSS in index.template.html. 4 procedural canvas key-art scenes (beach / neon street /
+  container port / Sky Tower chase) painted one per frame, Ken Burns + light leak + SVG film grain + letterbox, logo,
+  rotating tips, progress bar; "press any key" = audio unlock gesture, starts audio/theme.js (96 BPM A minor synthwave:
+  pads, bass, arp, drums, lead; Web Audio lookahead scheduler); theme fades out when a mode starts.
+
+## Round 6 (user request): story race too long, move the game to GitHub
+- story.js chapter 3 race: 12 checkpoints / ~1.25 km -> one clockwise lap of the Art District block, 6 checkpoints /
+  ~655 m (Diego's line updated). Keep race routes clockwise (right turns).
+- racer AI (updateRace): aims at the checkpoint after next once within 85 m of its target, so the turn at that junction
+  is planned and braked for early (re-planning 38 m before the corner at 25 m/s made it overshoot and wreck itself);
+  rival checkpoint radius 20 m (finish 12 m). Rival alone (rubber-banded to 17 m/s) laps in ~41 s with no contact.
+- traffic.js Driver: real pure pursuit (lookahead point on the planned polyline, lastWp = segment start) instead of
+  steering at the next waypoint (often the lane end 70+ m away -> lazy arcs, cars drifted across after fast corners);
+  speed cap from the pursuit arc radius (sqrt(6 * R), min 6 m/s) so cars don't floor it while still pointing off-line.
+  Traffic check: mean lane offset 0.06 m over 1002 samples, 0 wrong-side samples.

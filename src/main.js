@@ -1,0 +1,389 @@
+import * as THREE from 'three';
+import './engine/shaderlib.js';
+import { G } from './core/state.js';
+import { QUALITY, CONTROLS } from './core/config.js';
+import { Renderer } from './engine/renderer.js';
+import { Atmosphere } from './engine/atmosphere.js';
+import { World } from './world/world.js';
+import { Input } from './engine/input.js';
+import { CameraRig } from './engine/camera.js';
+import { Fleet } from './vehicles/fleet.js';
+import { Helis } from './vehicles/heli.js';
+import { FX } from './fx/fx.js';
+import { Weapons } from './combat/weapons.js';
+import { Player } from './actors/player.js';
+import { Traffic } from './ai/traffic.js';
+import { Peds } from './ai/peds.js';
+import { Scenes } from './ai/scenes.js';
+import { Police } from './ai/police.js';
+import { HUD } from './ui/hud.js';
+import { Phone } from './ui/phone.js';
+import { AudioSys } from './audio/audio.js';
+import { Missions } from './game/missions.js';
+import { Story, CHAPTERS } from './game/story.js';
+import { Speech } from './audio/speech.js';
+import { ShopUI, loadGame } from './ui/shop.js';
+import { Loader } from './ui/loader.js';
+import { Theme } from './audio/theme.js';
+
+const $ = (id) => document.getElementById(id);
+const nextFrame = () => new Promise((r) => { let done = false; const f = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(f); setTimeout(f, 60); });
+const START = { x: -709.6, z: 37, heading: -Math.PI / 2 };
+
+function loadSettings() {
+  try {
+    const s = JSON.parse(localStorage.getItem('solara.settings') || 'null');
+    if (s) Object.assign(G.settings, s);
+  } catch (e) { /* storage unavailable */ }
+}
+G.saveSettings = () => {
+  try { localStorage.setItem('solara.settings', JSON.stringify(G.settings)); } catch (e) { /* ignore */ }
+};
+
+function fillControls(el) {
+  el.innerHTML = CONTROLS.map(([keys, label]) => `<dt>${keys.map((k) => (k === '–' ? '<span>–</span>' : `<span class="kc">${k}</span>`)).join('')}</dt><dd>${label}</dd>`).join('');
+}
+function setLoad(frac, text) {
+  $('loadBar').firstElementChild.style.width = `${Math.round(frac * 100)}%`;
+  $('loadText').textContent = text;
+  if (G.loader) G.loader.progress(frac, text);
+}
+
+G.setQuality = (id) => {
+  const q = QUALITY[id];
+  if (!q) return;
+  G.q = q;
+  G.settings.quality = id;
+  G.renderer.setQuality(q);
+  G.atmos.setQuality(q);
+  if (G.fx) G.fx.setQuality(q);
+  for (const o of document.querySelectorAll('#qualityChips .chip')) o.setAttribute('aria-pressed', String(o.dataset.q === id));
+  G.saveSettings();
+};
+
+// ---------- UI state ----------
+G.openUI = (kind) => {
+  if (G.uiOpen === kind) return;
+  G.closeUI(true);
+  G.uiOpen = kind;
+  if (kind === 'phone') G.phone.show();
+  if (kind === 'map') { $('mapView').hidden = false; G.hud.openMap(); G.paused = true; }
+  if (kind === 'pause') { $('pause').hidden = false; G.paused = true; if (G.audio) G.audio.suspend(true); }
+  if (kind === 'shop') G.shop.show();
+  G.input.unlock();
+};
+G.closeUI = (silent = false) => {
+  const k = G.uiOpen;
+  if (!k) return;
+  G.uiOpen = null;
+  G.phone.hide();
+  if (G.shop) G.shop.hide();
+  $('mapView').hidden = true;
+  $('pause').hidden = true;
+  G.paused = false;
+  if (k === 'pause' && G.audio) G.audio.suspend(false);
+  if (!silent && G.mode === 'play') G.input.lock();
+};
+
+function handleUIKeys() {
+  const I = G.input;
+  if (G.mode !== 'play') return;
+  if (I.hit('KeyT') || I.hit('ArrowUp') && !G.uiOpen && false) { if (G.uiOpen === 'phone') G.closeUI(); else G.openUI('phone'); }
+  if (I.hit('KeyM')) { if (G.uiOpen === 'map') G.closeUI(); else if (!G.uiOpen) G.openUI('map'); }
+  if (I.hit('KeyE') && G.uiOpen === 'shop') { G.closeUI(); I.pressed.delete('KeyE'); }
+  if (I.hit('Escape')) { if (G.uiOpen) G.closeUI(); else G.openUI('pause'); }
+  if (I.hit('Backspace') && G.uiOpen === 'phone') { if (G.phone.page !== 'home') { G.phone.page = 'home'; G.phone.render(); } else G.closeUI(); }
+}
+
+// ---------- title camera ----------
+const titleCam = { t: 0 };
+function updateTitleCamera(dt) {
+  titleCam.t += dt * 0.035;
+  const a = titleCam.t;
+  const cam = G.camera;
+  cam.position.set(-860 + Math.sin(a * 0.8) * 50, 34 + Math.sin(a * 1.3) * 12, Math.sin(a) * 230);
+  cam.lookAt(-300, 70, Math.sin(a * 0.6) * 80);
+  cam.fov = 60;
+  cam.updateProjectionMatrix();
+}
+
+// ---------- loop ----------
+let fpsAcc = 0, fpsN = 0, fpsT = 0;
+const clock = new THREE.Clock();
+const focus = new THREE.Vector3();
+let frameErrors = 0;
+// cutscene camera: glide to the shot and hold it
+const _cutV = new THREE.Vector3();
+function updateCutCam(dt) {
+  const c = G.cutCam, cam = G.camera;
+  _cutV.set(c.pos[0], c.pos[1], c.pos[2]);
+  if (!c.inited) { cam.position.copy(_cutV); c.inited = true; } else cam.position.lerp(_cutV, Math.min(1, dt * 1.5));
+  cam.lookAt(c.look[0], c.look[1], c.look[2]);
+  if (cam.fov !== 48) { cam.fov = 48; cam.updateProjectionMatrix(); }
+}
+
+function frame() {
+  try { frameInner(); } catch (e) {
+    frameErrors++;
+    if (frameErrors < 30) console.error('[frame]', e);
+  }
+}
+function frameInner() {
+  const realDt = Math.min(clock.getDelta(), 0.1);
+  const raw = G.__fixedDt || realDt;
+  G.rawDt = raw;
+  G.time += raw;
+  const R = G.renderer;
+  R.r.info.reset();
+  handleUIKeys();
+  const sim = !G.paused;
+  const dt = sim ? Math.min(raw, 0.05) * G.timeScale * G.slowmo : 0;
+  G.dt = dt;
+  G.simTime += dt;
+
+  if (sim) {
+    if (G.mode === 'play') G.player.update(dt);
+    else G.player.syncMesh();
+    G.traffic.update(dt);
+    G.fleet.update(dt);
+    G.helis.update(dt);
+    G.peds.update(dt);
+    if (G.scenes) G.scenes.update(dt);
+    G.police.update(dt);
+    G.weapons.update(dt);
+    if (G.mode === 'play') { G.missions.update(dt); if (G.story) G.story.update(dt); if (G.units) G.units.update(dt); if (G.interiors) G.interiors.update(dt); }
+    G.world.update(dt);
+  }
+  if (G.mode === 'title') updateTitleCamera(raw);
+  else if (G.cutCam) updateCutCam(raw);
+  else {
+    if (G.camera.fov === 48 && G.settings.fov) { G.camera.fov = G.settings.fov; G.camera.updateProjectionMatrix(); }
+    G.cam.update(raw);
+  }
+
+  G.atmos.update(dt);
+  const P = G.player;
+  if (P.vehicle) focus.set(P.vehicle.x, P.vehicle.y, P.vehicle.z); else focus.copy(P.pos);
+  if (G.mode === 'title') focus.set(G.camera.position.x - 60, 0, G.camera.position.z);
+  G.atmos.follow(G.camera, focus);
+  G.fleet.sync(G.camera, dt);
+  G.fx.update(dt, G.camera);
+  if (G.mode === 'play') G.hud.update(raw);
+  if (G.audio) G.audio.update(raw);
+  const gu = R.gradeU;
+  gu.uExposure.value = G.atmos.exposure;
+  gu.uWater.value = G.cam.underwater ? 1 : 0;
+  R.render();
+  G.input.endFrame();
+
+  fpsAcc += raw; fpsN++; fpsT += raw;
+  if (fpsT > 0.5) {
+    G.fps = fpsN / fpsAcc;
+    if (G.settings.showFps || location.hash === '#fps') $('fpsMeter').textContent = `${G.fps.toFixed(0)} fps · ${R.r.info.render.calls} draws · ${(R.r.info.render.triangles / 1e6).toFixed(2)}M tris`;
+    fpsAcc = 0; fpsN = 0; fpsT = 0;
+  }
+}
+
+// mode: 'free' | 'story'; chapter: index to (re)play in story mode (null = continue)
+// Render every object once with culling off so that all vertex buffers and textures are uploaded and every
+// shader (and shadow-depth) variant is compiled while the loading screen is up. Without this the first look
+// in a new direction stalls for 50-200 ms ("화면 돌리면 뚝 끊김").
+function warmUp(R, scene, camera) {
+  const objs = [], hidden = [];
+  scene.traverse((o) => {
+    if (o.isMesh || o.isPoints || o.isLine || o.isSprite) {
+      objs.push([o, o.frustumCulled, o.visible, o.isInstancedMesh ? o.count : -1]);
+      o.frustumCulled = false; o.visible = true;
+      if (o.isInstancedMesh && o.count === 0) o.count = 1;
+    } else if (!o.visible) { hidden.push(o); o.visible = true; }
+  });
+  const rt = new THREE.WebGLRenderTarget(320, 180, { type: THREE.HalfFloatType });
+  R.r.shadowMap.needsUpdate = true;
+  R.r.setRenderTarget(rt);
+  R.r.render(scene, camera);
+  R.r.setRenderTarget(null);
+  rt.dispose();
+  for (const [o, fc, vis, cnt] of objs) { o.frustumCulled = fc; o.visible = vis; if (cnt >= 0) o.count = cnt; }
+  for (const o of hidden) o.visible = false;
+}
+
+function startPlaying(mode = 'free', chapter = null) {
+  $('start').hidden = true;
+  $('hud').hidden = false;
+  G.mode = 'play';
+  G.gameMode = mode;
+  if (!G.audio) G.audio = new AudioSys();
+  G.audio.init();
+  if (G.theme) G.theme.stop(2.2);
+  if (G.loader && !G.loader.closed) { G.loader.closed = true; G.loader.destroy(); }
+  G.input.lock();
+  G.cam.yaw = G.player.heading + Math.PI;
+  G.cam.pitch = 0.15;
+  const loaded = loadGame();
+  if (mode === 'story') {
+    G.story = new Story(G.scene);
+    const idx = chapter !== null ? chapter : Math.min(G.story.done, CHAPTERS.length - 1);
+    if (chapter !== null || G.story.done === 0 || !G.story.finished) {
+      const ch = CHAPTERS[idx];
+      const P = G.player;
+      P.pos.set(ch.start.x, G.world.groundHeight(ch.start.x, ch.start.z), ch.start.z);
+      P.heading = ch.start.heading; G.cam.yaw = P.heading + Math.PI;
+      setTimeout(() => {
+        if (idx === 0 && chapter === null) G.hud.big('솔라라 베이', '마지막 화물', 'story', 4);
+        setTimeout(() => G.story.begin(idx), idx === 0 && chapter === null ? 3600 : 400);
+      }, 300);
+    }
+    return;
+  }
+  if (loaded) G.hud.toast('저장된 게임을 불러왔어요.', 5);
+  G.hud.toast('<b>솔라라 베이</b>에 오신 걸 환영합니다! 근처 차에 다가가 <span class="kc">F</span>로 타 보세요.', 7);
+  setTimeout(() => G.hud.toast('<span class="kc">T</span> 폰을 열면 차량 소환, 무기, 치트, 날씨를 마음대로 바꿀 수 있어요.', 7), 2500);
+  setTimeout(() => G.hud.toast('노란 기둥은 레이스, 하늘색은 배달 일감, 분홍 점은 스턴트 점프대예요. <span class="kc">M</span> 지도', 7), 6000);
+}
+
+async function boot() {
+  try { G.loader = new Loader(); } catch (e) { console.warn('loader', e); }
+  loadSettings();
+  fillControls($('startControls'));
+  fillControls($('pauseControls'));
+  G.q = QUALITY[G.settings.quality] || QUALITY.high;
+  for (const b of document.querySelectorAll('#qualityChips .chip')) b.setAttribute('aria-pressed', String(b.dataset.q === G.q.id));
+
+  const app = $('app');
+  const R = new Renderer(app);
+  R.r.info.autoReset = false;
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(G.settings.fov, window.innerWidth / window.innerHeight, 0.3, 24000);
+  G.renderer = R; G.scene = scene; G.camera = camera;
+  R.setup(scene, camera, G.q);
+  G.input = new Input(R.r.domElement);
+  G.input.onUnlock = () => { if (G.mode === 'play' && !G.uiOpen) G.openUI('pause'); };
+  window.__G = G;
+  // debug helpers (used for automated visual checks)
+  window.__frame = () => frame();
+  window.__shot = async (name = 'shot', w = 1280, h = 720) => {
+    const r = R.r;
+    r.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+    R.composer.setSize(w, h);
+    R.render();
+    const url = r.domElement.toDataURL('image/jpeg', 0.86);
+    R.resize();
+    await fetch('/__shot?name=' + encodeURIComponent(name), { method: 'POST', body: url });
+    return url.length;
+  };
+
+  setLoad(0.04, '폰트와 하늘을 준비하는 중');
+  try {
+    await Promise.race([
+      Promise.all([
+        document.fonts.load('800 40px "Big Shoulders Display"'),
+        document.fonts.load('40px "Black Han Sans"'),
+        document.fonts.load('500 20px "IBM Plex Sans KR"'),
+      ]),
+      new Promise((r) => setTimeout(r, 2500)),
+    ]);
+  } catch (e) { /* fonts optional */ }
+
+  G.atmos = new Atmosphere(scene, R.r);
+  G.atmos.setQuality(G.q);
+  const world = new World(scene);
+  G.world = world;
+  const steps = world.steps();
+  for (let i = 0; i < steps.length; i++) {
+    setLoad(0.08 + (i / steps.length) * 0.6, steps[i][0]);
+    await nextFrame();
+    steps[i][1]();
+  }
+  setLoad(0.72, '차와 사람들을 불러오는 중');
+  await nextFrame();
+  G.fx = new FX(scene); G.fx.setQuality(G.q);
+  G.fleet = new Fleet(scene);
+  G.helis = new Helis(scene);
+  G.weapons = new Weapons(scene);
+  G.player = new Player(scene, START.x, START.z);
+  G.player.heading = START.heading;
+  G.chars.push(G.player);
+  G.cam = new CameraRig(camera);
+  G.traffic = new Traffic();
+  G.peds = new Peds(scene);
+  G.scenes = new Scenes(scene);
+  G.police = new Police(scene);
+  G.hud = new HUD();
+  G.hud.init(world);
+  G.phone = new Phone();
+  G.speech = new Speech();
+  G.shop = new ShopUI();
+  G.interiors = world.interiors;
+  G.units = world.units;
+  G.missions = new Missions(scene);
+  // a car waiting for the player
+  const welcome = G.fleet.spawn('sports', -714.5, 52, Math.PI, '#ff7448');
+  welcome.persistent = true; welcome.keep = true;
+  G.mode = 'title';
+  updateTitleCamera(0);
+  G.atmos.update(0, true);
+  G.traffic.populate();
+  G.peds.populate();
+  setLoad(0.86, '셰이더를 컴파일하는 중');
+  await nextFrame();
+  G.fleet.sync(camera);
+  R.r.compile(scene, camera);
+  setLoad(0.93, '도시 전체를 그래픽 카드에 올리는 중');
+  await nextFrame();
+  // things that only show up later (police / army helicopters, mission pickups) get drawn once too
+  const warmExtra = [];
+  try {
+    const h1 = G.helis.spawn(0, -2400, true), h2 = G.helis.spawnPolice(true);
+    warmExtra.push(() => { for (const h of [h1, h2]) { h.dispose(); const i = G.helis.list.indexOf(h); if (i >= 0) G.helis.list.splice(i, 1); } });
+    const box = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+    const dummies = [new THREE.MeshStandardMaterial(), new THREE.MeshStandardMaterial({ emissive: 0x333333, emissiveIntensity: 0.4 }), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.2, depthWrite: false }), new THREE.MeshBasicMaterial()].map((m) => { const d = new THREE.Mesh(box, m); d.position.set(0, -50, 0); scene.add(d); return d; });
+    warmExtra.push(() => { for (const d of dummies) scene.remove(d); });
+  } catch (e) { console.warn('warm extras failed', e); }
+  try { warmUp(R, scene, camera); } catch (e) { console.warn('warm-up failed', e); }
+  for (const f of warmExtra) { try { f(); } catch (e) { /* ignore */ } }
+  setLoad(1, '준비 완료');
+  // press-any-key gate: the first gesture also starts audio and the intro theme
+  if (G.loader) {
+    G.loader.ready(() => {
+      try {
+        if (!G.audio) G.audio = new AudioSys();
+        G.audio.init();
+        if (G.audio.ctx && !G.theme) { G.theme = new Theme(G.audio.ctx, G.audio.music, G.audio.white); G.theme.start(2.5); }
+      } catch (e) { console.warn('theme', e); }
+    });
+  }
+  $('loadWrap').hidden = true;
+  // title: story / free mode + chapter select
+  const stDone = (() => { try { return (JSON.parse(localStorage.getItem('solara.story') || 'null') || {}).done || 0; } catch (e) { return 0; } })();
+  $('modeBtns').hidden = false;
+  $('storySub').textContent = stDone <= 0 ? '새 이야기 시작 · 7개 챕터' : stDone >= CHAPTERS.length ? '엔딩까지 완료 · 챕터 선택 가능' : `이어하기 · 제${stDone + 1}장 ${CHAPTERS[stDone].title}`;
+  $('storyBtn').addEventListener('click', () => startPlaying('story'));
+  $('freeBtn').addEventListener('click', () => startPlaying('free'));
+  const chips = $('chapterChips');
+  if (stDone > 0) {
+    chips.hidden = false;
+    CHAPTERS.forEach((ch, i) => {
+      const b = document.createElement('button');
+      b.className = 'chip'; b.textContent = `${ch.id}. ${ch.title}`;
+      b.disabled = i > stDone;
+      if (b.disabled) b.style.opacity = '0.35';
+      b.addEventListener('click', () => { if (!b.disabled) startPlaying('story', i); });
+      chips.appendChild(b);
+    });
+  }
+  $('playBtn').addEventListener('click', () => startPlaying('free'));
+  $('resumeBtn').addEventListener('click', () => G.closeUI());
+  $('pausePhoneBtn').addEventListener('click', () => G.openUI('phone'));
+  for (const b of document.querySelectorAll('#qualityChips .chip')) b.addEventListener('click', () => G.setQuality(b.dataset.q));
+  R.r.domElement.addEventListener('click', () => { if (G.mode === 'play' && !G.uiOpen && !G.input.locked) G.input.lock(); });
+  R.r.setAnimationLoop(frame);
+  // GPU reset (driver / memory): tell the player and reload once the context comes back
+  R.r.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (G.hud) G.hud.big('그래픽 장치 재시작 중', '잠시만 기다려 주세요', '', 6); }, false);
+  R.r.domElement.addEventListener('webglcontextrestored', () => { location.reload(); }, false);
+}
+
+boot().catch((e) => {
+  console.error(e);
+  const t = document.getElementById('loadText');
+  if (t) t.textContent = '오류: ' + (e && e.message ? e.message : e);
+});

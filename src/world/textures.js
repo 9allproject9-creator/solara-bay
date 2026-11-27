@@ -1,0 +1,239 @@
+// Procedural canvas textures: neon sign atlas, rooftop billboard ads, particle atlas, blob shadow, palm frond.
+import * as THREE from 'three';
+import { mulberry32 } from '../core/math.js';
+
+function canvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  return [c, c.getContext('2d')];
+}
+function tex(c, srgb = true) {
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
+}
+function rrect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y); g.lineTo(x + w - r, y); g.quadraticCurveTo(x + w, y, x + w, y + r);
+  g.lineTo(x + w, y + h - r); g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  g.lineTo(x + r, y + h); g.quadraticCurveTo(x, y + h, x, y + h - r);
+  g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y);
+  g.closePath();
+}
+
+const FONT_KO = '"Black Han Sans", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
+const FONT_DISP = '"Big Shoulders Display", "Arial Narrow", Impact, sans-serif';
+
+export const SIGN_TEXTS = [
+  'HOTEL', 'MOTEL', 'BAR', 'PIZZA', 'TACOS', 'SUSHI', 'CAFE', '24/7',
+  'LIQUOR', 'PAWN', 'DINER', 'CLUB', 'GYM', 'LAUNDRY', 'BURGERS', 'NOODLES',
+  '치킨', '편의점', '노래방', 'PC방', '약국', '분식', 'OPEN', 'SURF SHOP',
+  'ARCADE', 'TATTOO', 'DONUTS', 'VINYL', 'BOWLING', 'CINEMA', 'GELATO', 'SALON',
+  '✚ 응급실', 'POLICE', 'GARAGE', 'PIER',
+];
+const NEON = ['#ff4fa3', '#3ef3ff', '#ffd23f', '#59ff8d', '#ff7a3d', '#b26bff', '#ff4545', '#fff2d6'];
+export const SIGN_COLS = 4, SIGN_ROWS = 9;
+export const SIGN_SPECIAL = { hospital: 32, police: 33 };
+
+export function makeSignAtlas() {
+  const W = 2048, H = 1152, cw = W / SIGN_COLS, ch = H / SIGN_ROWS;
+  const [c, g] = canvas(W, H);
+  g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+  const rnd = mulberry32(77);
+  SIGN_TEXTS.forEach((text, i) => {
+    const x = (i % SIGN_COLS) * cw, y = Math.floor(i / SIGN_COLS) * ch;
+    const color = i === 32 ? '#ff4545' : i === 33 ? '#4a8dff' : NEON[i % NEON.length];
+    g.save();
+    rrect(g, x + 6, y + 8, cw - 12, ch - 16, 18);
+    g.fillStyle = '#0d0810'; g.fill();
+    g.lineWidth = 5; g.strokeStyle = color; g.globalAlpha = 0.55; g.stroke(); g.globalAlpha = 1;
+    const ko = /[가-힣]/.test(text);
+    let size = ko ? 74 : 86;
+    g.font = `${ko ? '' : '800 '}${size}px ${ko ? FONT_KO : FONT_DISP}`;
+    while (g.measureText(text).width > cw - 70 && size > 30) { size -= 4; g.font = `${ko ? '' : '800 '}${size}px ${ko ? FONT_KO : FONT_DISP}`; }
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.shadowColor = color; g.shadowBlur = 26;
+    g.fillStyle = color;
+    g.fillText(text, x + cw / 2, y + ch / 2 + 4);
+    g.shadowBlur = 8; g.fillStyle = '#ffffff'; g.globalAlpha = 0.8;
+    g.fillText(text, x + cw / 2, y + ch / 2 + 4);
+    g.restore();
+    if (rnd() < 0.3) { // small star accent
+      g.fillStyle = color; g.beginPath(); g.arc(x + 34, y + ch / 2, 7, 0, Math.PI * 2); g.fill();
+    }
+  });
+  return tex(c);
+}
+
+const ADS = [
+  { bg: ['#ff5f6d', '#ffc371'], title: 'SOLARA COLA', sub: 'Taste the Sun', fg: '#2a0a12' },
+  { bg: ['#0f2027', '#2c5364'], title: 'SUNWAVE 98.5', sub: 'Synths all night long', fg: '#7ff7ff' },
+  { bg: ['#f7f1e3', '#d1ccc0'], title: 'PALMETTO INSURANCE', sub: 'We cover crashes. Mostly.', fg: '#22313f' },
+  { bg: ['#141e30', '#243b55'], title: 'VELOCÉ GT', sub: '0 → 100 in 3.1s', fg: '#ffb36b' },
+  { bg: ['#00b09b', '#96c93d'], title: 'CORAL BEACH RESORT', sub: 'Your tan is waiting', fg: '#05302a' },
+  { bg: ['#8e2de2', '#4a00e0'], title: 'ORBIT PHONE 12', sub: 'Now with fewer buttons', fg: '#ffffff' },
+  { bg: ['#ff9966', '#ff5e62'], title: 'BIG WAVE BURGERS', sub: 'Stack it higher', fg: '#2b0d00' },
+  { bg: ['#232526', '#414345'], title: '솔라라 은행', sub: '당신의 돈, 안전하게(대체로)', fg: '#ffd23f' },
+];
+export const AD_COLS = 2, AD_ROWS = 4;
+export function makeAdAtlas() {
+  const W = 1024, H = 1024, cw = W / AD_COLS, ch = H / AD_ROWS;
+  const [c, g] = canvas(W, H);
+  ADS.forEach((ad, i) => {
+    const x = (i % AD_COLS) * cw, y = Math.floor(i / AD_COLS) * ch;
+    const gr = g.createLinearGradient(x, y, x + cw, y + ch);
+    gr.addColorStop(0, ad.bg[0]); gr.addColorStop(1, ad.bg[1]);
+    g.fillStyle = gr; g.fillRect(x, y, cw, ch);
+    // decorative sun / stripes
+    g.globalAlpha = 0.18; g.fillStyle = '#ffffff';
+    g.beginPath(); g.arc(x + cw * 0.82, y + ch * 0.32, ch * 0.45, 0, Math.PI * 2); g.fill();
+    g.globalAlpha = 1;
+    const ko = /[가-힣]/.test(ad.title);
+    g.fillStyle = ad.fg; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    let size = 62;
+    g.font = `${ko ? '' : '900 '}${size}px ${ko ? FONT_KO : FONT_DISP}`;
+    while (g.measureText(ad.title).width > cw - 50 && size > 26) { size -= 3; g.font = `${ko ? '' : '900 '}${size}px ${ko ? FONT_KO : FONT_DISP}`; }
+    g.fillText(ad.title, x + 26, y + ch * 0.55);
+    g.font = `500 26px "IBM Plex Sans KR", "Malgun Gothic", sans-serif`;
+    g.globalAlpha = 0.85;
+    g.fillText(ad.sub, x + 28, y + ch * 0.8);
+    g.globalAlpha = 1;
+    g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 6; g.strokeRect(x + 3, y + 3, cw - 6, ch - 6);
+  });
+  return tex(c);
+}
+
+// 2x2 particle atlas: 0 smoke, 1 fire, 2 spark, 3 ring
+export function makeParticleAtlas() {
+  const S = 512, h = S / 2;
+  const [c, g] = canvas(S, S);
+  const rnd = mulberry32(5);
+  // smoke puff
+  {
+    const cx = h / 2, cy = h / 2;
+    for (let i = 0; i < 26; i++) {
+      const a = rnd() * Math.PI * 2, r = rnd() * h * 0.22;
+      const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r, rad = h * (0.16 + rnd() * 0.16);
+      const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+      gr.addColorStop(0, 'rgba(255,255,255,0.22)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, h, h);
+    }
+  }
+  // fire blob
+  {
+    const cx = h + h / 2, cy = h / 2;
+    for (let i = 0; i < 18; i++) {
+      const a = rnd() * Math.PI * 2, r = rnd() * h * 0.16;
+      const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r, rad = h * (0.14 + rnd() * 0.18);
+      const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+      gr.addColorStop(0, 'rgba(255,255,255,0.5)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.18)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(h, 0, h, h);
+    }
+  }
+  // spark (vertical streak)
+  {
+    const cx = h / 2, y0 = h;
+    const gr = g.createLinearGradient(0, y0, 0, y0 + h);
+    gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
+    g.beginPath(); g.ellipse(cx, y0 + h / 2, h * 0.07, h * 0.46, 0, 0, Math.PI * 2); g.fill();
+    const rg = g.createRadialGradient(cx, y0 + h / 2, 0, cx, y0 + h / 2, h * 0.2);
+    rg.addColorStop(0, 'rgba(255,255,255,0.8)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = rg; g.fillRect(0, y0, h, h);
+  }
+  // ring
+  {
+    const cx = h + h / 2, cy = h + h / 2;
+    const gr = g.createRadialGradient(cx, cy, h * 0.3, cx, cy, h * 0.48);
+    gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.6, 'rgba(255,255,255,0.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(h, h, h, h);
+  }
+  const t = tex(c, false);
+  t.generateMipmaps = true;
+  return t;
+}
+
+export function makeBlobTexture() {
+  const [c, g] = canvas(128, 128);
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.55, 'rgba(0,0,0,0.65)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  return tex(c, false);
+}
+
+export function makeGlowTexture() {
+  const [c, g] = canvas(128, 128);
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  return tex(c, false);
+}
+
+export function makeDecalTexture() {
+  const [c, g] = canvas(128, 128);
+  const rnd = mulberry32(9);
+  // bullet hole (left half) + scorch (right half)
+  let gr = g.createRadialGradient(32, 64, 0, 32, 64, 26);
+  gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.35, 'rgba(10,10,10,0.9)'); gr.addColorStop(0.5, 'rgba(60,60,60,0.5)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 128);
+  for (let i = 0; i < 14; i++) {
+    const x = 96 + (rnd() - 0.5) * 30, y = 64 + (rnd() - 0.5) * 30, r = 10 + rnd() * 18;
+    gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(0,0,0,0.5)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(64, 0, 64, 128);
+  }
+  return tex(c, false);
+}
+
+export function makeFrondTexture() {
+  const W = 512, H = 128;
+  const [c, g] = canvas(W, H);
+  g.clearRect(0, 0, W, H);
+  const rnd = mulberry32(3);
+  // rachis
+  g.strokeStyle = '#6f7a2a'; g.lineWidth = 6;
+  g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke();
+  // leaflets
+  for (let i = 6; i < W - 6; i += 9) {
+    const t = i / W;
+    const len = (H / 2 - 4) * Math.sin(Math.min(1, t * 1.15) * Math.PI) * (0.75 + rnd() * 0.25);
+    for (const s of [-1, 1]) {
+      const shade = 70 + Math.floor(rnd() * 40);
+      g.strokeStyle = `rgb(${shade - 30},${shade + 60},${shade - 40})`;
+      g.lineWidth = 5;
+      g.beginPath(); g.moveTo(i, H / 2);
+      g.quadraticCurveTo(i + 10, H / 2 + s * len * 0.6, i + 20, H / 2 + s * len);
+      g.stroke();
+    }
+  }
+  const t = tex(c);
+  return t;
+}
+
+// 2x2 blood atlas: 0 splat, 1 pool, 2 spray streak, 3 drops
+export function makeBloodTexture() {
+  const S = 256, h = S / 2;
+  const [c, g] = canvas(S, S);
+  const rnd = mulberry32(13);
+  const blob = (x, y, r, a) => {
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, `rgba(255,255,255,${a})`); gr.addColorStop(0.75, `rgba(255,255,255,${a * 0.9})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  };
+  g.save(); g.beginPath(); g.rect(0, 0, h, h); g.clip();
+  blob(h / 2, h / 2, h * 0.22, 1);
+  for (let i = 0; i < 26; i++) { const a = rnd() * 6.28, d = h * (0.12 + rnd() * 0.3); blob(h / 2 + Math.cos(a) * d, h / 2 + Math.sin(a) * d, h * (0.015 + rnd() * 0.05), 1); }
+  g.restore();
+  g.save(); g.beginPath(); g.rect(h, 0, h, h); g.clip();
+  for (let i = 0; i < 9; i++) blob(h * 1.5 + (rnd() - 0.5) * h * 0.35, h / 2 + (rnd() - 0.5) * h * 0.35, h * (0.16 + rnd() * 0.14), 1);
+  g.restore();
+  g.save(); g.beginPath(); g.rect(0, h, h, h); g.clip();
+  for (let i = 0; i < 40; i++) { const t = rnd(); blob(h * 0.2 + t * h * 0.6 + (rnd() - 0.5) * 8, h * 1.5 + (rnd() - 0.5) * h * 0.25 * (1 - t), h * (0.01 + (1 - t) * 0.05), 1); }
+  g.restore();
+  g.save(); g.beginPath(); g.rect(h, h, h, h); g.clip();
+  for (let i = 0; i < 18; i++) blob(h * 1.5 + (rnd() - 0.5) * h * 0.8, h * 1.5 + (rnd() - 0.5) * h * 0.8, h * (0.01 + rnd() * 0.035), 1);
+  g.restore();
+  return tex(c, false);
+}

@@ -11,7 +11,10 @@ import { atmoMat } from '../engine/shaderlib.js';
 import { clamp, damp } from '../core/math.js';
 import { G } from '../core/state.js';
 
-const BASE = 'assets/people/';
+// next to the page first; pages that can't ship binary files (e.g. a single-file artifact) use the public
+// GitHub Pages copy of the same files
+const BASES = ['assets/people/', 'https://9allproject9-creator.github.io/solara-bay/assets/people/'];
+let BASE = BASES[0];
 export const AVATARS = {
   f_adult01: 'f', f_adult04: 'f', f_adult08: 'f', f_adult12: 'f', f_party02: 'f', biz_f01: 'f',
   m_adult04: 'm', m_adult06: 'm', m_adult09: 'm', m_adult10: 'm', m_adult12: 'm', m_adult18: 'm',
@@ -200,7 +203,12 @@ function analyzeLoco(av, clip) {
 
 export async function loadPeople(progress) {
   try {
-    const [hdr, bin] = await Promise.all([fetch(BASE + 'clips.json').then((r) => { if (!r.ok) throw new Error('clips.json ' + r.status); return r.json(); }), fetch(BASE + 'clips.bin').then((r) => r.arrayBuffer())]);
+    let hdr = null;
+    for (const b of BASES) {
+      try { const r = await fetch(b + 'clips.json'); if (r.ok) { hdr = await r.json(); BASE = b; break; } } catch (e) { /* next */ }
+    }
+    if (!hdr) throw new Error('people assets not reachable');
+    const bin = await fetch(BASE + 'clips.bin').then((r) => { if (!r.ok) throw new Error('clips.bin ' + r.status); return r.arrayBuffer(); });
     PEOPLE.bodySet = new Set(hdr.bones);
     PEOPLE.hdrIndex = Object.fromEntries(hdr.bones.map((n, i) => [n, i]));
     decodeClips(hdr, bin);

@@ -38,14 +38,7 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 /* ---------- start screen ---------- */
 #start { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: end; gap: 32px;
   padding: max(28px, env(safe-area-inset-top, 0px)) max(36px, env(safe-area-inset-right, 0px)) max(34px, env(safe-area-inset-bottom, 0px)) max(36px, env(safe-area-inset-left, 0px));
-  z-index: 30; overflow: hidden; }
-/* lobby key art (painted with an image model) under the shade that keeps the menu readable */
-#start .lobbyArt { position: absolute; inset: -3%; z-index: 0; background: center 62% / cover no-repeat; opacity: 0; transition: opacity 1.6s ease; animation: lobbyKen 48s ease-in-out infinite alternate; will-change: transform; }
-#start .lobbyArt.on { opacity: 1; }
-@keyframes lobbyKen { from { transform: scale(1) translate(0, 0); } to { transform: scale(1.08) translate(-1.6%, -1.2%); } }
-#start::before { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
-  background: linear-gradient(90deg, rgba(7,10,18,.82) 0%, rgba(7,10,18,.35) 55%, rgba(7,10,18,.55) 100%), linear-gradient(0deg, rgba(7,10,18,.75) 0%, rgba(7,10,18,0) 45%); }
-#start > .brand, #start > .controls { position: relative; z-index: 2; }
+  background: linear-gradient(90deg, rgba(7,10,18,.82) 0%, rgba(7,10,18,.35) 55%, rgba(7,10,18,.55) 100%), linear-gradient(0deg, rgba(7,10,18,.75) 0%, rgba(7,10,18,0) 45%); z-index: 30; }
 #start .brand { align-self: center; min-width: 0; }
 #start .eyebrow { font: 600 13px/1 var(--f-ui); letter-spacing: .32em; text-transform: uppercase; color: var(--sun-2); margin-bottom: 14px; }
 #start h1 { margin: 0; font: 900 clamp(64px, 10.5vw, 172px)/.82 var(--f-display); letter-spacing: -.01em; text-transform: uppercase;
@@ -77,7 +70,7 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 .chips .lbl { font: 500 12px/1 var(--f-ui); color: var(--muted); margin-right: 4px; }
 .chip { appearance: none; cursor: pointer; border: 1px solid var(--line); background: rgba(246,234,210,.06); padding: 7px 12px; border-radius: 999px; font: 500 13px/1 var(--f-ui); color: var(--sand); }
 .chip[aria-pressed="true"] { background: var(--sand); color: var(--ink); border-color: var(--sand); }
-#start .controls { align-self: end; justify-self: end; width: min(440px, 100%); min-width: 0; padding: 18px 20px; border-radius: 14px; background: rgba(9,11,20,.5); border: 1px solid var(--line); backdrop-filter: blur(10px) saturate(1.1); }
+#start .controls { align-self: end; justify-self: end; width: min(440px, 100%); min-width: 0; padding: 18px 20px; border-radius: 14px; background: var(--ink-2); border: 1px solid var(--line); backdrop-filter: blur(8px); }
 .controls h2 { margin: 0 0 12px; font: 800 15px/1 var(--f-display); letter-spacing: .2em; text-transform: uppercase; color: var(--sun-2); }
 .ctl { display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; align-items: center; font: 400 13px/1.35 var(--f-ui); color: var(--sand); }
 .ctl dt { display: flex; gap: 4px; justify-content: flex-end; }
@@ -418,7 +411,6 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
   </div>
 
   <div id="start">
-    <div class="lobbyArt" aria-hidden="true"></div>
     <div class="brand">
       <div class="eyebrow">Open World Sandbox</div>
       <h1>Solara<br>Bay</h1>

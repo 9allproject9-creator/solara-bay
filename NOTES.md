@@ -233,6 +233,8 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
   stats) for story chapters, races, deliveries and phone jobs; missionSting.
 - Phone missions (calls.js): calls every few minutes when free (T answers, missed-call toast), contacts in the jobs
   app; new jobs: car order (Maya, pay by condition) and hit (Han, target + 2 guards in a group).
-- Lobby art generated with GPT image (docs/assets/ui/lobby.jpg) behind the start menu, slow push-in.
+- Loading-screen scenes are GPT-image pictures (docs/assets/loader/scene1-4.jpg, upscaled to 2048 px with an unsharp mask);
+  the procedural paintings remain as the fallback. (A GPT lobby background was tried and dropped: the user prefers the
+  live 3D city behind the start menu.)
 - Bugs fixed: punches doubling the reaction, peds turning to face their stagger, held magazine visible in cars,
   calls ringing over the mission screen, get-up stuck after a second knockdown.

@@ -388,12 +388,6 @@ async function boot() {
     });
   }
   $('loadWrap').hidden = true;
-  // lobby key art: the local asset, or the published copy when the page is opened somewhere without it
-  {
-    const art = document.querySelector('#start .lobbyArt'), urls = ['assets/ui/lobby.jpg', 'https://9allproject9-creator.github.io/solara-bay/assets/ui/lobby.jpg'];
-    const tryArt = (i) => { if (!art || i >= urls.length) return; const im = new Image(); im.onload = () => { art.style.backgroundImage = `url("${urls[i]}")`; art.classList.add('on'); }; im.onerror = () => tryArt(i + 1); im.src = urls[i]; };
-    tryArt(0);
-  }
   // title: story / free mode + chapter select
   const stDone = (() => { try { return (JSON.parse(localStorage.getItem('solara.story') || 'null') || {}).done || 0; } catch (e) { return 0; } })();
   $('modeBtns').hidden = false;

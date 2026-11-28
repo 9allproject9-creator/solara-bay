@@ -16,6 +16,9 @@ const TIPS = [
   '아트 디스트릭트의 밤거리는 줄 전구와 네온으로 가득해요.',
   '쓰러진 사람의 주머니는 E로 뒤질 수 있어요. 목격자가 있으면 조심!',
 ];
+// the four scene pictures (local copy first, then the published one for pages opened elsewhere)
+const ART = ['assets/loader/scene1.jpg', 'assets/loader/scene2.jpg', 'assets/loader/scene3.jpg', 'assets/loader/scene4.jpg'];
+const ART_REMOTE = 'https://9allproject9-creator.github.io/solara-bay/';
 const SCENES = [
   { title: '코랄 비치', sub: '해질녘 · 오후 6시 40분', paint: paintBeach },
   { title: '아트 디스트릭트', sub: '밤 11시 · 네온 거리', paint: paintNeon },
@@ -390,8 +393,10 @@ export class Loader {
     this.stepEl = this.el.querySelector('.ld-step');
     this.pctEl = this.el.querySelector('.ld-pct');
     this.tipI = Math.floor(Math.random() * TIPS.length);
-    this.paintNext();               // first scene right away
-    this.showSlide(0);
+    // the scenes are pictures (made with an image model); one that can't be loaded is painted procedurally instead
+    this.loadArt();
+    // nothing on screen after a moment (slow network): paint the first scene so the loader isn't empty
+    this.firstTimer = setTimeout(() => { if (this.slide < 0) { this.paintScene(0); this.showSlide(0); } }, 1500);
     this.nextTip();
     this.tipTimer = setInterval(() => this.nextTip(), 4200);
     this.slideTimer = setInterval(() => this.showSlide((this.slide + 1) % SCENES.length), 6500);
@@ -399,15 +404,36 @@ export class Loader {
     // fonts arrive a moment later: repaint the scenes that draw text
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { this.repaintText = true; });
   }
-  paintNext() {
-    if (this.painted >= SCENES.length) return;
-    const i = this.painted++;
-    const c = this.canvases[i], g = c.getContext('2d');
-    try { SCENES[i].paint(g, this.W, this.H); } catch (e) { console.warn('loader art', e); }
+  loadArt() {
+    SCENES.forEach((s, i) => {
+      const c = this.canvases[i], urls = [ART[i], ART_REMOTE + ART[i]];
+      const attempt = (k) => {
+        if (k >= urls.length) { this.paintScene(i); if (this.slide < 0 && i === 0) this.showSlide(0); return; }
+        const im = new Image();
+        im.decoding = 'async';
+        im.onload = () => {
+          if (c.dataset.photo) return; // (a stand-in painting, if any, is simply painted over)
+          const g = c.getContext('2d'), W = c.width, H = c.height;
+          const sc = Math.max(W / im.width, H / im.height), w = im.width * sc, h = im.height * sc;
+          g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+          g.drawImage(im, (W - w) / 2, (H - h) / 2, w, h);
+          c.dataset.ready = '1'; c.dataset.photo = '1';
+          if (this.slide < 0 && i === 0) this.showSlide(0);
+        };
+        im.onerror = () => attempt(k + 1);
+        im.src = urls[k];
+      };
+      attempt(0);
+    });
+  }
+  paintScene(i) {
+    const c = this.canvases[i];
+    if (!c || c.dataset.ready) return;
+    try { SCENES[i].paint(c.getContext('2d'), this.W, this.H); } catch (e) { console.warn('loader art', e); }
     c.dataset.ready = '1';
   }
   showSlide(i) {
-    if (this.canvases[i] && !this.canvases[i].dataset.ready) this.paintNext();
+    // a scene whose picture hasn't arrived yet is skipped this time round
     if (this.canvases[i] && !this.canvases[i].dataset.ready) return;
     this.slide = i;
     this.canvases.forEach((c, k) => {
@@ -439,10 +465,10 @@ export class Loader {
   tick() {
     if (!this.el || this.closed) return;
     // paint the remaining scenes one per frame while the city is being built
-    if (this.painted < SCENES.length) this.paintNext();
     if (this.repaintText) {
       this.repaintText = false;
-      for (const i of [1, 2]) if (this.canvases[i] && this.canvases[i].dataset.ready) { const g = this.canvases[i].getContext('2d'); try { SCENES[i].paint(g, this.W, this.H); } catch (e) { /* ignore */ } }
+      // (only the painted stand-ins draw text; pictures don't need it)
+      for (const i of [1, 2]) { const c = this.canvases[i]; if (c && c.dataset.ready && !c.dataset.photo) { try { SCENES[i].paint(c.getContext('2d'), this.W, this.H); } catch (e) { /* ignore */ } } }
     }
     this.shown += (this.frac - this.shown) * 0.08;
     if (this.barEl) this.barEl.style.transform = `scaleX(${this.shown.toFixed(4)})`;

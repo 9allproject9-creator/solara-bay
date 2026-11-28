@@ -23,7 +23,7 @@
 - **차량**: 운전석 시점, 부딪히면 찌그러지고 유리가 깨지고 범퍼가 떨어지는 파손 표현
 - **무기**: 권총부터 산탄총, 저격총, 로켓, 경기관총, 미니건까지. 소총은 어깨에 견착하고 양손으로 잡으며, 쏘면 반동·슬라이드·탄피가, 장전하면 탄창 교체 동작이 나와요.
 - **낮과 밤, 날씨**: 네온과 빛 번짐, 비 오는 거리
-- 실사 인물과 로비 그림을 빼면 도시·차량 그래픽과 소리(총소리, 목소리, 음악)를 전부 코드로 만들어요.
+- 실사 인물과 로딩 화면 그림을 빼면 도시·차량 그래픽과 소리(총소리, 목소리, 음악)를 전부 코드로 만들어요.
   CDN에서는 Three.js와 웹 폰트만 불러와요.
 
 ## 조작법
@@ -94,5 +94,5 @@ server.mjs       로컬 개발 서버
 - 실사 인물 모델·텍스처·모션캡처 동작: [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox)
   (MIT 라이선스, Copyright (c) 2020 Microsoft). 게임용으로 변환(정점 정리, 텍스처 축소, 동작 압축)해서 넣었어요.
   라이선스 전문은 [docs/assets/people/LICENSE.txt](docs/assets/people/LICENSE.txt)에 있어요.
-- 로비 화면 그림 ([docs/assets/ui/lobby.jpg](docs/assets/ui/lobby.jpg)): 이미지 생성 AI(GPT 이미지)로 이 게임을 위해 만든 그림이에요.
+- 로딩 화면 그림 4장 ([docs/assets/loader](docs/assets/loader)): 이미지 생성 AI(GPT 이미지)로 이 게임을 위해 만든 그림이에요. 불러오지 못하면 코드로 그린 그림이 대신 나와요.
 - 라디오 DJ·광고에 나오는 이름과 상표는 모두 지어낸 거예요.

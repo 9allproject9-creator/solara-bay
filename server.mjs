@@ -17,8 +17,17 @@ const types = {
   '.svg': 'image/svg+xml',
 };
 
-http.createServer((req, res) => {
+// The POST endpoints write files, and the browser pane also opens outside sites: refuse a POST sent by a page from
+// another site (browsers mark those with Origin / Sec-Fetch-Site; tools like curl send neither)
+const fromThisMachine = (req) => {
+  if (req.headers['sec-fetch-site'] === 'cross-site') return false;
+  const o = req.headers.origin;
+  return !o || /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(o);
+};
+
+const handler = (req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  if (req.method === 'POST' && !fromThisMachine(req)) { res.writeHead(403); res.end(); return; }
   if (req.method === 'POST' && url.pathname === '/__shot') {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
@@ -59,4 +68,10 @@ http.createServer((req, res) => {
     });
     res.end(data);
   });
-}).listen(port, () => console.log(`dev server: http://localhost:${port}`));
+};
+
+// loopback only: other machines on the network have no business here
+for (const host of ['127.0.0.1', '::1']) {
+  http.createServer(handler).listen(port, host, () => console.log(`dev server: http://localhost:${port} (${host})`))
+    .on('error', (e) => console.warn(`dev server ${host}: ${e.message}`));
+}

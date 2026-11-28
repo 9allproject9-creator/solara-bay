@@ -27,6 +27,7 @@ import { ShopUI, loadGame } from './ui/shop.js';
 import { Loader } from './ui/loader.js';
 import { Theme } from './audio/theme.js';
 import { loadPeople, PEOPLE, RealBody, AVATARS } from './actors/realbody.js';
+import { loadPropModels, PropModels } from './world/propmodels.js';
 
 const $ = (id) => document.getElementById(id);
 const nextFrame = () => new Promise((r) => { let done = false; const f = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(f); setTimeout(f, 60); });
@@ -192,6 +193,7 @@ function frameInner() {
   G.atmos.follow(G.camera, focus);
   G.fleet.sync(G.camera, dt);
   G.fx.update(dt, G.camera);
+  if (G.propModels) G.propModels.update(G.camera.position);
   if (G.mode === 'play') { G.hud.update(raw); if (G.calls) G.calls.update(raw); }
   if (G.audio) G.audio.update(raw);
   const gu = R.gradeU;
@@ -323,7 +325,14 @@ async function boot() {
   // realistic people (Rocketbox avatars + motion capture); procedural humans if the files can't be loaded
   setLoad(0.69, '실사 인물과 모션캡처 동작을 불러오는 중');
   await loadPeople((f) => setLoad(0.69 + f * 0.03, '실사 인물과 모션캡처 동작을 불러오는 중'));
-  setLoad(0.72, '차와 사람들을 불러오는 중');
+  // street props made with Rodin (procedural stand-ins stay for any that can't be loaded)
+  setLoad(0.72, '거리 소품을 놓는 중');
+  try {
+    const pm = await loadPropModels();
+    G.propModels = new PropModels(scene);
+    G.propModels.place(pm, G.world.propPlan, G.world.props);
+  } catch (e) { console.warn('prop models', e); }
+  setLoad(0.73, '차와 사람들을 불러오는 중');
   await nextFrame();
   G.fx = new FX(scene); G.fx.setQuality(G.q);
   G.fleet = new Fleet(scene);

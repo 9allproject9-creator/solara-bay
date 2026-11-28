@@ -81,7 +81,9 @@ src/
   ui/            HUD, 지도, 폰, 상점, 로딩 화면
 docs/            GitHub Pages로 서비스되는 게임 (index.html은 빌드 결과)
   assets/people/ 실사 인물 모델(.glb)·텍스처(.webp)·모션캡처 동작(clips.bin)
-tools/           개발 도구: Rocketbox 원본 변환기(convert.html), 동작 점검용 포즈 랩(lab.js)
+  assets/props/  거리 소품 3D 모델(.glb): 벤치, 소화전, 자판기, 공중전화, 신문 판매함, 핫도그 노점
+art/rodin-refs/  거리 소품을 만들 때 넣은 참고 그림 6장
+tools/           개발 도구: Rocketbox 원본 변환기(convert.html), 동작 점검용 포즈 랩(lab.js), 소품 텍스처 줄이기(glbopt.html)
 index.template.html  화면 레이아웃과 스타일
 build.mjs        esbuild로 한 개의 HTML 파일로 묶기
 server.mjs       로컬 개발 서버
@@ -95,4 +97,7 @@ server.mjs       로컬 개발 서버
   (MIT 라이선스, Copyright (c) 2020 Microsoft). 게임용으로 변환(정점 정리, 텍스처 축소, 동작 압축)해서 넣었어요.
   라이선스 전문은 [docs/assets/people/LICENSE.txt](docs/assets/people/LICENSE.txt)에 있어요.
 - 로딩 화면 그림 4장 ([docs/assets/loader](docs/assets/loader)): 이미지 생성 AI(GPT 이미지)로 이 게임을 위해 만든 그림이에요. 불러오지 못하면 코드로 그린 그림이 대신 나와요.
+- 거리 소품 3D 모델 6종 ([docs/assets/props](docs/assets/props)): GPT 이미지로 그린 참고 그림([art/rodin-refs](art/rodin-refs))을
+  [Hyper3D Rodin](https://hyper3d.ai)(Gen-2.5, 면 약 6천 개, 노멀 맵 포함)으로 3D로 만든 뒤, 텍스처를 웹용 WebP로 줄여서 넣었어요.
+  모델을 불러오지 못하면 벤치·소화전은 코드로 만든 모양이 대신 나오고, 나머지 소품은 나오지 않아요.
 - 라디오 DJ·광고에 나오는 이름과 상표는 모두 지어낸 거예요.

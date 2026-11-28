@@ -317,6 +317,7 @@ export class Props {
     const hydrants = new InstGroup(hydrantGeo(), painted, { cast: true });
     const bins = new InstGroup(binGeo(), painted, { cast: true });
     this.groups = { lamps, bulbs };
+    this.benchGroup = benches; this.hydrantGroup = hydrants; // (Rodin models take their place once loaded: propmodels.js)
 
     const addBreakable = (kind, x, z, r, h, ry, groups) => {
       const rec = { kind, x, z, ry, broken: false, timer: 0, inst: null };
@@ -571,8 +572,12 @@ export class Props {
     for (const it of rec.inst) { it.mesh.setMatrixAt(it.index, zero); it.mesh.instanceMatrix.needsUpdate = true; }
     const sp = Math.hypot(vx, vz) || 1;
     const geo = rec.kind === 'lamp' ? this.lampGeoCache : rec.kind === 'bin' ? this.binGeoCache : this.hydrantGeoCache;
-    const mesh = new THREE.Mesh(geo, rec.kind === 'lamp' ? this.metal : this.painted);
-    mesh.castShadow = true;
+    let mesh;
+    if (rec.kind === 'hydrant' && this.hydrantModel) {
+      // the knocked-off hydrant is the realistic model too
+      mesh = new THREE.Group();
+      for (const p of this.hydrantModel.parts) { const pm = new THREE.Mesh(p.geo, p.mat); pm.castShadow = true; mesh.add(pm); }
+    } else { mesh = new THREE.Mesh(geo, rec.kind === 'lamp' ? this.metal : this.painted); mesh.castShadow = true; }
     const y = groundHeight(rec.x, rec.z);
     mesh.position.set(rec.x, y, rec.z);
     mesh.rotation.y = rec.ry;

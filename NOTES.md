@@ -238,3 +238,20 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
   live 3D city behind the start menu.)
 - Bugs fixed: punches doubling the reaction, peds turning to face their stagger, held magazine visible in cars,
   calls ringing over the mission screen, get-up stuck after a second knockdown.
+
+## Round 9 (user request): street props made with Hyper3D Rodin from GPT pictures
+- Pipeline: GPT image (game-art skill, transparent background, art/rodin-refs/) -> Rodin web app, Image to 3D, Gen-2.5,
+  Medium tier (free preview; redo free) -> "모델 확인" with mesh = 클린 토폴로지, Tri, 6K faces, 노멀 맵 베이크
+  (0.5 credit each on the Creator plan; 3 credits for the six) -> 재질 생성 / 재질 확인 (free) -> export GLB, 기본 모델,
+  PBR only (Shaded off), 2K -> _rodin_raw/ (git-ignored) -> tools/glbopt.html through the dev server re-encodes the
+  three 2048 PNGs as WebP (EXT_texture_webp: albedo / normal 1024, metal-rough 512) -> docs/assets/props/ (~0.3-0.6 MB
+  each, 2.7 MB for all six instead of 65 MB). Rodin exports stand on y = 0, face +z, largest side ~1.9 units.
+- Pictures go into Rodin without the Windows file window: the page fetches them from raw.githubusercontent.com and a
+  DataTransfer sets the image input. Never fetch from localhost on an outside site (Local Network Access prompt).
+- propmodels.js: PROP_SPEC (height, collision radius), planNewProps (vending at the shop fronts, payphones between
+  the street tree at 22.5 and the lamp at 30, newspaper-box pairs, hot dog carts on plazas and the promenade; each spot
+  must be clear of non-building colliders), PropModels (instanced per 200 m chunk, drawn within 190 m, shadows within
+  75 m). Benches / hydrants swap the procedural meshes; breaking a hydrant hides its Rodin instance and throws the
+  Rodin model as debris. Counts: 317 benches, 196 hydrants, 198 vending, 120 payphones, 192 newspaper boxes, 10 carts.
+  Frame time with / without the props at the densest block: same within noise.
+- server.mjs now refuses cross-site POSTs to /__shot and /__save and listens on loopback only.

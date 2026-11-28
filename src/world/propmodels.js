@@ -1,12 +1,12 @@
 // Street props made with Rodin (AI 3D) from GPT reference pictures: benches and hydrants take the place of the
-// procedural ones, and vending machines, payphones, newspaper boxes and hot dog carts are set along the pavements
-// and the promenade. Each model is loaded once and drawn as instances in 200 m chunks; chunks far from the camera are
+// procedural ones, vending machines, payphones and newspaper boxes are set along the pavements, and the street-food
+// vendors (ai/scenes.js) push the Rodin hot dog cart. Each model is loaded once and drawn as instances in 200 m chunks; chunks far from the camera are
 // skipped (the props are small) and only nearby ones cast shadows. Until a model arrives (or if it can't be loaded)
 // the procedural stand-ins stay and the new kinds are simply absent.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { atmoMat } from '../engine/shaderlib.js';
-import { BT, COAST, PORT_Q, groundHeight } from './layout.js';
+import { BT, groundHeight } from './layout.js';
 import { mulberry32 } from '../core/math.js';
 
 const BASES = ['assets/props/', 'https://9allproject9-creator.github.io/solara-bay/assets/props/'];
@@ -71,7 +71,7 @@ const mat4 = (x, y, z, ry) => new THREE.Matrix4().compose(new THREE.Vector3(x, y
 
 // where the new kinds stand (computed at world build so their colliders exist from the start)
 export function planNewProps(blocks, statics) {
-  const out = { vending: [], payphone: [], newsbox: [], hotdog: [] };
+  const out = { vending: [], payphone: [], newsbox: [] };
   // a spot is free when no lamp, tree, bin, bench, shelter or earlier prop stands there (shop walls don't count: the
   // vending machines lean on them)
   const free = (kind, x, z) => {
@@ -114,18 +114,8 @@ export function planNewProps(blocks, statics) {
         if (spots.every(([x, z]) => free('newsbox', x, z))) for (const [x, z] of spots) add('newsbox', x, z, face + Math.PI);
       }
     }
-    if (b.type === BT.PLAZA) put('hotdog', b.cx + 8, b.cz - 6, r() * Math.PI * 2);
   }
-  // hot dog carts along the beach promenade (not on the container quay)
-  const r2 = mulberry32(777);
-  for (let k = 0; k < 12; k++) {
-    const side = k % 4, u = -620 + r2() * 1240;
-    if (side === 0 && u > PORT_Q.x0 - 30 && u < PORT_Q.x1 + 30) continue;
-    const d = COAST + 4.5;
-    const pts = [[u, d, Math.PI], [u, -d, 0], [d, u, -Math.PI / 2], [-d, u, Math.PI / 2]];
-    const [x, z, h] = pts[side];
-    put('hotdog', x, z, h);
-  }
+  // (hot dog carts are the street-food vendors' carts in ai/scenes.js, which use the Rodin model through cartModel())
   return out;
 }
 
@@ -163,7 +153,8 @@ export class PropModels {
   // build everything: the new kinds at their planned spots, and the Rodin bench / hydrant in place of the procedural
   // ones (hidden; breaking a hydrant still hides its model too)
   place(models, plan, props) {
-    for (const kind of ['vending', 'payphone', 'newsbox', 'hotdog']) if (models[kind] && plan[kind].length) this.add(models[kind], plan[kind].map((m) => ({ m, rec: null })));
+    this.models = models;
+    for (const kind of ['vending', 'payphone', 'newsbox']) if (models[kind] && plan[kind].length) this.add(models[kind], plan[kind].map((m) => ({ m, rec: null })));
     const swap = (group, model) => {
       if (!group || !model) return;
       const items = [];
@@ -175,6 +166,14 @@ export class PropModels {
     swap(props.hydrantGroup, models.hydrant);
     if (models.hydrant) props.hydrantModel = models.hydrant;
     this.ready = true;
+  }
+  // one standalone copy of a model (shares its geometry and materials), or null if it wasn't loaded
+  cartModel(kind = 'hotdog') {
+    const model = this.models && this.models[kind];
+    if (!model) return null;
+    const g = new THREE.Group();
+    for (const p of model.parts) { const m = new THREE.Mesh(p.geo, p.mat); m.castShadow = true; m.receiveShadow = true; g.add(m); }
+    return g;
   }
   // per frame: skip chunks out of range, shadows only close by
   update(cam) {

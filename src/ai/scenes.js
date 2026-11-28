@@ -375,6 +375,9 @@ class Vendors {
     this.callT = 5;
   }
   mesh() {
+    // the Rodin hot dog cart (world/propmodels.js); the box-and-cone cart below only if it couldn't be loaded
+    const model = G.propModels && G.propModels.cartModel('hotdog');
+    if (model) return model;
     if (!this.geo) {
       const pos = [], col = [], nrm = [];
       for (const g of this.parts) { pos.push(...g.attributes.position.array); col.push(...g.attributes.color.array); nrm.push(...g.attributes.normal.array); }

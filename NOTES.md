@@ -249,9 +249,11 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
 - Pictures go into Rodin without the Windows file window: the page fetches them from raw.githubusercontent.com and a
   DataTransfer sets the image input. Never fetch from localhost on an outside site (Local Network Access prompt).
 - propmodels.js: PROP_SPEC (height, collision radius), planNewProps (vending at the shop fronts, payphones between
-  the street tree at 22.5 and the lamp at 30, newspaper-box pairs, hot dog carts on plazas and the promenade; each spot
-  must be clear of non-building colliders), PropModels (instanced per 200 m chunk, drawn within 190 m, shadows within
-  75 m). Benches / hydrants swap the procedural meshes; breaking a hydrant hides its Rodin instance and throws the
-  Rodin model as debris. Counts: 317 benches, 196 hydrants, 198 vending, 120 payphones, 192 newspaper boxes, 10 carts.
+  the street tree at 22.5 and the lamp at 30, newspaper-box pairs; each spot must be clear of non-building colliders),
+  PropModels (instanced per 200 m chunk, drawn within 190 m, shadows within 75 m). Benches / hydrants swap the
+  procedural meshes; breaking a hydrant hides its Rodin instance and throws the Rodin model as debris. The hot dog cart
+  is not placed on its own: the street-food vendors (scenes.js Vendors, 38 spots in parks / plazas / promenade, with a
+  seller) take PropModels.cartModel('hotdog'), the box cart only as the fallback. Counts: 317 benches, 196 hydrants,
+  198 vending, 120 payphones, 192 newspaper boxes.
   Frame time with / without the props at the densest block: same within noise.
 - server.mjs now refuses cross-site POSTs to /__shot and /__save and listens on loopback only.

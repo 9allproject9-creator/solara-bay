@@ -4852,7 +4852,7 @@ async function loadPropModels(onProgress) {
 }
 var mat42 = (x, y, z, ry) => new THREE9.Matrix4().compose(new THREE9.Vector3(x, y, z), new THREE9.Quaternion().setFromAxisAngle(_v2.set(0, 1, 0), ry), new THREE9.Vector3(1, 1, 1));
 function planNewProps(blocks, statics) {
-  const out = { vending: [], payphone: [], newsbox: [], hotdog: [] };
+  const out = { vending: [], payphone: [], newsbox: [] };
   const free = (kind, x, z) => {
     const r = PROP_SPEC[kind].r + 0.2;
     for (const o of statics.query(x - r - 1, z - r - 1, x + r + 1, z + r + 1)) {
@@ -4888,16 +4888,6 @@ function planNewProps(blocks, statics) {
         if (spots.every(([x, z]) => free("newsbox", x, z))) for (const [x, z] of spots) add("newsbox", x, z, face + Math.PI);
       }
     }
-    if (b.type === BT.PLAZA) put("hotdog", b.cx + 8, b.cz - 6, r() * Math.PI * 2);
-  }
-  const r2 = mulberry32(777);
-  for (let k = 0; k < 12; k++) {
-    const side = k % 4, u = -620 + r2() * 1240;
-    if (side === 0 && u > PORT_Q.x0 - 30 && u < PORT_Q.x1 + 30) continue;
-    const d = COAST + 4.5;
-    const pts = [[u, d, Math.PI], [u, -d, 0], [d, u, -Math.PI / 2], [-d, u, Math.PI / 2]];
-    const [x, z, h] = pts[side];
-    put("hotdog", x, z, h);
   }
   return out;
 }
@@ -4947,7 +4937,8 @@ var PropModels = class {
   // build everything: the new kinds at their planned spots, and the Rodin bench / hydrant in place of the procedural
   // ones (hidden; breaking a hydrant still hides its model too)
   place(models, plan, props) {
-    for (const kind of ["vending", "payphone", "newsbox", "hotdog"]) if (models[kind] && plan[kind].length) this.add(models[kind], plan[kind].map((m) => ({ m, rec: null })));
+    this.models = models;
+    for (const kind of ["vending", "payphone", "newsbox"]) if (models[kind] && plan[kind].length) this.add(models[kind], plan[kind].map((m) => ({ m, rec: null })));
     const swap = (group, model) => {
       if (!group || !model) return;
       const items = [];
@@ -4959,6 +4950,19 @@ var PropModels = class {
     swap(props.hydrantGroup, models.hydrant);
     if (models.hydrant) props.hydrantModel = models.hydrant;
     this.ready = true;
+  }
+  // one standalone copy of a model (shares its geometry and materials), or null if it wasn't loaded
+  cartModel(kind = "hotdog") {
+    const model = this.models && this.models[kind];
+    if (!model) return null;
+    const g = new THREE9.Group();
+    for (const p of model.parts) {
+      const m = new THREE9.Mesh(p.geo, p.mat);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      g.add(m);
+    }
+    return g;
   }
   // per frame: skip chunks out of range, shadows only close by
   update(cam) {
@@ -20706,6 +20710,8 @@ var Vendors = class {
     this.callT = 5;
   }
   mesh() {
+    const model = G.propModels && G.propModels.cartModel("hotdog");
+    if (model) return model;
     if (!this.geo) {
       const pos = [], col = [], nrm = [];
       for (const g of this.parts) {

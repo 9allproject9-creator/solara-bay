@@ -20,6 +20,7 @@ import { HUD } from './ui/hud.js';
 import { Phone } from './ui/phone.js';
 import { AudioSys } from './audio/audio.js';
 import { Missions } from './game/missions.js';
+import { Calls } from './game/calls.js';
 import { Story, CHAPTERS } from './game/story.js';
 import { Speech } from './audio/speech.js';
 import { ShopUI, loadGame } from './ui/shop.js';
@@ -89,7 +90,7 @@ G.closeUI = (silent = false) => {
 function handleUIKeys() {
   const I = G.input;
   if (G.mode !== 'play') return;
-  if (I.hit('KeyT') || I.hit('ArrowUp') && !G.uiOpen && false) { if (G.uiOpen === 'phone') G.closeUI(); else G.openUI('phone'); }
+  if (I.hit('KeyT')) { if (G.calls && G.calls.ringing && !G.uiOpen) G.calls.answer(); else if (G.uiOpen === 'phone') G.closeUI(); else G.openUI('phone'); }
   if (I.hit('KeyM')) { if (G.uiOpen === 'map') G.closeUI(); else if (!G.uiOpen) G.openUI('map'); }
   if (I.hit('KeyE') && G.uiOpen === 'shop') { G.closeUI(); I.pressed.delete('KeyE'); }
   if (I.hit('Escape')) { if (G.uiOpen) G.closeUI(); else G.openUI('pause'); }
@@ -124,10 +125,29 @@ function updateCutCam(dt) {
 }
 
 function frame() {
+  const t0 = performance.now();
   try { frameInner(); } catch (e) {
     frameErrors++;
     if (frameErrors < 30) console.error('[frame]', e);
   }
+  updateDRS(G.rawDt * 1000, performance.now() - t0);
+}
+
+// Dynamic resolution. When frames arrive slower than ~55 fps while the CPU side of the frame is clearly shorter
+// than the frame interval (the GPU is the bottleneck - typically fullscreen on a large or high-dpi screen), the
+// internal render resolution steps down; with headroom it steps back up. A frame rate dipping under the display
+// rate is what makes fast camera turns look like jumps. At most one change per 2.5 s (each rebuilds targets).
+const drs = { scale: 1, ivl: 16.7, cpu: 8, cool: 4 };
+function updateDRS(ivlMs, cpuMs) {
+  if (!G.renderer || G.__fixedDt || document.hidden || ivlMs > 90 || G.mode !== 'play') return;
+  drs.ivl += (ivlMs - drs.ivl) * 0.04;
+  drs.cpu += (cpuMs - drs.cpu) * 0.04;
+  drs.cool -= ivlMs / 1000;
+  if (drs.cool > 0 || G.paused || G.settings.drs === false) return;
+  let next = drs.scale;
+  if (drs.ivl > 18.2 && drs.cpu < drs.ivl * 0.72 && drs.scale > 0.55) next = Math.max(0.55, drs.scale * 0.85);
+  else if (drs.ivl < 15.4 && drs.scale < 1) next = Math.min(1, drs.scale * 1.08);
+  if (next !== drs.scale) { drs.scale = next; drs.cool = 2.5; G.renderer.setRenderScale(next); }
 }
 function frameInner() {
   const realDt = Math.min(clock.getDelta(), 0.1);
@@ -138,7 +158,10 @@ function frameInner() {
   R.r.info.reset();
   handleUIKeys();
   const sim = !G.paused;
-  const dt = sim ? Math.min(raw, 0.05) * G.timeScale * G.slowmo : 0;
+  // hit-stop: a punch that connects freezes the action for a few frames
+  let hs = 1;
+  if (G.hitStop > 0) { G.hitStop -= raw; hs = 0.12; }
+  const dt = sim ? Math.min(raw, 0.05) * G.timeScale * G.slowmo * hs * (G.mcSlow || 1) : 0;
   G.dt = dt;
   G.simTime += dt;
 
@@ -169,7 +192,7 @@ function frameInner() {
   G.atmos.follow(G.camera, focus);
   G.fleet.sync(G.camera, dt);
   G.fx.update(dt, G.camera);
-  if (G.mode === 'play') G.hud.update(raw);
+  if (G.mode === 'play') { G.hud.update(raw); if (G.calls) G.calls.update(raw); }
   if (G.audio) G.audio.update(raw);
   const gu = R.gradeU;
   gu.uExposure.value = G.atmos.exposure;
@@ -261,6 +284,7 @@ async function boot() {
   G.input.onUnlock = () => { if (G.mode === 'play' && !G.uiOpen) G.openUI('pause'); };
   window.__G = G;
   window.__PEOPLE = PEOPLE;
+  window.__DRS = drs;
   // debug helpers (used for automated visual checks)
   window.__frame = () => frame();
   window.__shot = async (name = 'shot', w = 1280, h = 720) => {
@@ -321,6 +345,7 @@ async function boot() {
   G.interiors = world.interiors;
   G.units = world.units;
   G.missions = new Missions(scene);
+  G.calls = new Calls();
   // a car waiting for the player
   const welcome = G.fleet.spawn('sports', -714.5, 52, Math.PI, '#ff7448');
   welcome.persistent = true; welcome.keep = true;
@@ -363,6 +388,12 @@ async function boot() {
     });
   }
   $('loadWrap').hidden = true;
+  // lobby key art: the local asset, or the published copy when the page is opened somewhere without it
+  {
+    const art = document.querySelector('#start .lobbyArt'), urls = ['assets/ui/lobby.jpg', 'https://9allproject9-creator.github.io/solara-bay/assets/ui/lobby.jpg'];
+    const tryArt = (i) => { if (!art || i >= urls.length) return; const im = new Image(); im.onload = () => { art.style.backgroundImage = `url("${urls[i]}")`; art.classList.add('on'); }; im.onerror = () => tryArt(i + 1); im.src = urls[i]; };
+    tryArt(0);
+  }
   // title: story / free mode + chapter select
   const stDone = (() => { try { return (JSON.parse(localStorage.getItem('solara.story') || 'null') || {}).done || 0; } catch (e) { return 0; } })();
   $('modeBtns').hidden = false;

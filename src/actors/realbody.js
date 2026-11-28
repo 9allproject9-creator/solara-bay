@@ -42,10 +42,13 @@ export function pickAvatar(look, sex) {
 
 // procedural bone -> avatar bone (Spine and Spine1 both follow the procedural "spine")
 const MAP = [['hips', 'Bip01_Pelvis'], ['spine', 'Bip01_Spine'], ['spine', 'Bip01_Spine1'], ['chest', 'Bip01_Spine2'], ['neck', 'Bip01_Neck'], ['head', 'Bip01_Head'],
+  ['shL', 'Bip01_L_Clavicle'], ['shR', 'Bip01_R_Clavicle'],
   ['uaL', 'Bip01_L_UpperArm'], ['faL', 'Bip01_L_Forearm'], ['haL', 'Bip01_L_Hand'], ['uaR', 'Bip01_R_UpperArm'], ['faR', 'Bip01_R_Forearm'], ['haR', 'Bip01_R_Hand'],
   ['thL', 'Bip01_L_Thigh'], ['shinL', 'Bip01_L_Calf'], ['ftL', 'Bip01_L_Foot'], ['thR', 'Bip01_R_Thigh'], ['shinR', 'Bip01_R_Calf'], ['ftR', 'Bip01_R_Foot']];
-// the procedural rig's chain (parent of each bone), to get its root-space rotations
-const PCHAIN = [['hips', null], ['spine', 'hips'], ['chest', 'spine'], ['neck', 'chest'], ['head', 'neck'], ['uaL', 'chest'], ['faL', 'uaL'], ['haL', 'faL'],
+// the procedural rig's chain (parent of each bone), to get its root-space rotations. The shoulder girdle
+// (sh?) drives the clavicles only: the arms take their direction straight from the chest, so throwing a shoulder
+// forward moves the shoulder joint without swinging the arm off its line.
+const PCHAIN = [['hips', null], ['spine', 'hips'], ['chest', 'spine'], ['neck', 'chest'], ['head', 'neck'], ['shL', 'chest'], ['shR', 'chest'], ['uaL', 'chest'], ['faL', 'uaL'], ['haL', 'faL'],
   ['uaR', 'chest'], ['faR', 'uaR'], ['haR', 'faR'], ['thL', 'hips'], ['shinL', 'thL'], ['ftL', 'shinL'], ['thR', 'hips'], ['shinR', 'thR'], ['ftR', 'shinR']];
 const UP = new THREE.Vector3(0, 1, 0), DOWN = new THREE.Vector3(0, -1, 0);
 // bring the avatar's A-pose to the procedural rest pose (spine straight up, arms and legs straight down)
@@ -63,6 +66,16 @@ const IDLES = ['idle_neutral_01', 'idle_neutral_02', 'idle_neutral_03', 'idle_wa
 const POSE_CLIP = { film: 'take_picture', dance: 'dancing_neutral' };
 
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
+// additive turns laid on top of the blended pose, in root space: the pelvis turns toward the direction of travel
+// (the upper spine turns back to face forward), the head turn of looking at something, and the hit spring
+// (hy = round, from a hook / hp = back, from a straight) shared down the spine and neck
+const ADD = {
+  Bip01_Pelvis: { leg: 1, look: 0, hy: 0, hp: 0 },
+  Bip01_Spine1: { leg: -0.6, look: 0, hy: 0.1, hp: 0.12 },
+  Bip01_Spine2: { leg: -0.4, look: 0.18, hy: 0.25, hp: 0.22 },
+  Bip01_Neck: { leg: 0, look: 0.36, hy: 0.3, hp: 0.3 },
+  Bip01_Head: { leg: 0, look: 0.36, hy: 0.45, hp: 0.5 },
+};
 
 // ------------------------------------------------------------------ loading ------------------------------------------------------------------
 const skinPatch = (sh) => {
@@ -292,16 +305,21 @@ export class RealBody {
     this.leftFinger = av.order.map((n) => /_L_Finger/.test(n));
     this.mapped = av.order.map((n) => { const m = MAP.find((x) => x[1] === n); return m ? m[0] : null; });
     this.relaxed = av.order.map((n) => PEOPLE.relaxed[this.sex][n] || null);
-    this.fist = av.order.map((n, i) => {
+    // hand shapes: a grip (gun, wheel) and a tight punching fist with the thumb folded across
+    const curl = (tight) => av.order.map((n, i) => {
       const r = this.relaxed[i]; if (!r) return null;
       // bend axis = the way the relaxed finger already curls from the straight bind pose
       const d = _q.copy(av.bindQ[i]).invert().multiply(r);
       const ang = 2 * Math.acos(clamp(Math.abs(d.w), 0, 1));
       const axis = ang > 0.05 ? _v.set(d.x, d.y, d.z).normalize().multiplyScalar(d.w < 0 ? -1 : 1) : _v.set(0, 0, 1);
       const thumb = /Finger0/.test(n), tip = /Finger\d2$/.test(n), mid = /Finger\d1$/.test(n);
-      const extra = thumb ? (tip ? 0.35 : mid ? 0.45 : 0.25) : tip ? 0.75 : mid ? 1.2 : 1.05;
+      const extra = tight
+        ? (thumb ? (tip ? 0.6 : mid ? 0.8 : 0.5) : tip ? 1.05 : mid ? 1.6 : 1.45)
+        : (thumb ? (tip ? 0.35 : mid ? 0.45 : 0.25) : tip ? 0.75 : mid ? 1.2 : 1.05);
       return r.clone().multiply(new THREE.Quaternion().setFromAxisAngle(axis, extra));
     });
+    this.fist = curl(false);
+    this.pfist = curl(true);
     // scratch
     this.T = av.order.map(() => new THREE.Quaternion());      // procedural targets (root space)
     this.F = av.order.map(() => new THREE.Quaternion());      // final pose (root space)
@@ -352,6 +370,7 @@ export class RealBody {
       if (c.loop) { const P = c.frames - 1; ft %= P; if (ft < 0) ft += P; } else ft = clamp(ft, 0, c.frames - 1);
       const f0 = Math.floor(ft), f1 = Math.min(c.frames - 1, f0 + 1), a = ft - f0, R = c.rot, B = c.B;
       for (let i = 0; i < this.n; i++) {
+        if (!this.lodFingers && this.isFinger[i]) continue;
         const k = hi[av.order[i]];
         const o0 = (f0 * B + k) * 4, o1 = (f1 * B + k) * 4;
         let x1 = R[o1], y1 = R[o1 + 1], z1 = R[o1 + 2], w1 = R[o1 + 3];
@@ -373,13 +392,26 @@ export class RealBody {
   update(dt, Pm, s, human) {
     const av = this.av;
     const spd = Pm.speed || 0;
+    // level of detail by distance to the camera: fingers stop updating past 15 m, and past 40 m the body
+    // updates every other frame (with the time of both)
+    const cam = G.camera ? G.camera.position : null, rp = human.root.position;
+    const camD2 = cam ? (rp.x - cam.x) ** 2 + (rp.z - cam.z) ** 2 : 0;
+    this.lodFingers = camD2 < 15 * 15;
+    if (camD2 > 40 * 40) {
+      this.lodAcc = (this.lodAcc || 0) + dt;
+      if ((this.lodTick = !this.lodTick)) return;
+      dt = this.lodAcc; this.lodAcc = 0;
+    } else this.lodAcc = 0;
     // ---- how much of the body follows motion capture ----
     const poseName = Pm.pose || null;
     const clipPose = poseName && POSE_CLIP[poseName];
     const procPose = poseName && !clipPose ? s.poseW : 0;
-    const block = Math.max(s.sitW, s.cowerW, s.downW, s.swimW, s.airW, s.act ? s.actW : 0, procPose);
+    // boxing: the stance takes the legs while standing (walking keeps the captured gait); arms always
+    const fightStill = (s.fightW || 0) * (1 - clamp(spd / 1.4, 0, 1));
+    const block = Math.max(s.sitW, s.cowerW, s.downW, s.swimW, s.airW, s.act ? s.actW : 0, procPose, fightStill);
     const fullT = clamp(1 - block * 1.6, 0, 1);
-    const upT = fullT * (1 - Math.max(s.aimW, s.punch >= 0 ? 1 : 0));
+    // (a solid hit also hands the upper body to the procedural hit reaction for its quarter second)
+    const upT = fullT * (1 - Math.max(s.aimW, s.punch >= 0 ? 1 : 0, s.fightW || 0, s.rlW || 0, Math.min(1, Math.max(s.hit * 1.5, (s.flinch || 0) * 1.3))));
     this.wLo = damp(this.wLo, fullT, 12, dt);
     this.wUp = damp(this.wUp, upT, 14, dt);
     const mocap = this.wLo > 0.002 || this.wUp > 0.002;
@@ -399,7 +431,8 @@ export class RealBody {
         const k = clamp((spd - a) / Math.max(0.01, b - a), 0, 1);
         const strideA = ls[i] * L[i].period, strideB = ls[i + 1] * L[i + 1].period;
         const stride = strideA + (strideB - strideA) * k;
-        this.phase = (this.phase + (dt * Math.max(spd, 0.25)) / stride) % 1;
+        // (backing away plays the walk in reverse: time-reversed walking is a fair backward walk)
+        this.phase = ((this.phase + (s.back ? -1 : 1) * (dt * Math.max(spd, 0.25)) / stride) % 1 + 1) % 1;
         const pa = (this.phase + L[i].off) % 1, pb2 = (this.phase + L[i + 1].off) % 1;
         if (k < 0.999) out.push([L[i], pa * L[i].period, moveW * (1 - k)]);
         if (k > 0.001) out.push([L[i + 1], pb2 * L[i + 1].period, moveW * k]);
@@ -435,11 +468,15 @@ export class RealBody {
     const pb = human.pb, pw = this.pw;
     for (const [p, par] of PCHAIN) { const q = pw[p].copy(pb[p].quaternion); if (par) q.premultiply(pw[par]); }
     const n = this.n, T = this.T, F = this.F, Pp = this.P, bones = this.bones, acc = this.acc;
-    const gripR = this.grip = damp(this.grip, human.bones.haR && human.bones.haR.children.length ? 1 : 0, 10, dt);
-    const gripL = this.gripL = damp(this.gripL, (s.aimW > 0.5 && s.twoHand > 0.5) || (s.sitW > 0.5 && !Pm.bench) ? 1 : 0, 8, dt);
+    const fists = (s.fightW || 0) > 0.3;
+    const gripR = this.grip = damp(this.grip, fists || (human.bones.haR && human.bones.haR.children.length) ? 1 : 0, 12, dt);
+    const gripL = this.gripL = damp(this.gripL, fists || (human.ikL && human.ikL.w > 0.5) || (s.aimW > 0.5 && s.twoHand > 0.5) || (s.sitW > 0.5 && !Pm.bench) ? 1 : 0, 10, dt);
     const look = this.wUp > 0.01 ? s.look * this.wUp : 0;
-    const hit = s.hit * this.wUp;
+    const upright = (1 - s.downW) * (1 - s.cowerW);
+    const hp = (s.hrP || 0) * upright, hy = (s.hrY || 0) * upright, legYaw = (s.legYaw || 0) * this.wLo;
+    const addOn = look !== 0 || Math.abs(hp) + Math.abs(hy) > 1e-4 || Math.abs(legYaw) > 1e-4;
     for (let i = 0; i < n; i++) {
+      if (!this.lodFingers && this.isFinger[i]) continue; // far away: fingers keep their last pose
       const pi = av.parent[i];
       const m = this.mapped[i];
       // procedural target in root space
@@ -455,21 +492,23 @@ export class RealBody {
         _q3.set(acc[j], acc[j + 1], acc[j + 2], acc[j + 3]);
         if (_q3.lengthSq() > 1e-8) { _q3.normalize(); local.slerp(_q3, w); }
       }
-      // hands: grip the gun / wheel
+      // hands: grip the gun / wheel, or clench for a fight
       if (this.isFinger[i]) {
         const g = this.rightFinger[i] ? gripR : this.leftFinger[i] ? gripL : 0;
-        if (g > 0.01 && this.fist[i]) local.slerp(this.fist[i], g);
+        const shape = fists ? this.pfist[i] : this.fist[i];
+        if (g > 0.01 && shape) local.slerp(shape, g);
       }
-      // final root-space rotation, plus the additive head turn and hit jolt on top of motion capture
+      // final root-space rotation, plus the additive turns (travel, look, hit spring) on top of everything
       F[i].copy(pi >= 0 ? F[pi] : _q.identity()).multiply(local);
-      const name = av.order[i];
-      if ((look !== 0 || hit > 0.01) && (name === 'Bip01_Neck' || name === 'Bip01_Head' || name === 'Bip01_Spine2')) {
-        const yaw = name === 'Bip01_Spine2' ? look * 0.18 : look * 0.36;
-        const pitch = name === 'Bip01_Spine2' ? -hit * 0.25 : name === 'Bip01_Head' ? -hit * 0.3 : 0;
-        _q3.setFromAxisAngle(UP, yaw);
-        if (pitch) _q3.multiply(_q.setFromAxisAngle(_v.set(1, 0, 0), pitch));
-        F[i].premultiply(_q3);
-        local.copy(pi >= 0 ? _q.copy(F[pi]).invert() : _q.identity()).multiply(F[i]);
+      const ad = addOn ? ADD[av.order[i]] : null;
+      if (ad) {
+        const yaw = ad.leg * legYaw + ad.look * look + ad.hy * hy, pitch = ad.hp * hp;
+        if (yaw !== 0 || pitch !== 0) {
+          _q3.setFromAxisAngle(UP, yaw);
+          if (pitch) _q3.multiply(_q.setFromAxisAngle(_v.set(1, 0, 0), -pitch));
+          F[i].premultiply(_q3);
+          local.copy(pi >= 0 ? _q.copy(F[pi]).invert() : _q.identity()).multiply(F[i]);
+        }
       }
       bones[i].quaternion.copy(local);
     }
@@ -478,8 +517,8 @@ export class RealBody {
     const procY = av.pelvisY * (pb.hips.position.y / human.baseHipY);
     let y = procY + (rootY - procY) * this.wLo;
     const root = bones[0];
-    root.position.set(av.bindP[0].x + pb.hips.position.x * 100 * (1 - this.wLo), y, av.bindP[0].z);
-    const ground = 1 - Math.max(s.sitW, s.downW, s.swimW, s.airW);
+    root.position.set(av.bindP[0].x + pb.hips.position.x * 100 * (1 - this.wLo), y, av.bindP[0].z + pb.hips.position.z * 100 * (1 - this.wLo));
+    const ground = 1 - Math.max(s.sitW, s.downW, s.swimW, s.airW, s.act === 'getup' ? s.actW : 0);
     if (ground > 0.01) {
       // forward kinematics for the two leg chains only (cheap), in avatar space (cm)
       Pp[0].copy(root.position);
@@ -502,11 +541,147 @@ export class RealBody {
       const lift = root.position.y - Pp[0].y;
       for (let i = 0; i < n; i++) if (this.lower[i] || av.order[i] === 'Bip01_Spine') Pp[i].y += lift;
       // planted feet stay where they touched down (two-bone IK on each leg); not worth it far from the camera
-      const cam = G.camera ? G.camera.position : null, rp = human.root.position;
-      const nearCam = !cam || (rp.x - cam.x) ** 2 + (rp.z - cam.z) ** 2 < 40 * 40;
+      const nearCam = camD2 < 40 * 40;
       if (this.wLo > 0.5 && mocap && nearCam) { this.lockFoot(0, this.cL * this.wLo, dt); this.lockFoot(1, this.cR * this.wLo, dt); }
       else { this.locks[0].on = false; this.locks[1].on = false; this.locks[0].w = this.locks[1].w = 0; }
     } else this.gOff = damp(this.gOff, 0, 6, dt);
+    if ((human.gunPose || human.ikL) && camD2 < 30 * 30) this.solveGun(human);
+  }
+
+  // ---- guns: first where the gun should be, then both hands onto it ----
+  // The gun hangs off the right hand, so placing the gun means placing that hand: from the wanted gun transform the
+  // hand's transform follows, and the right arm is solved to put it there. Wanted gun poses (root space): aiming a
+  // long gun - butt in the shoulder pocket, barrel where you look; a pistol - out in front of the eyes; the low ready
+  // - butt in the shoulder, muzzle down across the body; reloading - in front of the chest, canted. Then the left
+  // hand goes to the gun's support point (or wherever the reload has it: magazine well, belt, charging handle).
+  solveGun(human) {
+    const av = this.av, F = this.F, P = this.P, bones = this.bones;
+    const ix = av.index;
+    const iRU = ix.Bip01_R_UpperArm, iRE = ix.Bip01_R_Forearm, iRH = ix.Bip01_R_Hand;
+    const iLU = ix.Bip01_L_UpperArm, iLE = ix.Bip01_L_Forearm, iLH = ix.Bip01_L_Hand, iHead = ix.Bip01_Head, iChest = ix.Bip01_Spine2;
+    if ([iRU, iRE, iRH, iLU, iLE, iLH, iHead, iChest].some((i) => i === undefined)) return;
+    if (av.parent[iRH] !== iRE || av.parent[iRE] !== iRU || av.parent[iLH] !== iLE || av.parent[iLE] !== iLU) return;
+    if (!this.armIx) {
+      const set = new Set();
+      for (const i0 of [iRH, iLH, iHead]) { let i = i0; while (i > 0) { set.add(i); i = av.parent[i]; } }
+      this.armIx = [...set].sort((a, b) => a - b);
+      const f2 = ix.Bip01_L_Finger2;
+      this.palm = f2 !== undefined ? av.bindP[f2].length() * 0.65 : 0.07 / av.unit;
+    }
+    P[0].copy(bones[0].position);
+    for (const i of this.armIx) { const pi = av.parent[i]; P[i].copy(av.bindP[i]).applyQuaternion(F[pi]).add(P[pi]); }
+    // the character's own axes in root space, and metres -> root units
+    const inv = _m.copy(bones[0].parent.matrixWorld).invert(), rmw = human.root.matrixWorld;
+    const fwd = _b1.set(0, 0, 1).transformDirection(rmw).transformDirection(inv);
+    const up = _b2.set(0, 1, 0).transformDirection(rmw).transformDirection(inv);
+    const left = _b3.set(1, 0, 0).transformDirection(rmw).transformDirection(inv);
+    const prox = this.proxy.haR, s = prox.scale.x;
+    const gp = human.gunPose, gun = (gp && gp.gun) || (human.ikL && human.ikL.gun);
+    if (!gun) return;
+    gun.updateMatrix();
+    let poleR = null;
+    if (gp) {
+      const wA = gp.aim, wC = gp.carry * (1 - gp.aim), wR = gp.reload, wT = Math.min(1, wA + wC + wR);
+      if (wT > 0.01) {
+        const butt = gun.userData.butt || 0.3;
+        // shoulder pocket: just inside the shoulder joint, a little forward and down (a launcher sits up on the
+        // shoulder, a minigun is held at the hip)
+        const pocket = _g1.copy(P[iRU]).addScaledVector(left, 0.045 * s).addScaledVector(fwd, 0.04 * s).addScaledVector(up, (-0.035 + (gun.userData.pocketUp || 0)) * s);
+        const pose = (dir, upHint, roll, grip, out) => { // -> out.q / out.p (gun origin) in root space
+          const z = _g2.copy(dir).normalize();
+          const y = _g3.copy(upHint).addScaledVector(z, -upHint.dot(z)).normalize();
+          const x = _g4.crossVectors(y, z);
+          out.q.setFromRotationMatrix(_gm.makeBasis(x, y, z));
+          if (roll) out.q.multiply(_gq.setFromAxisAngle(_g5.set(0, 0, 1), roll));
+          out.p.copy(grip);
+          return out;
+        };
+        const acc = this.gAcc || (this.gAcc = { p: new THREE.Vector3(), q: new THREE.Quaternion() }), tmp = this.gTmp || (this.gTmp = { p: new THREE.Vector3(), q: new THREE.Quaternion() });
+        let wSum = 0;
+        const add = (w, o) => { if (w <= 0.001) return; wSum += w; if (wSum === w) { acc.p.copy(o.p); acc.q.copy(o.q); } else { acc.p.lerp(o.p, w / wSum); acc.q.slerp(o.q, w / wSum); } };
+        const pc = Math.cos(gp.pitch), ps = Math.sin(gp.pitch);
+        const aimDir = _g6.copy(fwd).multiplyScalar(pc).addScaledVector(up, ps);
+        if (wA > 0.001) {
+          if (gp.long) {
+            const grip = _g7.copy(pocket).addScaledVector(aimDir, butt * s);
+            add(wA, pose(aimDir, up, 0, grip, tmp));
+          } else {
+            // pistol: both arms out, the sights under the right eye
+            const eye = _g7.copy(P[iHead]).addScaledVector(up, 0.08 * s).addScaledVector(fwd, 0.08 * s);
+            const grip = eye.addScaledVector(aimDir, 0.44 * s).addScaledVector(up, -0.075 * s).addScaledVector(left, -0.02 * s);
+            add(wA, pose(aimDir, up, 0, grip, tmp));
+          }
+        }
+        if (wC > 0.001) {
+          const dir = _g7.copy(fwd).multiplyScalar(Math.cos(0.62)).addScaledVector(up, -Math.sin(0.62)).addScaledVector(left, 0.3);
+          const grip = _g8.copy(pocket).addScaledVector(up, -0.05 * s).addScaledVector(dir.normalize(), butt * s);
+          add(wC, pose(dir, up, 0, grip, tmp));
+        }
+        if (wR > 0.001) {
+          const dir = _g7.copy(fwd).addScaledVector(up, -0.3).addScaledVector(left, gp.long ? 0.45 : 0.55);
+          const grip = _g8.copy(P[iChest]).addScaledVector(fwd, (gp.long ? 0.3 : 0.3) * s).addScaledVector(left, (gp.long ? -0.07 : -0.02) * s).addScaledVector(up, (gp.long ? -0.02 : 0.06) * s);
+          add(wR, pose(dir, up, -0.6, grip, tmp));
+        }
+        if (wSum > 0) {
+          // recoil: the gun drives back and its muzzle climbs, then settles (spring in the humanoid)
+          const rc = gp.rc || 0;
+          if (rc) { acc.q.multiply(_gq.setFromAxisAngle(_g5.set(1, 0, 0), -rc * 0.32)); acc.p.addScaledVector(_g5.set(0, 0, 1).applyQuaternion(acc.q), -rc * 0.06 * s); }
+          // hand transform that holds the gun there: gun = hand * proxy * gunLocal
+          const handQ = _g9q.copy(acc.q).multiply(_gq.copy(prox.quaternion).multiply(gun.quaternion).invert());
+          const handP = _g9.copy(acc.p).sub(_g5.copy(gun.position).multiplyScalar(s).applyQuaternion(prox.quaternion).applyQuaternion(handQ));
+          // the elbow drops and points out to the side
+          poleR = _g10.copy(up).multiplyScalar(-0.7).addScaledVector(left, -0.7);
+          this.solveArm(iRU, iRE, iRH, handP, poleR, wT, handQ);
+        }
+      }
+    }
+    const ik = human.ikL;
+    if (!ik) return;
+    const at = (spec, out) => {
+      if (spec.belt) return out.copy(spec.v).applyMatrix4(rmw).applyMatrix4(inv);
+      return out.copy(spec).applyMatrix4(gun.matrix).multiplyScalar(s).applyQuaternion(prox.quaternion).applyQuaternion(F[iRH]).add(P[iRH]);
+    };
+    const tgt = at(ik.a, _v4);
+    if (ik.k > 0) tgt.lerp(at(ik.b, _v5), ik.k);
+    // the palm goes on the point, so the wrist stops a hand's length short of it
+    tgt.addScaledVector(_v6.copy(tgt).sub(P[iLU]).normalize(), -this.palm);
+    const poleL = _g10.copy(up).multiplyScalar(-0.75).addScaledVector(left, 0.45);
+    if (ik.a === ik.b && ik.a.belt === undefined) { /* plain grip */ } else poleL.addScaledVector(fwd, -0.3);
+    this.solveArm(iLU, iLE, iLH, tgt, poleL, Math.min(1, ik.w), null);
+  }
+
+  // two-bone arm IK: wrist to target (law of cosines), elbow bent toward the pole direction; the hand takes the
+  // given root-space rotation, or keeps its bend at the wrist. w blends from the current pose.
+  solveArm(iU, iE, iH, target, poleDir, w, handQ) {
+    const av = this.av, F = this.F, P = this.P, bones = this.bones;
+    const S = P[iU], E = P[iE], W = P[iH];
+    const tgt = _a1.copy(W).lerp(target, w);
+    const l1 = av.bindP[iE].length(), l2 = av.bindP[iH].length();
+    const d = clamp(tgt.distanceTo(S), Math.abs(l1 - l2) + 0.5, l1 + l2 - 0.2);
+    const dir = _a2.copy(tgt).sub(S).normalize();
+    // elbow plane: the pole direction, leaning toward the current elbow when the IK is only partly on
+    const pole = _a3.copy(E).sub(S); pole.addScaledVector(dir, -pole.dot(dir));
+    if (pole.lengthSq() > 1e-6) pole.normalize();
+    const ph = _a4.copy(poleDir).addScaledVector(dir, -poleDir.dot(dir)).normalize();
+    pole.multiplyScalar(1 - w).addScaledVector(ph, w);
+    if (pole.lengthSq() < 1e-6) pole.copy(ph);
+    pole.normalize();
+    const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d), hh = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+    const E2 = _a5.copy(S).addScaledVector(dir, a).addScaledVector(pole, hh);
+    const W2 = _a6.copy(S).addScaledVector(dir, d);
+    const q1 = _qa.setFromUnitVectors(_v.copy(E).sub(S).normalize(), _v2.copy(E2).sub(S).normalize());
+    const handLocal = _qc.copy(F[iE]).invert().multiply(F[iH]);
+    F[iU].premultiply(q1); F[iE].premultiply(q1);
+    const ea = _v.copy(W).sub(E).applyQuaternion(q1).normalize();
+    const q2 = _qb.setFromUnitVectors(ea, _v2.copy(W2).sub(E2).normalize());
+    F[iE].premultiply(q2);
+    if (handQ) F[iH].copy(F[iE]).multiply(handLocal).slerp(handQ, w);
+    else F[iH].copy(F[iE]).multiply(handLocal);
+    const pU = av.parent[iU];
+    bones[iU].quaternion.copy(_q.copy(F[pU]).invert().multiply(F[iU]));
+    bones[iE].quaternion.copy(_q.copy(F[iU]).invert().multiply(F[iE]));
+    bones[iH].quaternion.copy(_q.copy(F[iE]).invert().multiply(F[iH]));
+    E.copy(E2); W.copy(W2); // (positions kept current for whatever is solved next)
   }
 
   // foot locking: when a foot touches down its ankle position is pinned in the world; while it stays planted the
@@ -567,3 +742,7 @@ export class RealBody {
 }
 const _m = new THREE.Matrix4(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3(), _v5 = new THREE.Vector3(), _v6 = new THREE.Vector3(), _v7 = new THREE.Vector3();
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion();
+const V = () => new THREE.Vector3();
+const _b1 = V(), _b2 = V(), _b3 = V(), _g1 = V(), _g2 = V(), _g3 = V(), _g4 = V(), _g5 = V(), _g6 = V(), _g7 = V(), _g8 = V(), _g9 = V(), _g10 = V();
+const _a1 = V(), _a2 = V(), _a3 = V(), _a4 = V(), _a5 = V(), _a6 = V();
+const _gm = new THREE.Matrix4(), _gq = new THREE.Quaternion(), _g9q = new THREE.Quaternion();

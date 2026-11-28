@@ -618,7 +618,7 @@ function signAtlas(kinds) {
   });
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 12;
   return { tex: t, cols, rows };
 }
 

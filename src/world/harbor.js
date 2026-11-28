@@ -49,7 +49,7 @@ function containerTexture() {
   for (let k = 0; k < 18; k++) x.fillRect(Math.random() * 256, 40 + Math.random() * 20, 2 + Math.random() * 6, 3 + Math.random() * 8);
   x.fillStyle = '#fafafa'; x.fillRect(196, 9, 44, 9);
   const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 12;
   return t;
 }
 function nameTexture(text, bg = 'rgba(0,0,0,0)', fg = '#f4f4f0', w = 512, h = 96, font = '800 64px "Big Shoulders Display", sans-serif') {
@@ -58,7 +58,7 @@ function nameTexture(text, bg = 'rgba(0,0,0,0)', fg = '#f4f4f0', w = 512, h = 96
   x.fillStyle = bg; x.fillRect(0, 0, w, h);
   x.fillStyle = fg; x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle';
   x.fillText(text, w / 2, h / 2 + 2);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 12;
   return t;
 }
 

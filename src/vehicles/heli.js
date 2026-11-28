@@ -107,7 +107,7 @@ export class Heli {
     if (police) {
       this.light = takeSpot();
       const coneGeo = new THREE.ConeGeometry(1, 1, 24, 1, true).translate(0, -0.5, 0);
-      this.cone = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({ color: 0xbcd0ff, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      this.cone = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({ color: 0xbcd0ff, transparent: true, opacity: 0.035, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.FrontSide }));
       scene.add(this.cone);
     }
   }
@@ -252,7 +252,8 @@ export class Heli {
     // searchlight
     const night = ATMO.uNight.value;
     if (this.light) {
-      this.light.intensity = this.leave ? 0 : 2500 * night;
+      // (was 2500 with a slow falloff: the lit spot blew out to white and the bloom blinded the screen)
+      this.light.intensity = this.leave ? 0 : 520 * night;
       this.light.position.set(this.x, this.y + 0.2, this.z);
       this.light.target.position.set(tx, ty, tz);
       this.light.target.updateMatrixWorld();
@@ -297,7 +298,8 @@ export class Helis {
   constructor(scene) {
     this.scene = scene; this.list = [];
     for (let i = 0; i < 2; i++) {
-      const l = new THREE.SpotLight(0xdfe8ff, 0, 160, 0.18, 0.4, 1.2);
+      // softer edge and a more natural falloff than before (decay 1.2 kept the spot glaring at any range)
+      const l = new THREE.SpotLight(0xdfe8ff, 0, 160, 0.2, 0.7, 1.6);
       l.userData.busy = false;
       scene.add(l); scene.add(l.target);
       SPOT_POOL.push(l);

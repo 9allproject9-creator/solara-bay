@@ -146,7 +146,7 @@ class Mugging {
     this.mugger = G.peds.add(new Ped(null, rand(1.0, 1.06), variantOf('m', { top: 'hoodie', bottom: 'pants', shoes: 'sneaker' })));
     this.mugger.pos.set(bx2, groundHeight(bx2, bz2), bz2);
     this.mugger.state = 'script'; this.mugger.scene = this; this.mugger.tough = true;
-    this.gun = makeGunMesh('pistol');
+    this.gun = makeGunMesh('pistol', false);
     this.mugger.human.bones.haR.add(this.gun);
   }
   update(dt) {

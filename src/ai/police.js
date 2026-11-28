@@ -217,7 +217,7 @@ export class Cop extends Ped {
     super(pal || copPalette(), rand(0.97, 1.07), variant || (G.police && G.police.heat >= 4 ? SWAT_VARIANT : Math.random() < 0.22 ? COP_VARIANT_F : COP_VARIANT));
     this.isCop = true;
     this.health = this.maxHealth = 110;
-    this.gun = makeGunMesh(gunId);
+    this.gun = makeGunMesh(gunId, false);
     this.human.bones.haR.add(this.gun);
     this.gunSpec = COP_GUN;
     this.state = 'cop';
@@ -275,7 +275,7 @@ export class Cop extends Ped {
     }
     return [dvx, dvz, speed];
   }
-  animExtra() { return { aim: this.aim && this.state === 'cop' && !this.isDown, aimPitch: 0, twoHand: !!this.isSoldier }; }
+  animExtra() { return { aim: this.aim && this.state === 'cop' && !this.isDown, aimPitch: 0, twoHand: !!this.isSoldier, gun: this.gun && !this.isDown ? this.gun : null }; }
   update(dt) {
     super.update(dt);
     this.gun.visible = !this.isDown && this.state !== 'riding';

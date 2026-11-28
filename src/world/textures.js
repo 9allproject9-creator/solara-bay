@@ -10,7 +10,7 @@ function canvas(w, h) {
 function tex(c, srgb = true) {
   const t = new THREE.CanvasTexture(c);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 12;
   t.needsUpdate = true;
   return t;
 }

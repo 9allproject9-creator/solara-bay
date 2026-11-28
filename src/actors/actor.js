@@ -6,6 +6,8 @@ import { GRAVITY } from '../core/config.js';
 import { clamp, damp, dampAngle, wrapAngle } from '../core/math.js';
 import { groundHeight, SEA_LEVEL } from '../world/layout.js';
 
+const _mh = {}; // scratch raycast hit for moveSafe
+
 export class Actor {
   constructor(human) {
     this.human = human;
@@ -42,6 +44,16 @@ export class Actor {
     if (dmg > 0) this.damage(dmg, by, vx, vz);
   }
 
+  // rocked by a punch thrown along (fx, fz): carried back a step - a hook knocks the body round to the side -
+  // and the momentum dies away over the stagger (the legs walk it out backwards)
+  stagger(kind, fx, fz) {
+    if (this.vehicle || this.isDown) return;
+    let v = 0.75, t = 0.22, ax = fx, az = fz;
+    if (kind === 'cross') { v = 2.1; t = 0.42; }
+    else if (kind === 'hook') { v = 1.7; t = 0.42; ax = fx * 0.5 - fz * 0.85; az = fz * 0.5 + fx * 0.85; const l = Math.hypot(ax, az); ax /= l; az /= l; }
+    this.staggerT = t; this.vel.x = ax * v; this.vel.z = az * v;
+  }
+
   damage(amount, by = null, dx = 0, dz = 0) {
     if (this.dead || amount <= 0) return;
     if (this.armor > 0) {
@@ -51,7 +63,7 @@ export class Actor {
     }
     this.health -= amount;
     this.lastHitBy = by;
-    this.human.hitReact();
+    this.human.hitReact(0, 0.6);
     if (this.health <= 0) { this.health = 0; this.die(by); }
   }
 
@@ -60,27 +72,95 @@ export class Actor {
     this.downT = 999;
   }
 
+  // A body falls by pivoting on the feet, so it lies ~1.8 m out in the fall direction. Knocked down facing a wall
+  // (cornered and punched), that length went straight through the wall. Make room: slide the feet back from the
+  // wall, or in a tight spot turn the body towards the most open direction.
+  fitLyingBody() {
+    if (this.lie < 0.02 || this.fitT > 0.6) return;
+    this.fitT = (this.fitT || 0) + 1 / 60;
+    const L = 1.8 * (this.human ? this.human.scale : 1);
+    const p = this.pos;
+    const free = (h) => {
+      const s = -this.lieDir, bx = Math.sin(h) * s, bz = Math.cos(h) * s;
+      let t = L;
+      for (const hy of [0.25, 0.6]) if (G.world.statics.raycast(p.x, p.y + hy, p.z, bx, 0, bz, L, _mh)) t = Math.min(t, _mh.t);
+      return [t, bx, bz];
+    };
+    let [t, bx, bz] = free(this.heading);
+    if (t >= L - 0.05) return;
+    const behind = free(this.heading + Math.PI)[0];
+    if (t + behind < L) {
+      // not enough room this way at all: lie along whichever direction is most open
+      let best = this.heading, bt = t;
+      for (const k of [1, 2, 3]) { const h = this.heading + (k * Math.PI) / 2, [tt] = free(h); if (tt > bt) { bt = tt; best = h; } }
+      this.heading = best;
+      [t, bx, bz] = free(best);
+    }
+    this.moveSafe(-bx * (L - t + 0.05), -bz * (L - t + 0.05));
+  }
+
+  // getting up off the ground like a person, not a plank swinging up on its heels: from the back - sit up, draw the
+  // knees in, stand; face down - push up to hands and knees, one foot forward, stand. The body gets up where its
+  // hips lay; syncMesh places it by the hips while the humanoid poses the limbs ('getup' action).
+  beginGetUp() {
+    if (this.lie < 0.6 || !this.human || this.vehicle) return; // barely went down: the quick recovery is fine
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    const hip = (this.human.baseHipY || 0.95) * (this.human.scale || 1);
+    const hx = this.pos.x - this.lieDir * fx * hip, hz = this.pos.z - this.lieDir * fz * hip;
+    this.getup = { t: 0, dir: this.lieDir, hx, hz, gy: this.pos.y };
+    this.pos.x = hx; this.pos.z = hz;
+    this.lie = 0; this.fitT = 0;
+    this.vel.set(0, 0, 0);
+    this.human.s.downW = 0;
+    this.human.s.getDir = this.lieDir;
+    this.human.action('getup', GETUP_T);
+    this.human.s.actW = 1; // (takes over from the lying pose at once)
+  }
+
+  // horizontal move that stops at walls instead of tunnelling into them. A push or knock-back that carries the
+  // body past a thin wall's midline would otherwise be resolved out the FAR side (through the wall).
+  moveSafe(dx, dz) {
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-6) return;
+    const p = this.pos, r = this.radius || 0.3;
+    const ux = dx / len, uz = dz / len;
+    let t = len;
+    for (const hy of [0.35, 1.1]) {
+      if (G.world.statics.raycast(p.x, p.y + hy, p.z, ux, 0, uz, len + r, _mh)) t = Math.min(t, Math.max(0, _mh.t - r - 0.02));
+    }
+    p.x += ux * t; p.z += uz * t;
+  }
+
   // movement with collisions. desired horizontal velocity (dvx, dvz) and acceleration
   physics(dt, dvx, dvz, accel) {
     const p = this.pos;
     const lowG = G.cheats.lowGrav && this.isPlayer ? 0.3 : 1;
     if (this.downT > 0 || this.dead) {
+      // knocked down again (or killed) while getting up: the get-up is over, the body goes down from here
+      if (this.getup) { this.getup = null; if (this.human && this.human.s.act === 'getup') this.human.s.act = null; this.lie = Math.max(this.lie, 0.35); }
       // tumbling body
       const gy = Math.max(groundHeight(p.x, p.z), G.world.statics.floorAt(p.x, p.z, p.y));
       this.vel.y -= GRAVITY * dt * lowG;
       if (this.grounded) { const f = Math.max(0, 1 - 6 * dt); this.vel.x *= f; this.vel.z *= f; }
-      p.addScaledVector(this.vel, dt);
+      p.y += this.vel.y * dt;
+      const ox = p.x, oz = p.z;
+      this.moveSafe(this.vel.x * dt, this.vel.z * dt);
+      // knocked into a wall: stop sliding along into it
+      if (Math.abs(p.x - ox - this.vel.x * dt) + Math.abs(p.z - oz - this.vel.z * dt) > 1e-4) { this.vel.x *= 0.3; this.vel.z *= 0.3; }
       if (p.y <= gy) { p.y = gy; if (this.vel.y < -3) this.vel.y *= -0.25; else this.vel.y = 0; this.grounded = true; }
       this.lie = Math.min(1, this.lie + dt * 3.2);
+      this.fitLyingBody();
       if (this.dead && !this.pooled && this.lie > 0.95 && this.grounded && G.fx) {
         this.pooled = true;
         const s = -this.lieDir, fx = Math.sin(this.heading), fz = Math.cos(this.heading);
         G.fx.bloodPool(p.x + fx * 0.85 * s, p.z + fz * 0.85 * s, 1.6 + Math.random() * 1.0);
       }
       if (!this.dead) this.downT -= dt;
-      if (this.downT <= 0) this.downT = 0;
+      if (this.downT <= 0) { this.downT = 0; if (!this.dead) this.beginGetUp(); }
     } else {
+      if (this.getup) { this.getup.t += dt; if (this.getup.t >= GETUP_T) this.getup = null; dvx = 0; dvz = 0; }
       this.lie = Math.max(0, this.lie - dt * 2.5);
+      if (this.lie <= 0) this.fitT = 0;
       const a = this.grounded ? accel : accel * 0.18;
       const k = Math.min(1, a * dt);
       this.vel.x += (dvx - this.vel.x) * k;
@@ -111,8 +191,7 @@ export class Actor {
       const gy2 = Math.max(groundHeight(p.x + this.vel.x * dt, p.z + this.vel.z * dt), G.world.statics.floorAt(p.x + this.vel.x * dt, p.z + this.vel.z * dt, p.y));
       if (this.grounded && gy2 > p.y && gy2 - p.y < 0.5) p.y = gy2;
       else if (gy2 - p.y >= 0.5) { this.vel.x = 0; this.vel.z = 0; }
-      p.x += this.vel.x * dt;
-      p.z += this.vel.z * dt;
+      this.moveSafe(this.vel.x * dt, this.vel.z * dt);
     }
     this.speedNow = Math.hypot(this.vel.x, this.vel.z);
     // static collisions
@@ -183,11 +262,37 @@ export class Actor {
 
   syncMesh() {
     const r = this.human.root;
-    r.position.copy(this.pos);
-    r.position.y += this.lie * 0.14;
     r.rotation.order = 'YXZ';
     r.rotation.y = this.heading;
-    r.rotation.x = -this.lie * this.lieDir * Math.PI / 2;
     r.visible = !this.hidden;
+    if (this.getup && this.human.s.act === 'getup') {
+      // placed by the hips: they rise along the get-up's own height curve while the body pitches up around them
+      const g = this.getup, sc = this.human.scale || 1, base = (this.human.baseHipY || 0.95) * sc;
+      const a = getupPitch(g.t, g.dir);
+      r.rotation.x = a;
+      const hipH = getupHipHeight(g.t, g.dir, base);
+      const hy = this.human.pb.hips.position.y * sc; // the pose's own hip height above the root
+      // root = hips - R * (0, hy, 0); R = yaw(heading) * pitch(a)
+      const cy = Math.cos(a) * hy, cz = Math.sin(a) * hy, fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+      r.position.set(g.hx - fx * cz, g.gy + hipH - cy, g.hz - fz * cz);
+      return;
+    }
+    r.position.copy(this.pos);
+    r.position.y += this.lie * 0.14;
+    r.rotation.x = -this.lie * this.lieDir * Math.PI / 2;
   }
+}
+// the get-up's timing (shared by the root placement here and the limbs in the humanoid)
+export const GETUP_T = 1.25;
+const easeIO = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+// body pitch: from lying (on the back -pi/2, face down +pi/2) to upright - sitting up (0.42 s) / pushing up (0.48 s)
+export function getupPitch(t, dir) {
+  return dir > 0 ? -(Math.PI / 2) * (1 - easeIO(t / 0.42)) : (Math.PI / 2) * (1 - easeIO(t / 0.48));
+}
+// hips above the ground: on it while sitting up, then up through a crouch to standing
+export function getupHipHeight(t, dir, base) {
+  const K = dir > 0 ? [[0, 0.14], [0.42, 0.15], [0.8, 0.46 * base / 0.95], [GETUP_T, base]] : [[0, 0.14], [0.48, 0.56 * base / 0.95], [0.84, 0.48 * base / 0.95], [GETUP_T, base]];
+  if (t <= 0) return K[0][1];
+  for (let i = 1; i < K.length; i++) if (t <= K[i][0]) { const k = easeIO((t - K[i - 1][0]) / (K[i][0] - K[i - 1][0])); return K[i - 1][1] + (K[i][1] - K[i - 1][1]) * k; }
+  return base;
 }

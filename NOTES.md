@@ -205,3 +205,34 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
 - Ghost sounds: bank.js vocals are now 0.1-0.3 s gritty grunts (5 formants, jitter / shimmer / vocal fry) + a plain
   broadband exhale; death = choked grunt + breath (was a 0.6-0.85 s falling "aah-ooh" moan), scream = short yelp;
   vocal reverb send 0.18 -> 0.05; one yelp per crowd alarm. Sustained tonal part per sound 0.03-0.22 s (was 0.3-1.3 s).
+
+## Round 8 (user request): better graphics, NPC pushing / wall clipping, real boxing, natural animations, bug hunt, radio DJ, mission-complete screen, phone missions, carjack motion, gun quality, fast mouse turns, blinding police lights, AI lobby art
+### Done
+- Boxing (humanoid.js GUARD / PUNCH jab-cross-hook, punchCurve, overlap of the previous punch, clavicle shoulder roll,
+  tight fist); hit reaction = damped spring per channel (hrP back / hrY round, impulse in hitReact, replaced not
+  doubled when damage() reacts first), flinch (hands to the face a beat later), stagger (Actor.stagger: jab 0.1 m,
+  cross 0.3 m, hook sideways; momentum dies with exp(-6.5 t)); player soft lock + timed step-in (lungeV), punch input
+  buffer 0.3 s, rate 3.1/s, range 1.55, knockdown only when worn down; hit-stop and camera shake.
+- Legs follow the direction of travel (moveYaw -> legYaw on the pelvis, upper spine turned back; reverse gait when
+  backing off) for aiming / squaring up / staggering.
+- Carjack: yank = reach / haul with a step back / fling to the rear; victim starts seated, legs swing out of the door,
+  stands up as it clears the sill, hands on the attacker's wrists, then thrown (knock 2.6 m/s).
+- Guns: new rounded multi-material models (weapons.js gunDesign; slide / mag / pump / spin as moving parts; NPC copies
+  baked = fewer draw calls); realbody.solveGun: wanted gun pose (shouldered aim / pistol at eye level / low ready /
+  reload in front of the chest, canted) -> right-hand transform -> right-arm IK; left hand IK to the support point or
+  along the reload choreography (humanoid RL: magwell / belt / rack, shotgun shells + pump, RPG rocket); recoil spring
+  (kick), slide lock on empty, spent cases (fx.shell, ring on landing), dropped magazines (weapons.dropMag).
+- Get-up: from the back sit up -> crouch -> stand, face down hands and knees -> one knee -> stand (actor.beginGetUp,
+  getupPitch / getupHipHeight; syncMesh places the body by its hips); the fall folds at the knees; cancelled cleanly
+  if knocked again or killed mid get-up.
+- Graphics: depth-only SSAO pass (half-res, 16 spiral samples, depth-aware blur, fades by 75 m), shadow map 4096 on
+  high, anisotropy 12; dynamic resolution; police light / heli searchlight no longer blinding.
+- Radio: DJs per station (radiodj.js: station IDs, chatter, time of day, weather, chase / army reactions), invented
+  ads, jingles; song -> fade -> jingle -> talk over the next song with the music ducked; DJ cut off on exit / retune.
+- Mission complete screen (hud.missionComplete: slow motion 0.3 easing back, warm flash, banner, reward count-up,
+  stats) for story chapters, races, deliveries and phone jobs; missionSting.
+- Phone missions (calls.js): calls every few minutes when free (T answers, missed-call toast), contacts in the jobs
+  app; new jobs: car order (Maya, pay by condition) and hit (Han, target + 2 guards in a group).
+- Lobby art generated with GPT image (docs/assets/ui/lobby.jpg) behind the start menu, slow push-in.
+- Bugs fixed: punches doubling the reaction, peds turning to face their stagger, held magazine visible in cars,
+  calls ringing over the mission screen, get-up stuck after a second knockdown.

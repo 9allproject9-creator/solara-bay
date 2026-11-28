@@ -27,7 +27,7 @@ function signTexture(name, sub, color) {
   g.fillText(sub, 512, 152);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 12;
   return t;
 }
 

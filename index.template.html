@@ -38,7 +38,14 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 /* ---------- start screen ---------- */
 #start { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: end; gap: 32px;
   padding: max(28px, env(safe-area-inset-top, 0px)) max(36px, env(safe-area-inset-right, 0px)) max(34px, env(safe-area-inset-bottom, 0px)) max(36px, env(safe-area-inset-left, 0px));
-  background: linear-gradient(90deg, rgba(7,10,18,.82) 0%, rgba(7,10,18,.35) 55%, rgba(7,10,18,.55) 100%), linear-gradient(0deg, rgba(7,10,18,.75) 0%, rgba(7,10,18,0) 45%); z-index: 30; }
+  z-index: 30; overflow: hidden; }
+/* lobby key art (painted with an image model) under the shade that keeps the menu readable */
+#start .lobbyArt { position: absolute; inset: -3%; z-index: 0; background: center 62% / cover no-repeat; opacity: 0; transition: opacity 1.6s ease; animation: lobbyKen 48s ease-in-out infinite alternate; will-change: transform; }
+#start .lobbyArt.on { opacity: 1; }
+@keyframes lobbyKen { from { transform: scale(1) translate(0, 0); } to { transform: scale(1.08) translate(-1.6%, -1.2%); } }
+#start::before { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(90deg, rgba(7,10,18,.82) 0%, rgba(7,10,18,.35) 55%, rgba(7,10,18,.55) 100%), linear-gradient(0deg, rgba(7,10,18,.75) 0%, rgba(7,10,18,0) 45%); }
+#start > .brand, #start > .controls { position: relative; z-index: 2; }
 #start .brand { align-self: center; min-width: 0; }
 #start .eyebrow { font: 600 13px/1 var(--f-ui); letter-spacing: .32em; text-transform: uppercase; color: var(--sun-2); margin-bottom: 14px; }
 #start h1 { margin: 0; font: 900 clamp(64px, 10.5vw, 172px)/.82 var(--f-display); letter-spacing: -.01em; text-transform: uppercase;
@@ -70,7 +77,7 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 .chips .lbl { font: 500 12px/1 var(--f-ui); color: var(--muted); margin-right: 4px; }
 .chip { appearance: none; cursor: pointer; border: 1px solid var(--line); background: rgba(246,234,210,.06); padding: 7px 12px; border-radius: 999px; font: 500 13px/1 var(--f-ui); color: var(--sand); }
 .chip[aria-pressed="true"] { background: var(--sand); color: var(--ink); border-color: var(--sand); }
-#start .controls { align-self: end; justify-self: end; width: min(440px, 100%); min-width: 0; padding: 18px 20px; border-radius: 14px; background: var(--ink-2); border: 1px solid var(--line); backdrop-filter: blur(8px); }
+#start .controls { align-self: end; justify-self: end; width: min(440px, 100%); min-width: 0; padding: 18px 20px; border-radius: 14px; background: rgba(9,11,20,.5); border: 1px solid var(--line); backdrop-filter: blur(10px) saturate(1.1); }
 .controls h2 { margin: 0 0 12px; font: 800 15px/1 var(--f-display); letter-spacing: .2em; text-transform: uppercase; color: var(--sun-2); }
 .ctl { display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; align-items: center; font: 400 13px/1.35 var(--f-ui); color: var(--sand); }
 .ctl dt { display: flex; gap: 4px; justify-content: flex-end; }
@@ -149,6 +156,46 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 #bigmsg .t2 { margin-top: 8px; font: 800 clamp(20px, 2.6vw, 30px)/1.1 var(--f-display); color: var(--sand); letter-spacing: .08em; }
 #bigmsg.dead .t1 { color: #ff5a5a; }
 #bigmsg.busted .t1 { color: #8fb6ff; }
+/* ---------- incoming call ---------- */
+#callCard { position: absolute; left: 50%; top: max(18px, env(safe-area-inset-top, 0px)); transform: translate(-50%, -150%); display: flex; align-items: center; gap: 12px; padding: 10px 16px 10px 12px; border-radius: 16px; z-index: 7;
+  background: rgba(10,12,22,.84); border: 1px solid rgba(255,214,170,.28); box-shadow: 0 10px 30px rgba(0,0,0,.45); backdrop-filter: blur(8px); transition: transform .45s cubic-bezier(.2,.9,.25,1.2); pointer-events: none; }
+#callCard.show { transform: translate(-50%, 0); }
+#callCard .cc-ic { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; background: linear-gradient(180deg, #4ade80, #16a34a); font-size: 18px; animation: ccRing 1.2s ease-in-out infinite; }
+@keyframes ccRing { 0%, 50%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(-14deg); } 20%, 40% { transform: rotate(14deg); } }
+#callCard .cc-txt b { display: block; font: 700 16px/1.1 var(--f-ui); color: #fff; }
+#callCard .cc-txt small { display: block; margin-top: 3px; font: 500 12px/1.2 var(--f-ui); color: rgba(255,232,210,.75); }
+#callCard .cc-key { margin-left: 6px; display: flex; align-items: center; gap: 6px; font: 600 13px/1 var(--f-ui); color: #ffd29a; }
+/* ---------- mission complete: band, gradient title, light sweep, reward counting up, the run's numbers ---------- */
+#mcomp { position: absolute; left: 0; right: 0; top: 23%; display: flex; flex-direction: column; align-items: center; pointer-events: none; opacity: 0; z-index: 6; }
+#mcomp.show { opacity: 1; }
+#mcomp.hide { opacity: 0; transition: opacity .7s ease; }
+#mcomp .mc-band { position: absolute; left: 0; right: 0; top: -22px; height: 176px; transform: scaleX(0);
+  background: linear-gradient(90deg, rgba(8,6,14,0) 0%, rgba(8,6,14,.74) 22%, rgba(8,6,14,.74) 78%, rgba(8,6,14,0) 100%); }
+#mcomp .mc-band::before, #mcomp .mc-band::after { content: ''; position: absolute; left: 16%; right: 16%; height: 2px; background: linear-gradient(90deg, transparent, #ffb36b 30%, #ff5f8f 70%, transparent); }
+#mcomp .mc-band::before { top: 0; } #mcomp .mc-band::after { bottom: 0; }
+#mcomp.show .mc-band { animation: mcBand .5s cubic-bezier(.2,.8,.2,1) forwards; }
+@keyframes mcBand { to { transform: scaleX(1); } }
+#mcomp .mc-streak { position: absolute; top: -10px; height: 150px; width: 44%; left: 28%; opacity: 0; mix-blend-mode: overlay;
+  background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.55) 50%, transparent 65%); }
+#mcomp.show .mc-streak { animation: mcStreak 1.1s .35s ease-out forwards; }
+@keyframes mcStreak { 0% { opacity: 1; transform: translateX(-120%); } 100% { opacity: 0; transform: translateX(120%); } }
+#mcomp .mc-kicker { position: relative; font: 700 14px/1 var(--f-ui); letter-spacing: .6em; color: #ffd29a; opacity: 0; }
+#mcomp.show .mc-kicker { animation: mcFade .5s .15s ease forwards; }
+#mcomp .mc-title { position: relative; margin-top: 12px; font: 400 clamp(52px, 7.4vw, 96px)/1 var(--f-ko); letter-spacing: .04em; opacity: 0; transform: translateY(18px) scale(1.06);
+  color: #ffd9a6; text-shadow: 0 0 2px rgba(255,236,206,.9), 0 0 30px rgba(255,110,90,.6), 0 6px 22px rgba(0,0,0,.65); }
+#mcomp.show .mc-title { animation: mcRise .6s .1s cubic-bezier(.2,.8,.2,1) forwards; }
+@keyframes mcRise { to { opacity: 1; transform: none; } }
+#mcomp .mc-sub { position: relative; margin-top: 10px; font: 400 clamp(20px, 2.4vw, 28px)/1.2 var(--f-ko); color: #ffe7c7; opacity: 0; text-shadow: 0 2px 12px rgba(0,0,0,.6); }
+#mcomp.show .mc-sub { animation: mcFade .6s .45s ease forwards; }
+#mcomp .mc-reward { position: relative; margin-top: 22px; min-height: 1em; font: 800 clamp(30px, 3.6vw, 44px)/1 var(--f-display); letter-spacing: .04em; color: #9dffb0; opacity: 0; font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 22px rgba(80,255,140,.35), 0 3px 12px rgba(0,0,0,.6); }
+#mcomp .mc-reward.in { animation: mcPop .45s cubic-bezier(.2,1.4,.4,1) forwards; }
+@keyframes mcPop { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: none; } }
+#mcomp .mc-stats { position: relative; margin-top: 18px; display: grid; grid-template-columns: auto auto; gap: 6px 30px; font: 500 15px/1.3 var(--f-ui); color: rgba(255,240,222,.85); text-shadow: 0 1px 8px rgba(0,0,0,.7); }
+#mcomp .mc-stats div { opacity: 0; transform: translateY(6px); transition: opacity .35s ease, transform .35s ease; }
+#mcomp .mc-stats div.in { opacity: 1; transform: none; }
+#mcomp .mc-stats .v { text-align: right; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+@keyframes mcFade { to { opacity: 1; } }
 
 #cross { position: absolute; left: 50%; top: 50%; width: 0; height: 0; --g: 6px; opacity: .9; }
 #cross i { position: absolute; background: var(--sand); box-shadow: 0 0 2px rgba(0,0,0,.9); }
@@ -336,6 +383,8 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
     <div id="mission"></div>
     <div id="subtitle"></div>
     <div id="bigmsg"><div class="t1"></div><div class="t2"></div></div>
+    <div id="callCard" aria-live="polite"></div>
+    <div id="mcomp" aria-live="polite"><div class="mc-band"></div><div class="mc-streak"></div><div class="mc-kicker"></div><div class="mc-title"></div><div class="mc-sub"></div><div class="mc-reward"></div><div class="mc-stats"></div></div>
   </div>
 
   <div id="phone" hidden><div id="phoneScreen"></div></div>
@@ -369,6 +418,7 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
   </div>
 
   <div id="start">
+    <div class="lobbyArt" aria-hidden="true"></div>
     <div class="brand">
       <div class="eyebrow">Open World Sandbox</div>
       <h1>Solara<br>Bay</h1>

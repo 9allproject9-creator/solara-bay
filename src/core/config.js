@@ -5,15 +5,15 @@ export const QUALITY = {
     traffic: 18, peds: 20, parked: 10, particles: 0.5, rain: 2500, env: 128,
   },
   medium: {
-    id: 'medium', label: '중간', pr: 0.9, shadow: 2048, shadowRange: 75, msaa: 0, bloom: true, fxaa: true,
+    id: 'medium', label: '중간', pr: 0.9, shadow: 2048, shadowRange: 75, msaa: 0, bloom: true, fxaa: true, ao: true,
     traffic: 30, peds: 36, parked: 14, particles: 0.8, rain: 4500, env: 128,
   },
   high: {
-    id: 'high', label: '높음', pr: 1.0, shadow: 2048, shadowRange: 90, msaa: 4, bloom: true, fxaa: false,
+    id: 'high', label: '높음', pr: 1.0, shadow: 4096, shadowRange: 95, msaa: 4, bloom: true, fxaa: false, ao: true,
     traffic: 42, peds: 54, parked: 18, particles: 1, rain: 6500, env: 256,
   },
   ultra: {
-    id: 'ultra', label: '최상', pr: 1.6, shadow: 4096, shadowRange: 130, msaa: 4, bloom: true, fxaa: false,
+    id: 'ultra', label: '최상', pr: 1.6, shadow: 4096, shadowRange: 130, msaa: 4, bloom: true, fxaa: false, ao: true,
     traffic: 50, peds: 66, parked: 22, particles: 1, rain: 8000, env: 256,
   },
 };

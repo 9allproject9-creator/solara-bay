@@ -700,9 +700,10 @@ export class Fleet {
     }
     // siren light
     if (nearestCop && ncd < 120 * 120) {
-      const ph = Math.floor(G.time * 5.2) % 2;
-      this.sirenLight.color.setHex(ph ? 0xff1030 : 0x2050ff);
-      this.sirenLight.intensity = 90 * (0.5 + 0.5 * (ATMO.uNight.value)) * (Math.sin(G.time * 30) > -0.2 ? 1 : 0.3);
+      // red / blue alternating wash (was a 90-strength hard strobe that whited out the street at night)
+      const ph = Math.floor(G.time * 4.2) % 2;
+      this.sirenLight.color.setHex(ph ? 0xff1a30 : 0x2a55ff);
+      this.sirenLight.intensity = 28 * (0.45 + 0.55 * (ATMO.uNight.value)) * (0.75 + 0.25 * Math.sin(G.time * 26));
       this.sirenLight.position.set(nearestCop.x, nearestCop.y + 2.2, nearestCop.z);
     } else this.sirenLight.intensity = 0;
   }

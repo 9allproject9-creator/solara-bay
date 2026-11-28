@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { atmoMat } from '../engine/shaderlib.js';
-import { clamp, damp, lerp } from '../core/math.js';
+import { clamp, damp, lerp, smoothstep, wrapAngle } from '../core/math.js';
 import { PEOPLE, RealBody, pickAvatar } from './realbody.js';
 
 export const PART = { SKIN: 0, TOP: 1, BOTTOM: 2, SHOES: 3, HAIR: 4, DARK: 5, ACCENT: 6, WHITE: 7, LIP: 8 };
@@ -441,6 +441,87 @@ export const COP_VARIANT = { sex: 'm', hair: 'short', top: 'uniform', bottom: 'p
 export const COP_VARIANT_F = { sex: 'f', hair: 'bun', top: 'uniform', bottom: 'pants', shoes: 'boot', beard: false, glasses: false, bag: false, heavy: false, look: 'cop' };
 export const PLAYER_VARIANT = { sex: 'm', hair: 'short', top: 'tee', bottom: 'pants', shoes: 'sneaker', beard: true, glasses: false, bag: false, heavy: false, look: 'player' };
 
+// ---------- boxing ----------
+// guard stance (procedural rig angles): torso turned so the left shoulder leads, chin tucked behind the fists
+// (arm angles: x < 0 swings the upper arm forward / up, z abducts (+ out for the left arm, - out for the right),
+//  y twists it; forearm x < 0 bends the elbow)
+const GUARD = {
+  hipYr: -0.32, chestY: -0.08, spineX: 0.24, headX: -0.1, headY: 0.36,
+  // elbows tucked to the ribs, fists in front of the chin (rear fist tighter to the face), shoulders up a touch
+  uaLx: -0.55, uaLy: 0, uaLz: -0.22, faLx: -2.45, uaRx: -0.45, uaRy: 0, uaRz: 0.22, faRx: -2.55,
+  shLy: 0, shRy: 0, shLz: 0.1, shRz: -0.1,
+  thL: -0.24, knL: 0.34, ftL: 0.02, thR: 0.2, knR: 0.4, ftR: -0.18, thLz: 0.05, thRz: -0.07, drop: 0.07,
+};
+const STANCE_LEGS = new Set(['thL', 'knL', 'ftL', 'thR', 'knR', 'ftR', 'thLz', 'thRz']);
+// punch end poses; dur = seconds, hit = fraction of dur when the fist lands (full extension), pre = wind-up.
+// Shoulders: sh?y throws the punching shoulder forward (left: -, right: +) and draws the other one back.
+const PUNCH = {
+  // lead straight: no wind-up, snaps out off the shoulder, rear fist stays on the chin
+  // (arm angles are relative to a chest leaning ~0.3 rad into the punch: -1.85 puts the fist level with the chin)
+  jab: { dur: 0.26, hit: 0.36, pre: 0, ext: { uaLx: -1.85, uaLz: -0.08, faLx: -0.06, shLy: -0.34, shRy: -0.08, hipYr: -0.46, chestY: -0.3, headY: 0.62, spineX: 0.31, fwd: 0.05 } },
+  // rear straight: hips and shoulders turn through, rear heel pivots, weight goes forward
+  cross: { dur: 0.34, hit: 0.4, pre: 0.05, ext: { uaRx: -1.85, uaRz: 0.12, faRx: -0.06, shRy: 0.4, shLy: 0.1, hipYr: 0.22, chestY: 0.32, headY: -0.36, spineX: 0.34, ftR: -0.48, knR: 0.55, thR: 0.06, fwd: 0.1 } },
+  // lead hook: upper arm level and out to the side, twisted so the 90-degree elbow swings the fist across
+  // horizontally (z abducts 90, y twists 45; derived so the elbow hinge ends up vertical); the body turn drives it
+  hook: { dur: 0.38, hit: 0.44, pre: 0.12, ext: { uaLx: 0, uaLy: -0.785, uaLz: 1.571, faLx: -1.57, shLy: -0.26, shLz: 0.2, hipYr: -0.7, chestY: -0.38, headY: 0.92, spineX: 0.3, ftL: -0.25, fwd: 0.03 } },
+};
+// reload choreography for the left hand: [from, to, start, end] in reload progress. Targets are gun points
+// (fore / magwell / rack; _dn = 12 cm below, _bk = 7 cm back, _in = pushed into the port, _fw = in front) or the
+// belt (left hip).
+const BELT = { belt: true, v: new THREE.Vector3(0.17, 0.93, 0.07) };
+const RL = {
+  mag: [['fore', 'magwell', 0, 0.12], ['magwell', 'magwell_dn', 0.12, 0.24], ['magwell_dn', 'belt', 0.24, 0.42], ['belt', 'belt', 0.42, 0.5],
+    ['belt', 'magwell_dn', 0.5, 0.66], ['magwell_dn', 'magwell', 0.66, 0.72], ['magwell', 'rack', 0.72, 0.8], ['rack', 'rack_bk', 0.8, 0.88], ['rack_bk', 'fore', 0.88, 1.01]],
+  shell: [['fore', 'magwell', 0, 0.1], ['magwell', 'fore', 0.79, 0.84], ['fore', 'fore_bk', 0.84, 0.89], ['fore_bk', 'fore', 0.89, 1.01]],
+  rocket: [['fore', 'belt', 0, 0.15], ['belt', 'belt', 0.15, 0.35], ['belt', 'magwell_fw', 0.35, 0.6], ['magwell_fw', 'magwell', 0.6, 0.72], ['magwell', 'fore', 0.72, 1.01]],
+};
+for (let i = 2; i >= 0; i--) { const t0 = 0.1 + i * 0.23; RL.shell.splice(1, 0, ['magwell', 'belt', t0, t0 + 0.1], ['belt', 'magwell', t0 + 0.1, t0 + 0.2], ['magwell', 'magwell_in', t0 + 0.2, t0 + 0.23]); }
+const RL_OFF = { dn: new THREE.Vector3(0, -0.12, 0), bk: new THREE.Vector3(0, 0, -0.07), in: new THREE.Vector3(0, 0.012, 0.035), fw: new THREE.Vector3(0, 0, 0.16) };
+const _rlA = new THREE.Vector3(), _rlB = new THREE.Vector3();
+// getting up off the ground: limb keys over time (s) - from the back: sit up / crouch, one hand down / stand;
+// face down: hands and knees / one foot forward / stand
+const GU_STAND = { thL: 0, thR: 0, knL: 0.05, knR: 0.05, sp: 0.04, uaLx: 0.05, uaRx: 0.05, uaLz: 0.1, uaRz: -0.1, faLx: -0.2, faRx: -0.2, hx: 0 };
+const GETUP = {
+  back: [
+    [0, { thL: 0, thR: 0, knL: 0.1, knR: 0.1, sp: -0.05, uaLx: 0.15, uaRx: 0.15, uaLz: 0.45, uaRz: -0.45, faLx: -0.25, faRx: -0.25, hx: 0 }],
+    [0.42, { thL: -1.5708, thR: -1.5708, knL: 0.15, knR: 0.15, sp: 0.35, uaLx: 0.55, uaRx: 0.55, uaLz: 0.3, uaRz: -0.3, faLx: -0.15, faRx: -0.15, hx: -0.1 }],
+    [0.8, { thL: -2.0, thR: -1.7, knL: 2.3, knR: 2.35, sp: 0.7, uaLx: -0.9, uaRx: -0.9, uaLz: 0.1, uaRz: -0.15, faLx: -1.3, faRx: -0.2, hx: -0.4 }],
+    [1.25, GU_STAND],
+  ],
+  face: [
+    [0, { thL: 0, thR: 0, knL: 0.1, knR: 0.1, sp: 0, uaLx: -1.57, uaRx: -1.57, uaLz: 0.25, uaRz: -0.25, faLx: -1.2, faRx: -1.2, hx: -0.3 }],
+    [0.48, { thL: 0, thR: 0, knL: 1.55, knR: 1.55, sp: 1.45, uaLx: -1.45, uaRx: -1.45, uaLz: 0.12, uaRz: -0.12, faLx: 0, faRx: 0, hx: -0.75 }],
+    [0.84, { thL: -1.55, thR: -0.1, knL: 1.6, knR: 1.85, sp: 0.75, uaLx: -0.6, uaRx: -0.4, uaLz: 0.15, uaRz: -0.15, faLx: -0.9, faRx: -0.5, hx: -0.35 }],
+    [1.25, GU_STAND],
+  ],
+};
+const _gu = {};
+function getupPose(kind, T) {
+  const K = GETUP[kind];
+  let i = 1;
+  while (i < K.length - 1 && T > K[i][0]) i++;
+  const a = K[i - 1], b = K[i], k = smoothstep(a[0], b[0], T);
+  for (const c in a[1]) _gu[c] = a[1][c] + (b[1][c] - a[1][c]) * k;
+  return _gu;
+}
+function rlPoint(name, pts, out) {
+  if (name === 'belt') return BELT;
+  const [base, suf] = name.split('_');
+  out.copy(pts[base] || pts.fore || pts.muzzle);
+  if (suf) out.add(RL_OFF[suf]);
+  return out;
+}
+const easeOut = (x) => 1 - (1 - x) ** 3;
+const easeInOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
+// optional small wind-up, snap out, short hold at full extension, quick return to guard
+function punchCurve(t, hit, pre = 0) {
+  const a = pre > 0 ? 0.12 : 0.04, hold = 0.07;
+  if (t < a) return pre > 0 ? -pre * Math.sin((t / a) * Math.PI) : 0;
+  if (t < hit) return easeOut((t - a) / (hit - a));
+  if (t < hit + hold) return 1;
+  return 1 - easeInOut(Math.min(1, (t - hit - hold) / (1 - hit - hold)));
+}
+
 // ---------- character instance ----------
 export class Humanoid {
   constructor(pal = randomPalette(), scale = 1, variant = null) {
@@ -471,7 +552,12 @@ export class Humanoid {
       phase: Math.random() * 6, runW: 0, aimW: 0, sitW: 0, airW: 0, cowerW: 0, downW: 0, swimW: 0, punch: -1, t: Math.random() * 10,
       hit: 0, twoHand: 0, talk: 0, angry: 0, idleStyle: Math.floor(Math.random() * 5), idleT: 4 + Math.random() * 8, actW: 0, act: null, actT: 0,
       downSeed: Math.random(), look: 0, poseW: 0, poseName: null,
+      fightW: 0, fightT: 0, combo: 0, punchKind: 'jab', lastPunchT: 9,
+      hrP: 0, hrPv: 0, hrY: 0, hrYv: 0, hitT: 9, flinch: 0, legYaw: 0, back: false,
+      rc: 0, rcV: 0, carryW: 0, rlW: 0,
     };
+    this.ikL = null; // where the left hand goes on the gun this frame (solved on the realistic skeleton)
+    this.gunPose = null; // where the gun itself should be (the right hand is placed to hold it there)
     this.real = null;
     if (PEOPLE.ready) this.attachReal(pickAvatar(this.variant.look, this.variant.sex));
   }
@@ -525,8 +611,32 @@ export class Humanoid {
 
   setVisible(v) { this.root.visible = v; }
   setHeadVisible(v) { if (this.real) this.real.setHeadVisible(v); else this.bones.head.scale.setScalar(v ? 1 : 0.0001); }
-  punch() { if (this.s.punch < 0) this.s.punch = 0; }
-  hitReact() { this.s.hit = 1; }
+  // boxing: each call throws the next punch of a jab - cross - hook combination (back to the jab after a pause)
+  // and returns the delay until the fist lands, so the hit can be applied at the moment of impact
+  punch() {
+    const s = this.s;
+    if (s.punch >= 0 && s.punch < 0.55) return -1; // still extending the previous one
+    if (s.punch >= 0) s.pp = { kind: s.punchKind, t: s.punch }; // it keeps pulling back while the next goes out
+    s.combo = s.lastPunchT > 1.1 ? 0 : (s.combo + 1) % 4;
+    s.punchKind = ['jab', 'cross', 'hook', 'cross'][s.combo];
+    s.punch = 0; s.lastPunchT = 0; s.fightT = 2.6;
+    const K = PUNCH[s.punchKind];
+    return K.dur * K.hit;
+  }
+  // side: which way the blow turns the head (+ to the character's left), pow: how hard (1 = solid punch)
+  // the blow is an impulse into a stiff, damped spring (neck and spine): a quick snap, a small rebound, settled
+  // in under half a second - straights throw the head back, hooks turn it round
+  hitReact(side = 0, pow = 1) {
+    const s = this.s;
+    // a second call for the same blow (damage() reacts generically, then the punch says how it landed) replaces
+    // the first instead of doubling it
+    if (s.hitT === 0) { s.hrPv -= s.impP || 0; s.hrYv -= s.impY || 0; }
+    s.impP = pow * 9.5 * (1 - Math.min(0.55, Math.abs(side) * 0.5)); s.impY = side * pow * 12;
+    s.hrPv += s.impP; s.hrYv += s.impY;
+    s.hit = Math.max(s.hit, Math.min(1, pow)); s.hitSide = side; s.hitT = 0;
+  }
+  // a shot's recoil: an impulse into a stiff spring (muzzle climb, shoulder pushed back, settles in a beat)
+  kick(power) { this.s.rcV += power * 30; }
   talk(sec, angry = false) { this.s.talk = sec; this.s.angry = angry ? sec : 0; }
   // one-shot actions: 'reach' | 'yank' | 'pulled' | 'enter' | 'rob' | 'handsup'
   action(name, dur = 1) { this.s.act = name; this.s.actT = 0; this.s.actDur = dur; }
@@ -551,7 +661,18 @@ export class Humanoid {
     s.actW = damp(s.actW, s.act ? 1 : 0, 14, dt);
     const cyc = lerp(fem ? 1.32 : 1.46, 2.6, s.runW) * (Pm.sprint ? 1.12 : 1);
     const move = clamp(spd / 1.1, 0, 1) * (1 - s.airW) * (1 - s.sitW) * (1 - s.downW);
-    s.phase += (dt * spd / cyc) * Math.PI * 2 * (move > 0.01 ? 1 : 0);
+    // legs follow the direction of travel when the body faces elsewhere (aiming, squaring up, rocked back by a
+    // blow): up to ~75 degrees round the hips turn toward it, beyond that the walk runs backwards
+    let legT = 0, back = false;
+    if (Pm.moveYaw !== undefined && spd > 0.3) {
+      let a = wrapAngle(Pm.moveYaw);
+      back = Math.abs(a) > (s.back ? 1.75 : 2.0);
+      if (back) a = wrapAngle(a + Math.PI);
+      legT = clamp(a * smoothstep(0.25, 0.6, Math.abs(a)), -1.3, 1.3);
+    }
+    s.back = back;
+    s.legYaw = damp(s.legYaw, legT, 9, dt);
+    s.phase += (dt * spd / cyc) * Math.PI * 2 * (move > 0.01 ? 1 : 0) * (back ? -1 : 1);
     const ph = s.phase, sw = Math.sin(ph), cw = Math.cos(ph);
     const run = s.runW;
 
@@ -565,6 +686,8 @@ export class Humanoid {
     let thLz = fem ? -0.02 : 0.03, thRz = fem ? 0.02 : -0.03;
     const armA = lerp(0.3, 0.95, run) * move;
     let uaLx = sw * armA + 0.05, uaRx = -sw * armA + 0.05;
+    let uaLy = 0, uaRy = 0; // upper-arm twist (only hooks use it)
+    let shLy = 0, shRy = 0, shLz = 0, shRz = 0; // shoulder girdle: y = forward / back, z = shrug
     let uaLz = (fem ? 0.06 : 0.1) + run * 0.08, uaRz = -(fem ? 0.06 : 0.1) - run * 0.08;
     let faLx = -0.2 - lerp(0.12, 1.35, run) * move - Math.max(0, -sw) * 0.25 * move;
     let faRx = -0.2 - lerp(0.12, 1.35, run) * move - Math.max(0, sw) * 0.25 * move;
@@ -629,26 +752,100 @@ export class Humanoid {
     }
     // ---- aim ----
     const pitch = Pm.aimPitch || 0;
+    const gunPts = Pm.gun && Pm.gun.userData && Pm.gun.userData.pts;
+    let haRx = 0, haRy = 0; // right wrist: flex (+ = muzzle down) and roll (- = gun canted toward the left hand)
     if (s.aimW > 0.01) {
       const w = s.aimW, th = s.twoHand;
+      // (with a gun of known shape even a pistol gets the support hand: a two-handed grip)
+      const sup = gunPts && gunPts.fore ? 1 : th;
       uaRx = lerp(uaRx, -Math.PI / 2 - pitch, w); uaRz = lerp(uaRz, 0.05, w); faRx = lerp(faRx, 0, w);
-      uaLx = lerp(uaLx, lerp(uaLx, -1.3 - pitch, th), w);
-      uaLz = lerp(uaLz, lerp(uaLz, -0.62, th), w);
-      faLx = lerp(faLx, lerp(faLx, -0.6, th), w);
+      uaLx = lerp(uaLx, lerp(uaLx, (th > 0.5 ? -1.3 : -1.42) - pitch, sup), w);
+      uaLz = lerp(uaLz, lerp(uaLz, th > 0.5 ? -0.62 : -0.5, sup), w);
+      faLx = lerp(faLx, lerp(faLx, th > 0.5 ? -0.6 : -0.45, sup), w);
       chestY = lerp(chestY, 0.18 * th, w);
       spineX = lerp(spineX, -pitch * 0.25, w);
       headX = lerp(headX, -pitch * 0.5, w); headY = lerp(headY, -0.18 * th, w);
     }
-    // ---- punch ----
-    if (s.punch >= 0) {
-      s.punch += dt / 0.32;
-      const t = s.punch;
-      const k = t < 0.35 ? t / 0.35 : Math.max(0, 1 - (t - 0.35) / 0.65);
-      uaRx = lerp(-0.6, -1.58, k); faRx = lerp(-1.7, -0.08, k); uaRz = -0.1;
-      chestY = 0.4 * k; hipYr = 0.15 * k;
-      uaLx = -1.0; faLx = -1.9; uaLz = 0.2;
-      if (s.punch >= 1) s.punch = -1;
+    // long guns are carried at the low ready, both hands on, muzzle down - not dangled from one hand
+    const able = (1 - s.sitW) * (1 - s.swimW) * (1 - s.downW) * (1 - s.cowerW) * (1 - s.airW * 0.5);
+    const reloading = Pm.reload !== undefined && Pm.reload >= 0;
+    s.carryW = damp(s.carryW, gunPts && Pm.twoHand && !reloading ? 1 : 0, 8, dt);
+    const cyW = s.carryW * (1 - s.aimW) * able;
+    if (cyW > 0.01) {
+      uaRx = lerp(uaRx, -0.42, cyW); uaRz = lerp(uaRz, 0.16, cyW); faRx = lerp(faRx, -1.15, cyW); haRx += 0.5 * cyW;
+      uaLx = lerp(uaLx, -0.8, cyW); uaLz = lerp(uaLz, -0.42, cyW); faLx = lerp(faLx, -1.25, cyW);
     }
+    // recoil
+    {
+      const w = 32, z = 0.62, h = Math.min(dt, 1 / 30);
+      s.rcV += (-w * w * s.rc - 2 * z * w * s.rcV) * h; s.rc += s.rcV * h;
+    }
+    const rc = s.rc * Math.max(s.aimW, cyW);
+    if (Math.abs(rc) > 1e-4) {
+      uaRx -= rc * 0.9; faRx -= rc * 0.2; haRx -= rc * 0.7; shRy -= rc * 0.45; spineX -= rc * 0.2; headX += rc * 0.1;
+      uaLx -= rc * 0.6;
+    }
+    // reload: the gun comes in to the chest, canted toward the left hand, eyes on it; the left hand does the work
+    // (placed exactly on the gun / the belt by IK on the realistic skeleton, following the RL choreography)
+    const rl = reloading ? Pm.reload : -1;
+    const rw = reloading ? smoothstep(0, 0.1, rl) * (1 - smoothstep(0.9, 1, rl)) * able : 0;
+    s.rlW = rw;
+    if (rw > 0.01) {
+      uaRx = lerp(uaRx, -0.6, rw); uaRz = lerp(uaRz, 0.22, rw); uaRy = lerp(uaRy, 0, rw); faRx = lerp(faRx, -1.4, rw);
+      haRx = lerp(haRx, 0.12, rw); haRy = lerp(haRy, -0.45, rw);
+      uaLx = lerp(uaLx, -0.6, rw); uaLz = lerp(uaLz, -0.3, rw); faLx = lerp(faLx, -1.5, rw);
+      headX = lerp(headX, 0.38, rw); headY = lerp(headY, 0.12, rw); spineX = lerp(spineX, 0.08, rw);
+    }
+    this.ikL = null;
+    this.gunPose = null;
+    if (gunPts && this.real && able > 0.5) {
+      // where the gun should be (aimed / low ready / reload), for the realistic body to put the hands there
+      if (Math.max(s.aimW, cyW, rw) > 0.01) this.gunPose = { gun: Pm.gun, aim: s.aimW * (1 - rw), carry: cyW, reload: rw, pitch, long: !!Pm.twoHand, rc: s.rc };
+      const seq = rw > 0.01 && RL[Pm.reloadKind];
+      if (seq) {
+        const sg = seq.find((q) => rl < q[3]) || seq[seq.length - 1];
+        const k = smoothstep(sg[2], sg[3], rl);
+        const a = rlPoint(sg[0], gunPts, _rlA), bb = rlPoint(sg[1], gunPts, _rlB);
+        this.ikL = { gun: Pm.gun, a, b: bb, k, w: rw };
+        // (reaching to the belt: the elbow goes back and out, the way an arm does)
+        const belt = (a === BELT ? 1 - k : 0) + (bb === BELT ? k : 0);
+        if (belt > 0) { uaLx = lerp(uaLx, 0.15, rw * belt); uaLz = lerp(uaLz, 0.3, rw * belt); faLx = lerp(faLx, -0.95, rw * belt); }
+      } else {
+        const gw = Math.max(s.aimW, cyW);
+        if (gw > 0.01 && gunPts.fore) this.ikL = { gun: Pm.gun, a: gunPts.fore, b: gunPts.fore, k: 0, w: gw };
+      }
+    }
+    // ---- boxing: guard stance + jab / cross / hook ----
+    // (orthodox: left side forward; fists at the chin, elbows in; punches drive from the hips and land straight)
+    s.lastPunchT += dt;
+    s.fightT = Math.max(0, s.fightT - dt);
+    const fightOn = (s.fightT > 0 || Pm.pose === 'guard') && s.downW < 0.3 && s.sitW < 0.3 && s.swimW < 0.3 && s.cowerW < 0.3 && s.airW < 0.5;
+    s.fightW = damp(s.fightW, fightOn ? 1 : 0, s.punch >= 0 ? 16 : 9, dt);
+    let hipFwd = 0;
+    if (s.fightW > 0.01) {
+      const w = s.fightW, still = (1 - clamp(spd / 1.4, 0, 1)) * w;
+      const V = { uaLx, uaLy, uaLz, faLx, uaRx, uaRy, uaRz, faRx, hipYr, chestY, spineX, headX, headY, thL, knL, ftL, thR, knR, ftR, thLz, thRz, shLy, shRy, shLz, shRz };
+      for (const k in GUARD) if (k in V) V[k] = lerp(V[k], GUARD[k], STANCE_LEGS.has(k) ? still : w);
+      // a slight, slow rhythm in the knees while standing in guard (not a dance)
+      const bob = (Math.sin(s.t * 4.2) * 0.5 + 0.5) * still;
+      V.knL += bob * 0.035; V.knR += bob * 0.035;
+      hipY -= (GUARD.drop + bob * 0.01) * still;
+      // the punch in flight (plus the previous one still pulling back, so nothing snaps)
+      const throwP = (kind, prog) => {
+        const K = PUNCH[kind], c = punchCurve(Math.min(1, prog), K.hit, K.pre) * w;
+        for (const k in K.ext) {
+          if (k === 'fwd') { hipFwd += K.ext.fwd * c; continue; }
+          V[k] += (K.ext[k] - V[k]) * c;
+        }
+      };
+      if (s.pp && s.pp.t < 1) { s.pp.t += dt / PUNCH[s.pp.kind].dur; throwP(s.pp.kind, s.pp.t); }
+      if (s.punch >= 0) {
+        s.punch += dt / PUNCH[s.punchKind].dur;
+        throwP(s.punchKind, s.punch);
+        if (s.punch >= 1) s.punch = -1;
+      }
+      ({ uaLx, uaLy, uaLz, faLx, uaRx, uaRy, uaRz, faRx, hipYr, chestY, spineX, headX, headY, thL, knL, ftL, thR, knR, ftR, thLz, thRz, shLy, shRy, shLz, shRz } = V);
+    } else if (s.punch >= 0) s.punch = -1;
     // ---- sit (driving) ----
     if (s.sitW > 0.01) {
       const w = s.sitW, st = Pm.steer || 0;
@@ -700,15 +897,7 @@ export class Humanoid {
           headX = lerp(headX, 0.02, w); chestY += Math.sin(t * 0.8) * 0.08 * w;
           break;
         }
-        case 'guard': { // boxing stance with a bounce
-          const b2 = Math.sin(t * 5.5);
-          uaLx = lerp(uaLx, -1.05, w); uaRx = lerp(uaRx, -0.85, w); uaLz = lerp(uaLz, 0.32, w); uaRz = lerp(uaRz, -0.32, w);
-          faLx = lerp(faLx, -2.1, w); faRx = lerp(faRx, -2.25, w);
-          if (move < 0.2) { thL = lerp(thL, -0.28, w); thR = lerp(thR, 0.16, w); knL = lerp(knL, 0.38, w); knR = lerp(knR, 0.32, w); }
-          spineX = lerp(spineX, 0.14, w); hipYr = lerp(hipYr, 0.22, w); chestY = lerp(chestY, -0.12, w);
-          hipY -= (0.05 - b2 * 0.015) * w * (1 - move);
-          break;
-        }
+        // ('guard' = the boxing stance, handled with the punches above)
         case 'smoke':
         case 'drink': { // hand to the mouth every few seconds, other hand relaxed
           const ph = (t + (s.downSeed * 5)) % 5.5, c = ph < 1.5 ? Math.sin((ph / 1.5) * Math.PI) : 0;
@@ -767,24 +956,53 @@ export class Humanoid {
       const w = s.actW, t = s.actT;
       if (s.act === 'reach') { // reach for a door handle (right side)
         uaRx = lerp(uaRx, -1.15, w); uaRz = lerp(uaRz, -0.35, w); faRx = lerp(faRx, -0.35, w); chestY = lerp(chestY, -0.3, w); spineX = lerp(spineX, 0.15, w);
-      } else if (s.act === 'yank') { // grab with both hands and pull back
-        const k = t < 0.35 ? t / 0.35 : 1;
-        uaLx = lerp(uaLx, lerp(-1.4, -0.7, k), w); uaRx = lerp(uaRx, lerp(-1.4, -0.7, k), w);
-        uaLz = lerp(uaLz, -0.25, w); uaRz = lerp(uaRz, 0.25, w);
-        faLx = lerp(faLx, lerp(-0.3, -1.4, k), w); faRx = lerp(faRx, lerp(-0.3, -1.4, k), w);
-        spineX = lerp(spineX, lerp(0.35, -0.3, k), w); chestY = lerp(chestY, lerp(0, 0.5, k), w);
-        thL = lerp(thL, -0.35, w); knL = lerp(knL, 0.5, w); thR = lerp(thR, 0.25, w);
-      } else if (s.act === 'pulled') { // victim flailing while being dragged
-        const k = Math.sin(s.t * 14);
-        uaLx = lerp(uaLx, -2.2 + k * 0.4, w); uaRx = lerp(uaRx, -1.6 - k * 0.4, w);
-        uaLz = lerp(uaLz, 0.9, w); uaRz = lerp(uaRz, -0.9, w);
-        faLx = lerp(faLx, -0.8, w); faRx = lerp(faRx, -1.2, w);
-        thL = lerp(thL, -0.9, w); thR = lerp(thR, -0.4, w); knL = lerp(knL, 1.2, w); knR = lerp(knR, 0.6, w);
-        spineX = lerp(spineX, -0.35, w); headX = lerp(headX, -0.3, w);
+      } else if (s.act === 'yank') {
+        // car-jack: lean in and take the driver by the collar, haul them out with a step back, then swing them
+        // away toward the back of the car (the player's right) and let go
+        const reach = smoothstep(0, 0.28, t), pull = smoothstep(0.3, 0.68, t), fling = smoothstep(0.68, 0.9, t);
+        const lean = 0.42 * reach - 0.6 * pull + 0.14 * fling;
+        spineX = lerp(spineX, lean, w); headX = lerp(headX, -lean * 0.45, w);
+        uaLx = lerp(uaLx, -1.45 + 0.85 * pull - 0.25 * fling, w); uaRx = lerp(uaRx, -1.45 + 0.85 * pull - 0.1 * fling, w);
+        uaLz = lerp(uaLz, -0.2 + 0.1 * pull + 0.2 * fling, w); uaRz = lerp(uaRz, 0.2 - 0.05 * pull - 0.5 * fling, w);
+        faLx = lerp(faLx, -0.3 - 1.4 * pull + 0.95 * fling, w); faRx = lerp(faRx, -0.3 - 1.4 * pull + 1.1 * fling, w);
+        shLy = lerp(shLy, -0.22 * reach + 0.3 * pull, w); shRy = lerp(shRy, 0.22 * reach - 0.3 * pull, w);
+        chestY = lerp(chestY, -0.35 * pull - 0.45 * fling, w); hipYr = lerp(hipYr, -0.2 * pull - 0.18 * fling, w);
+        thL = lerp(thL, -0.35 * reach + 0.25 * pull, w); knL = lerp(knL, 0.08 + 0.32 * reach, w);
+        thR = lerp(thR, 0.4 * pull - 0.1 * fling, w); knR = lerp(knR, 0.1 + 0.28 * pull, w);
+        hipY -= 0.045 * pull * w;
+      } else if (s.act === 'pulled') {
+        // hauled out of the driver's seat by the collar: the hands clamp on the attacker's wrists, the body comes
+        // up out of the seat leaning into the pull, the feet scrabble out of the footwell - then the fling
+        // throws the shoulders back and the arms out
+        const grab = smoothstep(0.08, 0.35, t), out = smoothstep(0.3, 0.72, t), thrown = smoothstep(0.72, 0.98, t);
+        // (flung: one arm goes out and up for balance, the other drops - not a symmetric T)
+        uaLx = lerp(uaLx, -1.2 + 0.2 * thrown, w * grab); uaRx = lerp(uaRx, -1.05 + 0.75 * thrown, w * grab);
+        uaLz = lerp(uaLz, -0.12 + 0.75 * thrown, w * grab); uaRz = lerp(uaRz, 0.15 - 0.3 * thrown, w * grab);
+        faLx = lerp(faLx, -1.4 + 0.9 * thrown, w * grab); faRx = lerp(faRx, -1.2 + 0.5 * thrown, w * grab);
+        spineX = lerp(spineX, 0.3 * out - 0.45 * thrown, w); headX = lerp(headX, -0.22 * out + 0.15 * thrown, w);
+        headY += 0.5 * (1 - out) * grab * w; // (looking round at the door before it happens)
+        // legs: the seat keeps them while still sitting (they swing out of the door as the body turns to it);
+        // once up, a stumbling step
+        const lw = w * (1 - s.sitW);
+        thL = lerp(thL, -0.45 * out + 0.35 * thrown, lw); knL = lerp(knL, 0.55 * out - 0.25 * thrown, lw);
+        thR = lerp(thR, -0.1 * out - 0.25 * thrown, lw); knR = lerp(knR, 0.3 * out, lw);
       } else if (s.act === 'enter') { // duck into the car
         spineX = lerp(spineX, 0.55, w); headX = lerp(headX, 0.2, w);
         thL = lerp(thL, -1.0 * t, w); knL = lerp(knL, 1.1 * t, w);
         uaRx = lerp(uaRx, -0.9, w); faRx = lerp(faRx, -0.4, w);
+      } else if (s.act === 'getup') {
+        // limbs of the get-up (the actor pitches the body up around its hips): sitting up, the legs turn with the
+        // body so they stay flat on the ground; pushing up, the spine bends as the body rises so the back stays level
+        const T = t * (s.actDur || 1.25), back = (s.getDir || 1) > 0;
+        const GP = getupPose(back ? 'back' : 'face', T);
+        thL = lerp(thL, GP.thL, w); thR = lerp(thR, GP.thR, w); knL = lerp(knL, GP.knL, w); knR = lerp(knR, GP.knR, w);
+        // feet flat on the ground once the body is upright (pointing up while the legs lie flat)
+        const upr = back ? smoothstep(0.42, 0.8, T) : smoothstep(0.3, 0.6, T);
+        ftL = lerp(ftL, -(GP.thL + GP.knL) * upr * 0.9, w); ftR = lerp(ftR, -(GP.thR + GP.knR) * upr * 0.9, w);
+        thLz = lerp(thLz, 0.08, w); thRz = lerp(thRz, -0.08, w);
+        spineX = lerp(spineX, GP.sp, w); headX = lerp(headX, GP.hx, w); chestY = lerp(chestY, 0, w); hipYr = lerp(hipYr, 0, w); hipZ = lerp(hipZ, 0, w);
+        uaLx = lerp(uaLx, GP.uaLx, w); uaRx = lerp(uaRx, GP.uaRx, w); uaLz = lerp(uaLz, GP.uaLz, w); uaRz = lerp(uaRz, GP.uaRz, w);
+        faLx = lerp(faLx, GP.faLx, w); faRx = lerp(faRx, GP.faRx, w); uaLy = lerp(uaLy, 0, w); uaRy = lerp(uaRy, 0, w);
       } else if (s.act === 'handsup') {
         uaLx = lerp(uaLx, -2.7, w); uaRx = lerp(uaRx, -2.7, w); uaLz = lerp(uaLz, 0.35, w); uaRz = lerp(uaRz, -0.35, w);
         faLx = lerp(faLx, -0.9, w); faRx = lerp(faRx, -0.9, w);
@@ -805,6 +1023,9 @@ export class Humanoid {
     // ---- lying down ----
     if (s.downW > 0.01) {
       const w = s.downW, q = s.downSeed;
+      // going over: the knees buckle and the body folds on the way down instead of falling like a plank
+      const fold = Math.sin(clamp(Pm.lie || 0, 0, 1) * Math.PI) * w;
+      if (fold > 0.01) { knL += 0.9 * fold; knR += 0.7 * fold; thL -= 0.5 * fold; thR -= 0.35 * fold; spineX += 0.35 * fold; }
       thL = lerp(thL, 0.1 + q * 0.3, w); thR = lerp(thR, -0.2 - q * 0.6, w);
       thLz = lerp(thLz, 0.15, w); thRz = lerp(thRz, -0.2, w);
       knL = lerp(knL, 0.25 + q * 0.4, w); knR = lerp(knR, 0.15 + (1 - q) * 1.1, w);
@@ -814,23 +1035,54 @@ export class Humanoid {
       spineX = lerp(spineX, 0, w); headY = lerp(headY, (q - 0.5) * 1.2, w); headX = lerp(headX, 0, w);
       hipYr = lerp(hipYr, 0, w); hipZ = lerp(hipZ, 0, w);
     }
-    if (s.hit > 0) { spineX -= s.hit * 0.25; headX -= s.hit * 0.3; }
+    // taking a hit: the spring carries the head (and some of the chest) back / round and lets it rebound, the knees
+    // give a little, and a beat later the hands come up to cover the face
+    s.hitT += dt;
+    {
+      const w = 15, z = 0.5, h = Math.min(dt, 1 / 30);
+      s.hrPv += (-w * w * s.hrP - 2 * z * w * s.hrPv) * h; s.hrP += s.hrPv * h;
+      s.hrYv += (-w * w * s.hrY - 2 * z * w * s.hrYv) * h; s.hrY += s.hrYv * h;
+      // (a burst of hits can't fold the neck past what a neck does)
+      s.hrP = clamp(s.hrP, -0.35, 0.6); s.hrY = clamp(s.hrY, -0.75, 0.75);
+    }
+    const upright = (1 - s.downW) * (1 - s.cowerW);
+    if (!this.real && upright > 0.01 && Math.abs(s.hrP) + Math.abs(s.hrY) > 1e-4) {
+      // (a realistic avatar gets the same spring on its own spine and neck, so it works on top of motion capture)
+      headX -= s.hrP * upright; spineX -= s.hrP * 0.35 * upright; chestX -= s.hrP * 0.2 * upright;
+      headY += s.hrY * upright; chestY += s.hrY * 0.45 * upright; spineY += s.hrY * 0.2 * upright;
+    }
+    if (s.hit > 0) { const k = Math.min(1, s.hit) * upright; knL += 0.16 * k; knR += 0.16 * k; hipY -= 0.018 * k; }
+    const ht = s.hitT;
+    s.flinch = ht < 0.8 ? smoothstep(0, 0.12, ht) * (1 - smoothstep(0.4, 0.8, ht)) * upright * (1 - s.sitW) * (1 - s.aimW) : 0;
+    if (s.flinch > 0.01) {
+      const f = s.flinch * (1 - 0.5 * s.fightW); // (a fighter's guard is already up)
+      uaLx = lerp(uaLx, -0.72, f); uaRx = lerp(uaRx, -0.72, f); uaLz = lerp(uaLz, -0.1, f); uaRz = lerp(uaRz, 0.1, f);
+      uaLy = lerp(uaLy, 0, f); uaRy = lerp(uaRy, 0, f);
+      faLx = lerp(faLx, -2.15, f); faRx = lerp(faRx, -2.15, f);
+      headX += 0.08 * f; // chin tucked behind the hands
+    }
+    // the plain body turns its hips toward the direction of travel here (a realistic avatar does it on its skeleton)
+    if (!this.real && Math.abs(s.legYaw) > 1e-3) { hipYr += s.legYaw; spineY -= s.legYaw * 0.55; chestY -= s.legYaw * 0.45; }
     s.look = damp(s.look, clamp(Pm.look || 0, -1.2, 1.2) * (1 - s.downW), 5, dt);
     headY += s.look * 0.72; chestY += s.look * 0.22;
     if (Pm.drunk && s.downW < 0.5) { const k = Math.sin(s.t * 1.25); spineZ += k * 0.12; headZ += Math.sin(s.t * 1.05 + 1) * 0.16; hipZ += k * 0.05; headX += 0.1; }
 
     b.hips.position.y = hipY;
     b.hips.position.x = hipShift;
+    b.hips.position.z = hipFwd;
     b.hips.rotation.set(hipX, hipYr, hipZ);
     b.spine.rotation.set(spineX, spineY, spineZ);
     b.chest.rotation.set(chestX, chestY, 0);
     b.head.rotation.set(headX, headY, headZ);
     b.neck.rotation.set(0, 0, -hipZ * 0.3);
-    b.thL.rotation.set(thL, -hipYr * 0.5, thLz); b.thR.rotation.set(thR, -hipYr * 0.5, thRz);
+    const thY = -(hipYr - (this.real ? 0 : s.legYaw)) * 0.5; // thighs undo half the hip sway, not the turn of travel
+    b.thL.rotation.set(thL, thY, thLz); b.thR.rotation.set(thR, thY, thRz);
     b.shinL.rotation.set(knL, 0, 0); b.shinR.rotation.set(knR, 0, 0);
     b.ftL.rotation.set(ftL, 0, 0); b.ftR.rotation.set(ftR, 0, 0);
-    b.uaL.rotation.set(uaLx, 0, uaLz); b.uaR.rotation.set(uaRx, 0, uaRz);
+    b.uaL.rotation.set(uaLx, uaLy, uaLz); b.uaR.rotation.set(uaRx, uaRy, uaRz);
+    b.shL.rotation.set(0, shLy, shLz); b.shR.rotation.set(0, shRy, shRz);
     b.faL.rotation.set(faLx, 0, 0); b.faR.rotation.set(faRx, 0, 0);
+    b.haR.rotation.set(haRx, haRy, 0);
     if (this.real && this.root.visible) this.real.update(dt, Pm, s, this);
   }
 }

@@ -8,7 +8,7 @@ import { G } from '../core/state.js';
 import { Actor } from '../actors/actor.js';
 import { Humanoid, randomPalette, randomVariant } from '../actors/humanoid.js';
 import { CELL, N, SIG_CYCLE, sigOffset, blockAt, groundHeight } from '../world/layout.js';
-import { clamp, rand, randInt, dampAngle, pick, wrapAngle } from '../core/math.js';
+import { clamp, rand, randInt, dampAngle, pick, wrapAngle, smoothstep } from '../core/math.js';
 import { voiceProfile } from '../audio/speech.js';
 import { CONVOS } from '../game/dialogue.js';
 
@@ -344,11 +344,14 @@ export class Ped extends Actor {
       const w = this.hitAt.who;
       this.hitAt = null;
       if (w && !w.dead && !w.isDown && Math.hypot(w.pos.x - p.x, w.pos.z - p.z) < 1.8) {
+        const k = this.human.s.punchKind, fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+        const side = k === 'hook' ? 1 : k === 'cross' ? -0.45 : 0.25, pow = k === 'jab' ? 0.7 : 1.05;
         if (w === G.player) {
-          if (!w.vehicle) { w.damage(7, this, Math.sin(this.heading), Math.cos(this.heading)); if (G.audio) G.audio.punch(w.pos.x, w.pos.z); }
+          if (!w.vehicle) { w.damage(7, this, fx, fz); w.human.hitReact(side, pow); if (G.audio) G.audio.punch(w.pos.x, w.pos.z); if (G.cam) G.cam.shake(0.14); }
         } else if (Math.random() < 0.72) {
           w.health = Math.max(1, w.health - rand(6, 11));
-          w.human.hitReact();
+          w.human.hitReact(side, pow);
+          w.stagger(k, fx, fz);
           if (G.audio) G.audio.punch(w.pos.x, w.pos.z);
           if (w.health < 45) {
             w.knock(Math.sin(this.heading) * 2.4, 1.6, Math.cos(this.heading) * 2.4, 0, this);
@@ -508,8 +511,8 @@ export class Ped extends Actor {
         this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 10, dt);
         if (d < 1.55 && this.punchCd <= 0) {
           this.punchCd = rand(0.75, 1.35);
-          this.human.punch();
-          this.hitAt = { t: 0.13, who: pl };
+          const ht = this.human.punch();
+          if (ht >= 0) this.hitAt = { t: ht, who: pl };
           if (G.audio && G.audio.vocal && Math.random() < 0.35) G.audio.vocal('effort', this.human.gender === 'f', p.x, p.y + 1.6, p.z);
           if (Math.random() < 0.22) this.say('fightTaunt', { priority: 2, cooldown: 6000 });
         }
@@ -536,8 +539,8 @@ export class Ped extends Actor {
         else { const s = Math.sin(this.age * 1.3 + this.uid) * 0.9; dvx = (-dz / d) * s; dvz = (dx / d) * s; }
         if (d < 1.35 && this.punchCd <= 0) {
           this.punchCd = rand(0.75, 1.6);
-          this.human.punch();
-          this.hitAt = { t: 0.14, who: f };
+          const ht = this.human.punch();
+          if (ht >= 0) this.hitAt = { t: ht, who: f };
         }
         break;
       }
@@ -576,31 +579,33 @@ export class Ped extends Actor {
     const J = this.jack, v = J.v;
     J.t += dt;
     if (!v || v.removed) { this.state = 'flee'; this.timer = 6; this.jack = null; return; }
+    // (in step with the player's yank: grabbed 0-0.3 s, hauled out 0.3-0.72 s, flung 0.72-0.95 s)
     const st = v.seat;
     const seat = G.player.carPoint(v, st.x, st.y - 0.5, st.z);
     const sx = seat.x, sy = seat.y, sz = seat.z;
-    const [ox, oz] = v.local(v.halfW + 0.4, st.z - 0.25);
-    const [fx, fz] = v.local(v.halfW + 1.1, st.z - 0.95);
+    const [ox, oz] = v.local(v.halfW + 0.45, st.z - 0.2);   // just outside the door, on their feet
+    const [fx, fz] = v.local(v.halfW + 1.3, st.z - 0.95);   // where the fling carries them
     const t = J.t;
-    if (t < 0.35) {
-      const k = t / 0.35;
-      this.pos.set(sx + (ox - sx) * k, sy + (v.y + 0.1 - sy) * k, sz + (oz - sz) * k);
-    } else {
-      const k = Math.min(1, (t - 0.35) / 0.3);
-      this.pos.set(ox + (fx - ox) * k, v.y + 0.1 + (groundHeight(fx, fz) - v.y - 0.1) * k, oz + (fz - oz) * k);
-    }
-    this.heading = Math.atan2(Math.cos(v.heading), -Math.sin(v.heading)) + Math.PI;
-    this.human.animate(dt, { speed: 0, grounded: true, sit: t < 0.22 });
+    const out = smoothstep(0.3, 0.72, t), thrown = smoothstep(0.72, 0.95, t);
+    // out of the seat across the sill, hunched (only standing up as they clear the door: the sit pose lets go at
+    // 0.52 s), then carried on by the fling
+    const gy = groundHeight(ox, oz);
+    this.pos.set(sx + (ox - sx) * out + (fx - ox) * thrown, sy + (gy - sy) * out + (groundHeight(fx, fz) - gy) * thrown,
+      sz + (oz - sz) * out + (fz - oz) * thrown);
+    // from facing the windscreen, round to face the one dragging them out; the fling spins them on toward the rear
+    const outH = Math.atan2(Math.cos(v.heading), -Math.sin(v.heading));
+    this.heading = v.heading + wrapAngle(outH - v.heading) * out + 0.8 * thrown;
+    this.human.animate(dt, { speed: 0, grounded: true, sit: t < 0.52 });
     this.syncMesh();
-    if (t >= 0.66) {
-      const lx = Math.cos(v.heading), lz = -Math.sin(v.heading);
-      const bx = -Math.sin(v.heading), bz = -Math.cos(v.heading);
+    if (t >= 0.92) {
+      const ax = fx - ox, az = fz - oz, al = Math.hypot(ax, az) || 1;
       this.jack = null;
       v.jackHide = false;
       this.state = this.tough ? 'fight' : 'flee';
       this.timer = this.tough ? 15 : rand(8, 14);
       this.threat = { x: v.x, z: v.z };
-      this.knock(lx * 3.4 + bx * 2.6, 2.4, lz * 3.4 + bz * 2.6, 6, G.player);
+      // let go mid-swing: they stumble on and go down (no superhuman throw)
+      this.knock((ax / al) * 2.6, 1.0, (az / al) * 2.6, 6, G.player);
       if (this.say) this.say(this.isCop ? 'copFreeze' : 'jacked', { priority: 3, range: 55, cooldown: 3000 });
       if (this.tough) this.pendingLine = 'fightBack';
     }
@@ -728,7 +733,7 @@ export class Ped extends Actor {
     }
     this.wasDown = downNow;
     let dvx = 0, dvz = 0;
-    if (!this.isDown) [dvx, dvz] = this.updateAI(dt);
+    if (!this.isDown && !this.getup) [dvx, dvz] = this.updateAI(dt);
     else if (!this.dead && this.downT < 0.2 && !this.scene) {
       if (this.state === 'fight' && !this.koDecided) { this.koDecided = true; if (this.tough || Math.random() < 0.4) { this.timer = Math.max(this.timer, 10); } else { this.state = 'flee'; this.timer = rand(5, 9); this.threat = { x: G.player.pos.x, z: G.player.pos.z }; } }
       else if (this.state !== 'fight') { this.state = 'flee'; this.timer = rand(5, 9); if (!this.threat) this.threat = { x: G.player.pos.x, z: G.player.pos.z }; }
@@ -738,8 +743,13 @@ export class Ped extends Actor {
       if (this.state === 'patron') { this.pos.x = this.home.x; this.pos.z = this.home.z; this.heading = this.home.heading; }
       this.pos.y = groundHeight(this.pos.x, this.pos.z);
       this.vel.set(0, 0, 0); this.speedNow = 0; this.grounded = true;
+    } else if (this.staggerT > 0 && !this.isDown) {
+      // rocked by a punch: the blow's momentum dies away over a step or two before the AI drives again
+      this.staggerT -= dt;
+      const f = Math.exp(-6.5 * dt);
+      this.physics(dt, this.vel.x * f, this.vel.z * f, 1 / Math.max(dt, 1e-3));
     } else this.physics(dt, dvx, dvz, this.isDown ? 0 : (this.state === 'flee' || this.state === 'fight' ? 9 : 6));
-    if (!this.isDown && this.state !== 'fight') {
+    if (!this.isDown && !this.getup && this.state !== 'fight' && !(this.staggerT > 0)) {
       if (this.speedNow > 0.25 && this.state !== 'brawl') this.heading = dampAngle(this.heading, Math.atan2(this.vel.x, this.vel.z), this.state === 'flee' ? 9 : 5.5, dt);
       else if (this.faceH !== undefined) this.heading = dampAngle(this.heading, this.faceH, 6, dt);
     }
@@ -759,8 +769,10 @@ export class Ped extends Actor {
       if (!(d2 > 55 * 55 && ((this.uid + G.frame) & 1))) {
         const Pm = {
           speed: this.state === 'patron' && this.home && this.home.run ? 3.0 : this.speedNow, grounded: this.grounded, cower: this.state === 'cower', down: this.isDown, swim: this.swimming,
-          sprint: this.speedNow > 5, sit: seated, bench: true, chair: seated, pose: this.isDown ? null : this.pose,
-          look, idleStyle: this.idleStyle, drunk: this.drunk,
+          sprint: this.speedNow > 5, sit: seated, bench: true, chair: seated, pose: this.isDown || this.getup ? null : this.pose,
+          look, idleStyle: this.idleStyle, drunk: this.drunk, lie: this.lie,
+          // squared up or rocked back: the legs go the way the body travels, not the way it faces
+          moveYaw: this.staggerT > 0 || this.state === 'fight' || this.state === 'brawl' ? wrapAngle(Math.atan2(this.vel.x, this.vel.z) - this.heading) : undefined,
         };
         if (this.animExtra) Object.assign(Pm, this.animExtra());
         this.human.animate(this.animAcc, Pm);
@@ -895,7 +907,10 @@ export class Peds {
     ped.heading = v.heading;
     ped.state = 'jacked';
     ped.jack = { v, t: 0 };
-    ped.human.action('pulled', 0.9);
+    ped.human.action('pulled', 1.0);
+    // already sitting at the wheel on the first frame (a fresh body would otherwise sit down in front of you)
+    const hs = ped.human.s; hs.sitW = 1; hs.actW = 1;
+    if (ped.human.real) { ped.human.real.wLo = 0; ped.human.real.wUp = 0; }
     this.add(ped);
     v.jackHide = true;
     v.driver = null;
@@ -1116,8 +1131,8 @@ export class Peds {
         const d = Math.sqrt(d2);
         if (d < 0.62) {
           const push = (0.62 - d) * 0.45;
-          a.pos.x -= (dx / d) * push; a.pos.z -= (dz / d) * push;
-          b.pos.x += (dx / d) * push; b.pos.z += (dz / d) * push;
+          a.moveSafe(-(dx / d) * push, -(dz / d) * push);
+          b.moveSafe((dx / d) * push, (dz / d) * push);
         }
         if (a.group && a.group === b.group) continue;
         const w = (1 - d / 2.2) * 1.1;
@@ -1128,14 +1143,38 @@ export class Peds {
         }
       }
       // the player
+      if (a.bumpCd > 0) a.bumpCd -= dt;
       if (!pl.vehicle && !pl.isDown) {
         const dx = pl.pos.x - a.pos.x, dz = pl.pos.z - a.pos.z;
         const d2 = dx * dx + dz * dz;
         if (d2 < 0.45 && d2 > 1e-6) {
-          const d = Math.sqrt(d2), push = 0.67 - d;
-          a.pos.x -= (dx / d) * push; a.pos.z -= (dz / d) * push;
-          if (pl.speedNow > 3.2 && !a.isCop) a.say('bump', { cooldown: 8000 });
-        } else if (aw && d2 < 6.25 && dx * fax + dz * faz > 0.3) {
+          const d = Math.sqrt(d2), push = 0.67 - d, nx = dx / d, nz = dz / d;
+          // people have weight: the player is held back about as much as the pedestrian gives way
+          a.moveSafe(-nx * push * 0.55, -nz * push * 0.55);
+          pl.moveSafe(nx * push * 0.45, nz * push * 0.45);
+          const closing = -(pl.vel.x * nx + pl.vel.z * nz); // player's speed into this person
+          if (closing > 6 && !a.isCop && !a.keep && a.state !== 'fight' && !a.isDown) {
+            // sprinting into someone knocks them off their feet
+            a.knock(-nx * 2.4, 1.0, -nz * 2.4, 2, pl);
+            a.say('bump', { priority: 2, cooldown: 4000 });
+            pl.vel.x *= 0.4; pl.vel.z *= 0.4;
+          } else if (closing > 3.5 && !a.isDown) {
+            // running into them: a stagger and a complaint (once per bump)
+            if (!(a.bumpCd > 0)) {
+              a.bumpCd = 0.7;
+              a.human.hitReact(0, 0.45);
+              a.moveSafe(-nx * 0.12, -nz * 0.12);
+              if (!a.isCop) a.say('bump', { cooldown: 6000 });
+            }
+            pl.vel.x *= 0.6; pl.vel.z *= 0.6;
+          } else if (!a.isDown && !a.isCop) {
+            // leaning on someone: they turn round, complain, and a tough one pushes back into a fight
+            a.bumpT = (a.bumpT || 0) + dt;
+            if (a.bumpT > 0.3) { a.faceH = Math.atan2(dx, dz); a.say('bump', { cooldown: 7000 }); }
+            if (a.bumpT > 1.6 && a.tough && !a.keep && a.state === 'walk') { a.bumpT = 0; a.startFight(pl); }
+          }
+        } else if (a.bumpT) a.bumpT = Math.max(0, a.bumpT - dt);
+        if (aw && d2 >= 0.45 && d2 < 6.25 && dx * fax + dz * faz > 0.3) {
           const d = Math.sqrt(d2), w = (1 - d / 2.5) * 1.4, rx = -faz, rz = fax, side = dx * rx + dz * rz > 0 ? -1 : 1;
           a.avx += rx * side * w; a.avz += rz * side * w;
         }

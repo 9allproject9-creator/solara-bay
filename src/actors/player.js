@@ -5,10 +5,18 @@ import { G } from '../core/state.js';
 import { Actor } from './actor.js';
 import { Humanoid, playerPalette, PLAYER_VARIANT } from './humanoid.js';
 import { Inventory, WEAPONS, WEAPON_BY_ID, makeGunMesh } from '../combat/weapons.js';
-import { clamp, damp, dampAngle, wrapAngle, lerp } from '../core/math.js';
+import { clamp, damp, dampAngle, wrapAngle, lerp, smoothstep } from '../core/math.js';
 import { groundHeight } from '../world/layout.js';
 
 const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _e = new THREE.Euler();
+const _ej = new THREE.Vector3(), _ej2 = new THREE.Vector3();
+// how hard each gun kicks the arms; how its reload goes (choreography kind) and how long it takes
+const KICK = { pistol: 0.22, smg: 0.07, shotgun: 0.5, rifle: 0.11, sniper: 0.55, rpg: 0.4, lmg: 0.09, minigun: 0.03, autoshot: 0.3 };
+const RL_KIND = { shotgun: 'shell', rpg: 'rocket', minigun: 'none' };
+const RL_TIME = { pistol: 1.45, smg: 1.7, rifle: 1.95, sniper: 2.2, shotgun: 2.3, rpg: 2.4, lmg: 3.2, minigun: 4.2, autoshot: 2.4 };
+const SHELL_GEO = new THREE.CylinderGeometry(0.0105, 0.0105, 0.066, 10).rotateX(Math.PI / 2);
+let SHELL_M = null;
+const SHELL_MAT = () => SHELL_M || (SHELL_M = new THREE.MeshStandardMaterial({ color: 0xb3261e, roughness: 0.5, metalness: 0.1 }));
 const TANK_SHELL = { ...WEAPON_BY_ID.rpg, sound: 'rpg' };
 
 export class Player extends Actor {
@@ -46,6 +54,7 @@ export class Player extends Actor {
     if (!this.inv.has(id)) return;
     this.inv.current = id;
     if (this.gun) { this.gun.parent && this.gun.parent.remove(this.gun); this.gun = null; }
+    this.holdMag(false); this.slideLock = false; this.slideK = 0; this.pumpT = -1;
     const m = makeGunMesh(id);
     if (m) { this.human.bones.haR.add(m); this.gun = m; }
     if (id !== 'minigun' && this.spinUp) { this.spinUp = 0; if (G.audio && G.audio.minigunSpin) G.audio.minigunSpin(0); }
@@ -136,6 +145,7 @@ export class Player extends Actor {
   }
 
   enterVehicle(v) {
+    this.holdMag(false); // (a reload in progress waits; the spare magazine goes away with the gun)
     this.state = 'enter';
     this.enterT = 0;
     this.enterTarget = v;
@@ -212,18 +222,22 @@ export class Player extends Actor {
         }
         break;
       case 'jack': {
-        const [jx, jz] = v.local(dp.x - 0.05, dp.z + 0.4);
+        // shuffle forward of the door opening (room for the driver to come out), step back on the haul, back in
+        // for the fling; the body leans and swings in the yank itself
+        const t = q.t, pull = smoothstep(0.3, 0.68, t) - smoothstep(0.72, 0.95, t) * 0.6;
+        const [jx, jz] = v.local(dp.x - 0.05 + 0.22 * pull, dp.z + 0.4 * smoothstep(0, 0.25, t));
         this.pos.set(jx, groundHeight(jx, jz), jz);
         this.heading = dampAngle(this.heading, faceCar, 14, dt);
         this.human.animate(dt, { speed: 0, grounded: true });
-        if (q.t > 0.95) { q.stage = 'getin'; q.t = 0; this.human.action('enter', 0.75); }
+        if (q.t > 1.0) { q.stage = 'getin'; q.t = 0; q.from = { x: this.pos.x, z: this.pos.z }; this.human.action('enter', 0.75); }
         break;
       }
       case 'getin': {
         const k = Math.min(1, q.t / 0.75), e = k * k * (3 - 2 * k);
         const seat = this.carPoint(v, st.x, st.y - 0.5, st.z);
-        this.pos.x = lerp(dx, seat.x, e); this.pos.z = lerp(dz, seat.z, e);
-        this.pos.y = lerp(groundHeight(dx, dz), seat.y, e);
+        const ax = q.from ? q.from.x : dx, az = q.from ? q.from.z : dz;
+        this.pos.x = lerp(ax, seat.x, e); this.pos.z = lerp(az, seat.z, e);
+        this.pos.y = lerp(groundHeight(ax, az), seat.y, e);
         this.heading = dampAngle(this.heading, k < 0.35 ? faceCar : v.heading, 9, dt);
         this.human.animate(dt, { speed: 0, grounded: true, sit: k > 0.4 });
         if (k >= 1) {
@@ -353,13 +367,22 @@ export class Player extends Actor {
     const sprint = I.isDown('ShiftLeft') || I.isDown('ShiftRight');
     const w = this.weapon;
     this.aiming = !ui && I.mb[2] && !this.swimming && !this.isDown;
+    // fists: no sprinting through a punch; with the guard up you move in a shuffle (sprinting drops the guard)
+    const hs = this.human.s;
+    if (sprint && dl > 0) hs.fightT = 0;
+    const guardUp = w.melee && hs.fightT > 0 && !this.swimming;
     let speed = this.swimming ? 2.3 : this.aiming ? 2.6 : sprint ? 7.4 : 4.6;
+    if (hs.punch >= 0 && !this.swimming) speed = Math.min(speed, 1.5);
+    else if (guardUp) speed = Math.min(speed, 2.6);
     if (G.cheats.superJump && sprint) speed *= 1.25;
     this.physics(dt, dx * speed * (dl > 0 ? 1 : 0), dz * speed * (dl > 0 ? 1 : 0), this.isDown ? 0 : 14);
+    const lock = this.updateMeleeLock(dt, guardUp);
 
-    if (!this.isDown) {
+    if (!this.isDown && !this.getup) {
       if (this.aiming || (I.mb[0] && !w.melee && !ui)) {
         this.heading = dampAngle(this.heading, cam.yaw + Math.PI, 18, dt);
+      } else if (lock) {
+        this.heading = dampAngle(this.heading, Math.atan2(lock.pos.x - this.pos.x, lock.pos.z - this.pos.z), this.lungeT > 0 ? 22 : 12, dt);
       } else if (dl > 0) {
         this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 11, dt);
       }
@@ -383,6 +406,7 @@ export class Player extends Actor {
         for (const ww of WEAPONS) if (I.hit('Digit' + ww.key) && this.inv.has(ww.id)) this.equip(ww.id);
         if (I.wheel) this.cycleWeapon(I.wheel > 0 ? 1 : -1);
         if (I.hit('KeyR')) this.reload();
+        if (this.meleeQ) { this.meleeQ.t -= dt; if (this.meleeQ.t <= 0) { const q = this.meleeQ; this.meleeQ = null; this.meleeHit(q.w); } }
         this.handleFire(dt, I);
       }
     }
@@ -390,8 +414,14 @@ export class Player extends Actor {
     const pitch = clamp(-cam.pitch, -1.1, 1.1);
     this.human.animate(dt, {
       speed: this.speedNow, grounded: this.grounded, aim: (this.aiming || this.cooldown > 0.05 || I.mb[0]) && !w.melee && !this.swimming,
-      aimPitch: pitch, twoHand: w.twoHand, sprint: sprint && this.speedNow > 5.5, down: this.isDown, swim: this.swimming,
+      aimPitch: pitch, twoHand: w.twoHand, sprint: sprint && this.speedNow > 5.5, down: this.isDown, swim: this.swimming, lie: this.lie,
+      // aiming or squared up, the body keeps facing forward and the legs strafe / back-pedal
+      moveYaw: (this.aiming || guardUp) && !this.swimming ? wrapAngle(Math.atan2(this.vel.x, this.vel.z) - this.heading) : undefined,
+      // the gun in hand (its shape tells the left hand where to go) and the reload under way
+      gun: this.gun && this.gun.visible !== false && !this.swimming ? this.gun : null,
+      reload: this.reloadT > 0 ? this.reloadP || 0 : undefined, reloadKind: this.reloadKind,
     });
+    this.updateGunParts(dt);
     if (this.gun) this.gun.visible = !this.swimming && !this.isDown;
     this.syncMesh();
     if (G.fx && !this.swimming) G.fx.charBlob(this.pos.x, this.pos.y, this.pos.z, 0.9 + this.lie * 0.8);
@@ -446,24 +476,109 @@ export class Player extends Actor {
     const w = this.weapon;
     if (w.melee || w.projectile && w.id === 'grenade') return;
     const inClip = this.inv.clip[w.id] || 0;
-    if (inClip >= w.clip || (this.inv.ammo[w.id] || 0) <= 0) return;
-    this.reloadT = w.reload || (w.id === 'shotgun' ? 1.6 : 1.25);
-    if (G.audio) G.audio.reload();
+    if (inClip >= w.clip || ((this.inv.ammo[w.id] || 0) <= 0 && !G.cheats.infAmmo)) return;
+    if (this.reloadT > 0) return;
+    this.reloadT = this.reloadDur = RL_TIME[w.id] || w.reload || 1.6;
+    this.reloadKind = RL_KIND[w.id] || 'mag';
+    this.reloadP = 0;
+  }
+  // progress through the reload: the hands' choreography runs on it (humanoid RL), the gun's parts and sounds
+  // happen at its moments
+  reloadEvents(p0, p1) {
+    const g = this.gun, kind = this.reloadKind, A = G.audio;
+    const at = (t) => p0 < t && p1 >= t;
+    const snd = (k) => { if (A && A.reloadPart) A.reloadPart(k, this.pos.x, this.pos.y + 1.2, this.pos.z); };
+    if (!g) return;
+    const ud = g.userData;
+    if (kind === 'mag') {
+      if (at(0.2)) { if (ud.mag) { ud.mag.visible = false; if (G.weapons.dropMag) G.weapons.dropMag(ud.mag, this.vel); } snd('magout'); }
+      if (at(0.44)) this.holdMag(true);
+      if (at(0.7)) { if (ud.mag) ud.mag.visible = true; this.holdMag(false); snd('magin'); }
+      if (at(0.82)) { this.slideK = 1; this.slideLock = false; snd('rack'); }
+    } else if (kind === 'shell') {
+      for (const t of [0.2, 0.43, 0.66]) if (at(t)) this.holdMag(true, 'shell');
+      for (const t of [0.32, 0.55, 0.78]) if (at(t)) { this.holdMag(false); snd('shell'); }
+      if (at(0.86)) { snd('pump'); }
+    } else if (kind === 'rocket') {
+      if (at(0.3)) this.holdMag(true);
+      if (at(0.72)) { if (ud.mag) ud.mag.visible = true; this.holdMag(false); snd('magin'); }
+    }
+  }
+  // a fresh magazine (or a shell) in the left hand during a reload
+  holdMag(on, what = 'mag') {
+    const g = this.gun;
+    if (!on) { if (this.heldMag) this.heldMag.visible = false; return; }
+    if (!g) return;
+    const src = what === 'shell' ? null : g.userData.mag;
+    if (!this.heldMag || this.heldMag.userData.src !== (src || 'shell')) {
+      if (this.heldMag && this.heldMag.parent) this.heldMag.parent.remove(this.heldMag);
+      this.heldMag = src ? new THREE.Mesh(src.geometry, src.material) : new THREE.Mesh(SHELL_GEO, SHELL_MAT());
+      this.heldMag.userData.src = src || 'shell';
+    }
+    const hand = this.human.bones.haL;
+    if (this.heldMag.parent !== hand) hand.add(this.heldMag);
+    // (gun-space parts: bring the magazine's own middle into the palm, upright along the fingers)
+    if (src) { this.heldMag.rotation.set(Math.PI / 2, 0, 0); this.heldMag.position.copy(g.userData.pts.magwell).multiplyScalar(-1).applyEuler(this.heldMag.rotation); this.heldMag.position.y -= 0.06; }
+    else { this.heldMag.rotation.set(0, 0, Math.PI / 2); this.heldMag.position.set(0, -0.07, 0.02); }
+    this.heldMag.visible = true;
+  }
+  // per frame: slide / pump positions, recoil on the gun, the pump's place for the left hand
+  updateGunParts(dt) {
+    const g = this.gun;
+    if (!g) return;
+    const ud = g.userData;
+    this.slideK = this.slideLock ? 1 : Math.max(0, (this.slideK || 0) - dt / 0.07);
+    if (ud.slide) ud.slide.position.z = -0.028 * this.slideK;
+    if (ud.pump) {
+      // after each shot (and at the end of a reload) the pump goes back and forward again
+      let k = 0;
+      if (this.pumpT !== undefined && this.pumpT >= 0) {
+        this.pumpT += dt;
+        const t = this.pumpT - 0.16;
+        k = t < 0 ? 0 : t < 0.1 ? t / 0.1 : t < 0.22 ? 1 - (t - 0.1) / 0.12 : 0;
+        if (t >= 0 && !this.pumpEjected) { this.pumpEjected = true; this.ejectCase('shell'); if (G.audio && G.audio.reloadPart) G.audio.reloadPart('pump', this.pos.x, this.pos.y + 1.2, this.pos.z); }
+        if (t > 0.22) this.pumpT = -1;
+      }
+      if (this.reloadT > 0) { const p = this.reloadP; k = p > 0.84 && p < 0.89 ? (p - 0.84) / 0.05 : p >= 0.89 && p < 0.94 ? 1 - (p - 0.89) / 0.05 : 0; }
+      ud.pump.position.z = -0.075 * k;
+      ud.pts.fore.z = ud.pts.foreBase.z - 0.075 * k;
+    }
+  }
+  ejectCase(kind) {
+    const g = this.gun;
+    if (!g || !G.fx || !G.fx.shell) return;
+    const pts = g.userData.pts;
+    if (!pts.eject) return;
+    g.updateMatrixWorld(true);
+    const p = _ej.copy(pts.eject); g.localToWorld(p);
+    // out of the port to the right, a little up and back
+    const d = _ej2.set(-1, 0.55 + Math.random() * 0.3, -0.2 + Math.random() * 0.2).transformDirection(g.matrixWorld);
+    const sp = 2 + Math.random() * 1.2;
+    G.fx.shell(p.x, p.y, p.z, d.x * sp + this.vel.x, d.y * sp, d.z * sp + this.vel.z, kind);
   }
 
   handleFire(dt, I) {
     const w = this.weapon;
     if (this.reloadT > 0) {
       this.reloadT -= dt;
+      const p0 = this.reloadP || 0, p1 = Math.min(1, 1 - this.reloadT / (this.reloadDur || 1));
+      this.reloadP = p1;
+      this.reloadEvents(p0, p1);
       if (this.reloadT <= 0) {
         const need = w.clip - (this.inv.clip[w.id] || 0);
         const take = G.cheats.infAmmo ? need : Math.min(need, this.inv.ammo[w.id] || 0);
         this.inv.clip[w.id] = (this.inv.clip[w.id] || 0) + take;
         if (!G.cheats.infAmmo) this.inv.ammo[w.id] -= take;
+        this.holdMag(false);
+        if (this.gun && this.gun.userData.mag) this.gun.userData.mag.visible = true;
+        this.slideLock = false;
       }
       return;
     }
-    const trigger = w.auto ? I.mb[0] : I.mPressed[0];
+    // fists: a click during the previous punch is kept for a moment and thrown as soon as it can be, so a quick
+    // one-two never swallows the second click
+    if (w.melee) { this.punchBuf = Math.max(0, (this.punchBuf || 0) - dt); if (I.mPressed[0]) this.punchBuf = 0.3; }
+    const trigger = w.melee ? this.punchBuf > 0 : w.auto ? I.mb[0] : I.mPressed[0];
     // sustained fire opens up the spread; it settles when you let go
     this.bloomS = Math.max(0, (this.bloomS || 0) - dt * (trigger ? 0.6 : 2.4));
     if (w.spin) {
@@ -475,9 +590,18 @@ export class Player extends Actor {
     if (!trigger || this.cooldown > 0 || this.swimming) return;
     this.cooldown = 1 / w.rate;
     if (w.melee) {
-      this.human.punch();
+      // the hit lands when the fist reaches full extension (game time, so slow motion / pause stay in sync)
+      const hitIn = this.human.punch();
+      if (hitIn < 0) { this.cooldown = 0.04; return; }
+      this.punchBuf = 0;
       if (G.audio) G.audio.whoosh(this.pos.x, this.pos.y + 1.4, this.pos.z);
-      setTimeout(() => this.meleeHit(w), 110);
+      this.meleeQ = { t: hitIn, w };
+      // square up to whoever is in front and, if they are just out of reach, step in so the fist arrives as the
+      // gap closes (not after: the blow then rocks them back on their own)
+      const t = this.meleeLock = this.findMeleeTarget();
+      const d = t ? Math.hypot(t.pos.x - this.pos.x, t.pos.z - this.pos.z) : 0;
+      this.lungeT = hitIn;
+      this.lungeV = t && d < 1.85 ? clamp((d - 1.0) / Math.max(0.06, hitIn), 0, 7) : 0;
       return;
     }
     const inClip = this.inv.clip[w.id] || 0;
@@ -499,7 +623,54 @@ export class Player extends Actor {
     G.weapons.fire(this, w, muzzle.x, muzzle.y, muzzle.z, _d.x, _d.y, _d.z, camPos, spreadMul);
     G.cam.shake(w.kick || (w.id === 'sniper' ? 0.35 : w.id === 'rpg' ? 0.5 : 0.08));
     if (G.hud) G.hud.recoil();
+    // the gun works: recoil through the arms, the slide cycles (locks back on the last round), a case flies out
+    // (a pump gun / bolt gun ejects when it is worked)
+    this.human.kick(KICK[w.id] || 0.1);
+    const ud = this.gun ? this.gun.userData : null;
+    if (ud) {
+      if (ud.slide) { this.slideK = 1; this.slideLock = (this.inv.clip[w.id] || 0) <= 0; }
+      if (ud.pump) { this.pumpT = 0; this.pumpEjected = false; }
+      else if (w.id === 'sniper') setTimeout(() => this.ejectCase('rifle'), 380);
+      else if (w.id !== 'rpg') this.ejectCase(w.id === 'pistol' || w.id === 'smg' ? 'pistol' : 'rifle');
+      if (w.id === 'rpg' && ud.mag) ud.mag.visible = false;
+    }
     if ((this.inv.clip[w.id] || 0) <= 0 && ((this.inv.ammo[w.id] || 0) > 0 || G.cheats.infAmmo)) this.reload();
+  }
+
+  // who a punch is meant for: close, in front of the player (or of the camera), in plain sight - and the same
+  // person again through a combination
+  findMeleeTarget() {
+    const ok = (a) => a && a !== this && !a.dead && !a.isDown && !a.vehicle && !a.hidden && !a.removed && Math.abs(a.pos.y - this.pos.y) < 1.2;
+    const cur = this.meleeLock;
+    if (ok(cur) && Math.hypot(cur.pos.x - this.pos.x, cur.pos.z - this.pos.z) < 2.8) return cur;
+    const camH = G.cam.yaw + Math.PI;
+    let best = null, bs = 1e9;
+    for (const a of G.chars) {
+      if (!ok(a)) continue;
+      const dx = a.pos.x - this.pos.x, dz = a.pos.z - this.pos.z, d = Math.hypot(dx, dz);
+      if (d > 2.6 || d < 0.05) continue;
+      const h = Math.atan2(dx, dz);
+      const off = Math.min(Math.abs(wrapAngle(h - this.heading)), Math.abs(wrapAngle(h - camH)) + 0.15);
+      if (off > 1.3) continue;
+      if (!G.world.statics.los(this.pos.x, this.pos.y + 1.3, this.pos.z, a.pos.x, a.pos.y + 1.3, a.pos.z, true)) continue;
+      const sc = d + off * 1.2;
+      if (sc < bs) { bs = sc; best = a; }
+    }
+    return best;
+  }
+  // a punch on its way turns the player to its target and steps in (the last metre at most); with the guard up
+  // the player stays turned to them. Returns who to face, if anyone.
+  updateMeleeLock(dt, guardUp) {
+    const t = this.meleeLock;
+    this.lungeT = Math.max(0, (this.lungeT || 0) - dt);
+    if (!t) return null;
+    const dx = t.pos.x - this.pos.x, dz = t.pos.z - this.pos.z, d = Math.hypot(dx, dz);
+    if (t.dead || t.vehicle || t.removed || this.isDown || d > 4 || (this.lungeT <= 0 && (!guardUp || t.isDown))) { this.meleeLock = null; return null; }
+    if (this.lungeT > 0 && this.lungeV > 0 && d > 1.0) {
+      const v = Math.min(this.lungeV * dt, d - 1.0);
+      this.moveSafe((dx / d) * v, (dz / d) * v);
+    }
+    return t;
   }
 
   meleeHit(w) {
@@ -511,17 +682,30 @@ export class Player extends Actor {
       const d = Math.hypot(dx, dz);
       if (d > w.range || Math.abs(a.pos.y - this.pos.y) > 1.2) continue;
       if ((dx * fx + dz * fz) / (d || 1) < 0.45) continue;
+      // no punching through walls
+      if (!G.world.statics.los(this.pos.x, this.pos.y + 1.3, this.pos.z, a.pos.x, a.pos.y + 1.3, a.pos.z, true)) continue;
       if (d < bd) { bd = d; best = a; }
     }
     if (best) {
-      best.damage(w.dmg * (G.cheats.superJump ? 3 : 1), this, fx, fz);
-      if (best.health < 35 || Math.random() < 0.3 || G.cheats.superJump) best.knock(fx * 4, 2, fz * 4, 0, this);
+      // how the blow lands: a hook turns the head away, straights snap it back; heavier ones rock harder
+      const kind = this.human.s.punchKind;
+      const side = kind === 'hook' ? 1 : kind === 'cross' ? -0.45 : 0.25;
+      const pow = kind === 'jab' ? 0.75 : kind === 'cross' ? 1.1 : 1.2;
+      best.damage(w.dmg * (kind === 'jab' ? 0.8 : kind === 'cross' ? 1.15 : 1.25) * (G.cheats.superJump ? 3 : 1), this, fx, fz);
+      if (best.human) best.human.hitReact(side, pow);
+      // down when worn out: a fresh opponent soaks a couple of blows, a hurt one goes over on a heavy punch
+      const hurt = best.health / (best.maxHealth || 100);
+      const down = best.health < 35 || (kind !== 'jab' && hurt < 0.6 && Math.random() < 0.4) || G.cheats.superJump;
+      if (down) best.knock(fx * 3.6, 1.8, fz * 3.6, 0, this);
+      else if (!best.isPlayer) best.stagger(kind, fx, fz);
+      // a few frames of hit-stop sell the impact
+      G.hitStop = kind === 'jab' ? 0.045 : 0.075;
       if (G.audio) G.audio.punch(best.pos.x, best.pos.z);
       if (best.onPunched && !best.isCop && !best.isThug && !best.storyId) best.onPunched(this);
       else if (best.onShot) best.onShot(this);
       if (best.say && (best.isCop || best.state !== 'fight')) best.say(best.isCop ? 'copFreeze' : 'punched', { priority: 2, cooldown: 5000 });
       if (G.police) G.police.crime(best.isCop ? 'hitcop' : 'assault', best.pos.x, best.pos.z);
-      G.cam.shake(0.12);
+      G.cam.shake(kind === 'jab' ? 0.1 : 0.2);
       return;
     }
     // punch cars

@@ -191,6 +191,23 @@ export class FX {
     // flash lights
     this.flashes = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffaa55, 0, 40, 1.8); scene.add(l); return { l, t: 0, dur: 1, i0: 0 }; });
     this.fi = 0;
+    // spent cases (instanced unit cylinders, scaled per case): brass, or red shotgun hulls
+    this.shellMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 8), atmoMat(new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.75, roughness: 0.32 })), SHELL_CAP);
+    this.shellMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.shellMesh.setColorAt(0, SHELL_KIND.rifle.c);
+    this.shellMesh.count = 0; this.shellMesh.frustumCulled = false;
+    scene.add(this.shellMesh);
+    this.shells = [];
+  }
+
+  // a spent case flicked out of an ejection port: tumbles, bounces (rings on the first hit), lies a while, goes
+  shell(x, y, z, vx, vy, vz, kind = 'rifle') {
+    if (this.shells.length >= SHELL_CAP) this.shells.shift();
+    _e2.set(Math.random() * 6.3, Math.random() * 6.3, Math.random() * 6.3);
+    this.shells.push({
+      p: new THREE.Vector3(x, y, z), v: new THREE.Vector3(vx, vy, vz), q: new THREE.Quaternion().setFromEuler(_e2),
+      ax: new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(), w: rand(14, 30), t: 0, S: SHELL_KIND[kind] || SHELL_KIND.rifle, hits: 0, rest: false,
+    });
   }
 
   setQuality(q) { this.mult = q.particles; }
@@ -375,5 +392,47 @@ export class FX {
     this.cblob.count = this.cblobN;
     this.cblob.instanceMatrix.needsUpdate = true;
     this.cblobN = 0;
+    this.updateShells(dt);
+  }
+
+  updateShells(dt) {
+    const M = this.shellMesh, list = this.shells;
+    if (!list.length) { M.count = 0; return; }
+    let n = 0;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const s = list[i];
+      s.t += dt;
+      if (s.t > 6) { list.splice(i, 1); continue; }
+      if (!s.rest) {
+        s.v.y -= 9.8 * dt;
+        s.p.addScaledVector(s.v, dt);
+        s.q.multiply(_q.setFromAxisAngle(s.ax, s.w * dt));
+        const gy = Math.max(groundHeight(s.p.x, s.p.z), G.world.statics.floorAt(s.p.x, s.p.z, s.p.y + 0.25)) + s.S.r;
+        if (s.p.y < gy) {
+          s.p.y = gy;
+          if (s.v.y < -0.9 && s.hits < 3) {
+            s.v.y *= -0.32; s.v.x *= 0.55; s.v.z *= 0.55; s.w *= 0.5;
+            if (s.hits++ === 0 && G.audio && G.audio.shellTink) G.audio.shellTink(s.p.x, s.p.y, s.p.z, s.S.hull);
+          } else {
+            // comes to rest on its side
+            s.rest = true;
+            s.q.setFromAxisAngle(_n.set(0, 1, 0), Math.random() * 6.28).multiply(_q2.setFromAxisAngle(_n.set(1, 0, 0), Math.PI / 2));
+          }
+        }
+      }
+      const k = s.t > 5.5 ? (6 - s.t) / 0.5 : 1;
+      _m.compose(s.p, s.q, _s.set(s.S.r * k, s.S.l * k, s.S.r * k));
+      M.setMatrixAt(n, _m); M.setColorAt(n, s.S.c); n++;
+    }
+    M.count = n;
+    M.instanceMatrix.needsUpdate = true;
+    if (M.instanceColor) M.instanceColor.needsUpdate = true;
   }
 }
+const SHELL_CAP = 96;
+const SHELL_KIND = {
+  pistol: { r: 0.0048, l: 0.019, c: new THREE.Color(0xc9a24c) },
+  rifle: { r: 0.0056, l: 0.045, c: new THREE.Color(0xc9a24c) },
+  shell: { r: 0.0105, l: 0.066, c: new THREE.Color(0xa8241c), hull: true },
+};
+const _e2 = new THREE.Euler(), _q2 = new THREE.Quaternion();

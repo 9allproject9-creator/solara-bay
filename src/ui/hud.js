@@ -128,6 +128,54 @@ export class HUD {
     b.children[1].textContent = t2;
     this.bigT = dur;
   }
+  // mission complete: a beat of slow motion under a warm flash, the banner, the reward counting up, then the run's
+  // numbers one by one. o: { kicker, title, sub, reward, stats: [[label, value], ...] }
+  missionComplete(o) {
+    const el = document.getElementById('mcomp');
+    if (!el) { this.big(o.title || '임무 완료', o.sub || '', 'story', 4); return; }
+    this.el.big.className = ''; this.bigT = 0;
+    const q = (s) => el.querySelector(s);
+    q('.mc-kicker').textContent = o.kicker || 'MISSION COMPLETE';
+    q('.mc-title').textContent = o.title || '임무 완료';
+    q('.mc-sub').textContent = o.sub || '';
+    const rw = q('.mc-reward'); rw.classList.remove('in'); rw.textContent = '';
+    const st = q('.mc-stats'); st.innerHTML = '';
+    for (const [k, v] of o.stats || []) {
+      const a = document.createElement('div'); a.textContent = k;
+      const b = document.createElement('div'); b.className = 'v'; b.textContent = v;
+      st.append(a, b);
+    }
+    el.className = ''; void el.offsetWidth; el.className = 'show';
+    this.mc = { t: 0, reward: Math.max(0, Math.round(o.reward || 0)), shown: -1, ticks: 0, el, rw, rows: st.children };
+    if (G.audio && G.audio.missionSting) G.audio.missionSting();
+  }
+  // incoming call: a card that rings at the top of the screen until it is answered (T) or missed
+  callCard(c) {
+    const el = document.getElementById('callCard');
+    if (!el) return;
+    if (!c) { el.classList.remove('show'); return; }
+    el.innerHTML = `<span class="cc-ic">📞</span><span class="cc-txt"><b>${c.name}</b><small>${c.desc}</small></span><span class="cc-key"><span class="kc">T</span> 받기</span>`;
+    el.classList.add('show');
+  }
+  updateMissionComplete(dt) {
+    const mc = this.mc;
+    if (!mc) return;
+    mc.t += dt;
+    const t = mc.t;
+    // slow motion for a beat, easing back to full speed
+    G.mcSlow = t < 1.3 ? 0.3 : t < 2.0 ? 0.3 + 0.7 * ((t - 1.3) / 0.7) : 1;
+    if (mc.reward > 0 && t > 0.9) {
+      if (!mc.rw.classList.contains('in')) mc.rw.classList.add('in');
+      const k = Math.min(1, (t - 0.9) / 1.1), val = Math.round(mc.reward * (1 - (1 - k) ** 3));
+      if (val !== mc.shown) {
+        mc.shown = val; mc.rw.textContent = `+$${val.toLocaleString('en-US')}`;
+        if (k < 1 && mc.ticks++ % 3 === 0 && G.audio && G.audio.tick) G.audio.tick();
+      }
+    }
+    if (t > 1.7) { const n = (Math.floor((t - 1.7) / 0.16) + 1) * 2; for (let i = 0; i < mc.rows.length && i < n; i++) mc.rows[i].classList.add('in'); }
+    if (t > 6.4 && !mc.hiding) { mc.hiding = true; mc.el.className = 'show hide'; }
+    if (t > 7.2) { mc.el.className = ''; this.mc = null; G.mcSlow = 1; }
+  }
   hitmark(kill) {
     const h = this.el.hit;
     h.className = 'show';
@@ -223,7 +271,10 @@ export class HUD {
     this.damage = Math.max(0, this.damage - dt * 1.2);
     const gu = G.renderer.gradeU;
     gu.uDamage.value = Math.max(this.damage, P.health < 25 && !P.dead ? 0.35 + 0.1 * Math.sin(G.time * 6) : 0);
-    gu.uDesat.value = lerp(gu.uDesat.value, P.dead || P.state === 'busted' ? 0.9 : P.health < 25 ? 0.4 : 0, 1 - Math.exp(-dt * 3));
+    gu.uDesat.value = lerp(gu.uDesat.value, P.dead || P.state === 'busted' ? 0.9 : P.health < 25 ? 0.4 : this.mc && this.mc.t < 1.6 ? 0.28 : 0, 1 - Math.exp(-dt * 3));
+    // mission complete: a warm flash as the banner lands
+    this.updateMissionComplete(dt);
+    gu.uFlash.value = this.mc && this.mc.t < 0.35 ? 0.16 * (1 - this.mc.t / 0.35) : 0;
     // radar + GPS
     this.routeT -= dt;
     const target = this.objective || this.waypoint;

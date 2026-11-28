@@ -51,7 +51,7 @@ function nameAtlas() {
     x.fillText(en, ox + cw / 2, oy + 98);
   });
   const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 12;
   return { tex: t, cols, rows };
 }
 function adTexture() {

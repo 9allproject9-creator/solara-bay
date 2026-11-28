@@ -79,7 +79,7 @@ export class Thug extends Ped {
     this.health = this.maxHealth = o.hp || 100;
     this.armor = o.armor || 0;
     this.gunId = o.gun || 'pistol';
-    this.gun = makeGunMesh(this.gunId);
+    this.gun = makeGunMesh(this.gunId, false);
     if (this.gun) this.human.bones.haR.add(this.gun);
     const base = WEAPON_BY_ID[this.gunId] || WEAPON_BY_ID.pistol;
     this.gunSpec = { ...base, dmg: o.dmg || (this.gunId === 'rifle' ? 6 : this.gunId === 'smg' ? 4 : this.gunId === 'shotgun' ? 9 : 7), sound: this.gunId };
@@ -161,7 +161,7 @@ export class Thug extends Ped {
     }
     return [vx, vz, speed];
   }
-  animExtra() { return { aim: this.aim && this.hostile && !this.isDown, aimPitch: 0, twoHand: this.gunId !== 'pistol' }; }
+  animExtra() { return { aim: this.aim && this.hostile && !this.isDown, aimPitch: 0, twoHand: this.gunId !== 'pistol', gun: this.gun && !this.isDown ? this.gun : null }; }
   update(dt) {
     super.update(dt);
     if (this.gun) this.gun.visible = !this.isDown;
@@ -441,7 +441,7 @@ export class Story {
     this.cleanup();
     const ch = CHAPTERS[index];
     if (!ch) return;
-    this.ch = ch; this.chIndex = index; this.si = -1; this.step = null; this.fail = null;
+    this.ch = ch; this.chIndex = index; this.si = -1; this.step = null; this.fail = null; this.chT0 = performance.now();
     const P = G.player;
     if (G.police) G.police.clear();
     if (this.startMarker) { this.startMarker.dispose(); this.startMarker = null; }
@@ -489,14 +489,20 @@ export class Story {
   complete() {
     const ch = this.ch;
     const idx = this.chIndex;
+    // the run's numbers, before the chapter's people are cleared away
+    const kills = this.thugs.filter((t) => t.dead).length;
+    const secs = (performance.now() - (this.chT0 || performance.now())) / 1000;
+    const reward = ch.steps.reduce((a, s) => a + (s.t === 'reward' ? s.money || 0 : 0), 0);
     this.cleanupLater();
     this.ch = null; this.step = null;
     if (idx + 1 > this.done) { this.done = idx + 1; this.save(); }
     G.hud.setMission('');
     G.hud.objective = null;
-    G.hud.big('임무 완료', `제${ch.id}장 · ${ch.title}`, 'story', 4);
-    if (G.audio && G.audio.stinger) G.audio.stinger('pass');
-    if (!this.finished) setTimeout(() => { if (!this.ch) G.hud.toast(`다음 이야기: <b>제${this.next.id}장 · ${this.next.title}</b> — 지도의 <b style="color:${GOLD}">금색 표시</b>로 가세요.`, 7); }, 4200);
+    const stats = [['걸린 시간', `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}`]];
+    if (kills) stats.push(['처치', `${kills}명`]);
+    stats.push(['진행', `${Math.min(this.done, CHAPTERS.length)} / ${CHAPTERS.length}장`]);
+    G.hud.missionComplete({ kicker: 'MISSION COMPLETE', title: '임무 완료', sub: `제${ch.id}장 · ${ch.title}`, reward, stats });
+    if (!this.finished) setTimeout(() => { if (!this.ch) G.hud.toast(`다음 이야기: <b>제${this.next.id}장 · ${this.next.title}</b> — 지도의 <b style="color:${GOLD}">금색 표시</b>로 가세요.`, 7); }, 7400);
   }
   // keep bodies / cars around for a while after a chapter, then clear them
   cleanupLater() {
@@ -681,7 +687,7 @@ export class Story {
       case 'heat': if (G.police) G.police.setHeat(d.stars); this.nextStep(); return;
       case 'lose': this.mission(d.label); G.hud.objective = null; break;
       case 'defend': S.wave = -1; S.gap = 2; this.mission(d.label); break;
-      case 'reward': P.addMoney(d.money, true); G.hud.toast(`보상 <b>+$${d.money.toLocaleString('en-US')}</b>`, 4); this.nextStep(); return;
+      case 'reward': P.addMoney(d.money, true); this.nextStep(); return; // (shown counting up on the mission-complete screen)
       case 'ending': this.ending(S); break;
       default: this.nextStep(); return;
     }

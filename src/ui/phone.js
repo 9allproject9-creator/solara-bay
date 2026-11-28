@@ -5,6 +5,7 @@ import { VTYPES } from '../vehicles/specs.js';
 import { WEAPONS } from '../combat/weapons.js';
 import { WEATHERS } from '../engine/atmosphere.js';
 import { RACES } from '../game/missions.js';
+import { CONTACTS } from '../game/calls.js';
 import { groundHeight } from '../world/layout.js';
 
 const ICONS = {
@@ -100,6 +101,9 @@ export class Phone {
     } else if (p === 'jobs') {
       html = this.header('일자리') + `<div class="ph-body"><div class="ph-list">
         ${G.missions.active ? '<button class="ph-item" data-act="quit"><span>현재 임무 포기</span><span>포기</span></button>' : ''}
+        <div class="ph-section">연락처 · 전화해서 일 받기</div>
+        ${CONTACTS.map((c) => `<button class="ph-item" data-act="call" data-c="${c.id}"><span>📞 ${c.name}<small>${c.desc}</small></span><span>전화</span></button>`).join('')}
+        <div class="ph-section">바로 시작</div>
         <button class="ph-item" data-act="delivery"><span>배달 의뢰<small>시간 안에 차로 배달 · 바로 시작</small></span><span>시작</span></button>
         <button class="ph-item" data-act="taxi"><span>택시 영업<small>택시를 탄 상태에서 시작</small></span><span>시작</span></button>
         <div class="ph-section">레이스 (출발점으로 이동)</div>
@@ -183,6 +187,7 @@ export class Phone {
         for (const v of G.vehicles) if (v !== P.vehicle && Math.hypot(v.x - px, v.z - pz) < 60 && !v.destroyed) v.explode();
         G.closeUI(); return;
       }
+      case 'call': G.closeUI(); if (G.calls) G.calls.call(b.dataset.c); return;
       case 'delivery': G.missions.startDelivery(); G.closeUI(); return;
       case 'taxi': G.missions.startTaxi(); G.closeUI(); return;
       case 'quit': G.missions.end(false); hud.toast('임무를 포기했습니다.'); break;

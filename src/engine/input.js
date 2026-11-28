@@ -41,10 +41,19 @@ export class Input {
       if (e.button < 3) { this.mb[e.button] = false; this.mReleased[e.button] = true; }
       if (!this.mb[0] && !this.mb[1] && !this.mb[2]) this.dragLook = false;
     });
+    // Pointer-lock movement in Chromium occasionally reports a bogus huge jump during fast mouse moves
+    // (worse in fullscreen); one such event makes the camera snap. Raw input (see lock()) avoids most of them;
+    // a lone event far bigger than the ones just before it is dropped (real fast flicks ramp up, they don't jump).
+    this.mHist = [0, 0, 0, 0];
     window.addEventListener('mousemove', (e) => {
       if (this.locked || this.dragLook) {
-        this.mdx += e.movementX || 0;
-        this.mdy += e.movementY || 0;
+        const dx = e.movementX || 0, dy = e.movementY || 0;
+        const m = Math.abs(dx) + Math.abs(dy);
+        const recent = Math.max(this.mHist[0], this.mHist[1], this.mHist[2], this.mHist[3]);
+        this.mHist.shift(); this.mHist.push(Math.min(m, recent * 3 + 60));
+        if (m > 200 && m > recent * 3) return; // spike
+        this.mdx += dx;
+        this.mdy += dy;
         this.lastMouse = performance.now();
       }
     });
@@ -58,10 +67,18 @@ export class Input {
   }
 
   lock() {
+    // raw (unaccelerated) mouse input where supported: smoother fast turns, no OS acceleration jumps
+    const plain = () => {
+      try {
+        const p = this.canvas.requestPointerLock && this.canvas.requestPointerLock();
+        if (p && p.catch) p.catch(() => { this.lockFailed = true; });
+      } catch (e) { this.lockFailed = true; }
+    };
     try {
-      const p = this.canvas.requestPointerLock && this.canvas.requestPointerLock();
-      if (p && p.catch) p.catch(() => { this.lockFailed = true; });
-    } catch (e) { this.lockFailed = true; }
+      const p = this.canvas.requestPointerLock && this.canvas.requestPointerLock({ unadjustedMovement: true });
+      // (older browsers return nothing and simply ignore the option: the lock is already requested)
+      if (p && p.catch) p.catch((err) => { if (err && err.name === 'NotSupportedError') plain(); else this.lockFailed = true; });
+    } catch (e) { plain(); }
   }
   unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
 

@@ -176,12 +176,33 @@ export class AudioSys {
       e.connect(el); el.connect(eg); eg.connect(this.out(x, y, z, false));
       e.start(t + rand(0.15, 0.45));
     }
-    if (isPlayer && kind !== 'shotgun' && kind !== 'autoshot' && kind !== 'rpg' && this.bank.shell.length && Math.random() < (kind === 'minigun' ? 0.2 : 0.8)) {
+    // (the player's spent cases ring when they actually hit the ground: shellTink, from the case physics)
+  }
+  // a spent case landing: brass rings, a plastic shotgun hull just taps
+  shellTink(x, y, z, hull) {
+    if (!this.ready) return;
+    const ctx = this.ctx, t = ctx.currentTime, o = this.out(x, y, z, false);
+    if (hull) { this.noiseBurst(o, t, 0.05, 'bandpass', 900, 500, 1.2, 0.14); return; }
+    if (this.bank && this.bank.shell.length) {
       const s = ctx.createBufferSource(); s.buffer = this.bank.shell[Math.floor(Math.random() * this.bank.shell.length)];
       s.playbackRate.value = rand(0.9, 1.15);
-      const sg = ctx.createGain(); sg.gain.value = 0.16;
-      s.connect(sg); sg.connect(this.sfx);
-      s.start(t + rand(0.3, 0.55));
+      const sg = ctx.createGain(); sg.gain.value = 0.2;
+      s.connect(sg); sg.connect(o); s.start(t);
+    } else { this.tone(o, t, 0.09, 'sine', rand(3800, 5200), rand(3000, 4200), 0.035); this.tone(o, t + 0.06, 0.06, 'sine', rand(4200, 5600), 3500, 0.02); }
+  }
+  // reload mechanics close up: magazine out / in, slide or charging handle racked, a shell thumbed in, the pump
+  reloadPart(kind, x, y, z) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime, o = this.out(x, y, z, true);
+    if (kind === 'magout') { this.noiseBurst(o, t, 0.035, 'highpass', 2600, 1800, 0.8, 0.35); this.tone(o, t, 0.04, 'square', 520, 380, 0.05); this.noiseBurst(o, t + 0.05, 0.08, 'bandpass', 1400, 700, 1.2, 0.18); }
+    else if (kind === 'magin') { this.noiseBurst(o, t, 0.05, 'lowpass', 2200, 600, 0.9, 0.6); this.tone(o, t, 0.05, 'square', 320, 180, 0.08); this.noiseBurst(o, t + 0.012, 0.03, 'highpass', 3500, 2500, 1, 0.32); }
+    else if (kind === 'rack') {
+      this.noiseBurst(o, t, 0.05, 'bandpass', 2000, 900, 1.4, 0.42); this.tone(o, t, 0.04, 'square', 700, 400, 0.05);
+      this.noiseBurst(o, t + 0.11, 0.06, 'highpass', 2600, 1400, 0.9, 0.55); this.tone(o, t + 0.11, 0.05, 'square', 480, 260, 0.07);
+    } else if (kind === 'shell') { this.noiseBurst(o, t, 0.04, 'bandpass', 1700, 900, 1.3, 0.38); this.tone(o, t + 0.01, 0.03, 'triangle', 900, 600, 0.05); }
+    else if (kind === 'pump') {
+      this.noiseBurst(o, t, 0.07, 'bandpass', 1300, 600, 1.1, 0.6); this.tone(o, t, 0.05, 'square', 260, 160, 0.07);
+      this.noiseBurst(o, t + 0.12, 0.06, 'bandpass', 1800, 900, 1.2, 0.65); this.tone(o, t + 0.12, 0.05, 'square', 380, 200, 0.07);
     }
   }
   // electric motor + barrel whine while the minigun spins (level 0..1)
@@ -315,6 +336,50 @@ export class AudioSys {
     const seq = { dead: [220, 185, 147, 110], busted: [330, 262, 196], wanted: [523, 466], pass: [523, 659, 784, 1047], stunt: [392, 523, 659, 784] }[kind] || [440];
     seq.forEach((f, i) => this.tone(o, t + i * 0.14, 0.5, kind === 'dead' ? 'sawtooth' : 'triangle', f, f * 0.995, 0.16));
   }
+
+  // mission complete: kick and crash, a brass-like I - IV - V - I rising into a held chord, a sparkle on top
+  // (the radio steps back under it for a moment)
+  missionSting() {
+    if (!this.ready) return;
+    const ctx = this.ctx, t = ctx.currentTime + 0.03, o = this.out();
+    const R = this.radio;
+    if (R && R.on && !R.talking && R.duck) { R.duck(0.08, 0.25); setTimeout(() => { if (R.on && !R.talking) R.duck(0.55, 1.4); }, 3400); }
+    const mf = (m) => 440 * Math.pow(2, (m - 69) / 12);
+    const chord = (tt, notes, dur, vol, cut) => {
+      for (const m of notes) for (const det of [-7, 7]) {
+        const osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = mf(m); osc.detune.value = det;
+        const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.8;
+        f.frequency.setValueAtTime(cut * 0.45, tt); f.frequency.linearRampToValueAtTime(cut, tt + 0.09);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, tt); g.gain.linearRampToValueAtTime(vol, tt + 0.03);
+        g.gain.setTargetAtTime(vol * 0.62, tt + 0.05, 0.22); g.gain.setTargetAtTime(0.0001, tt + dur, 0.2);
+        osc.connect(f); f.connect(g); g.connect(o); osc.start(tt); osc.stop(tt + dur + 1.2);
+      }
+    };
+    const hit = (tt, big) => { this.tone(o, tt, 0.35, 'sine', 125, 44, big ? 0.7 : 0.5); this.noiseBurst(o, tt, big ? 1.8 : 0.5, 'highpass', 6500, 3500, 0.6, big ? 0.32 : 0.12); };
+    hit(t, true);
+    chord(t, [60, 64, 67, 72], 0.34, 0.03, 2300);           // C
+    chord(t + 0.4, [60, 65, 69, 72], 0.34, 0.03, 2500);     // F
+    chord(t + 0.8, [62, 67, 71, 74], 0.34, 0.03, 2700);     // G
+    hit(t + 1.2, true);
+    chord(t + 1.2, [60, 64, 67, 72, 76], 1.7, 0.034, 3400); // C, held
+    [84, 88, 91, 96].forEach((m, i) => this.tone(o, t + 1.2 + i * 0.07, 0.5, 'triangle', mf(m), mf(m) * 0.998, 0.05));
+  }
+  // phone ringing: two trills of a warbling tone
+  ring() {
+    if (!this.ready) return;
+    const ctx = this.ctx, t0 = ctx.currentTime, o = this.out();
+    for (const st of [0, 0.5]) {
+      const osc = ctx.createOscillator(); osc.type = 'triangle'; osc.frequency.value = 1350;
+      const lfo = ctx.createOscillator(); lfo.type = 'square'; lfo.frequency.value = 18;
+      const lg = ctx.createGain(); lg.gain.value = 170; lfo.connect(lg); lg.connect(osc.frequency);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0 + st); g.gain.linearRampToValueAtTime(0.09, t0 + st + 0.02); g.gain.setValueAtTime(0.09, t0 + st + 0.36); g.gain.linearRampToValueAtTime(0.0001, t0 + st + 0.4);
+      osc.connect(g); g.connect(o); osc.start(t0 + st); lfo.start(t0 + st); osc.stop(t0 + st + 0.45); lfo.stop(t0 + st + 0.45);
+    }
+  }
+  // a small counter tick (money counting up)
+  tick() { if (!this.ready) return; this.tone(this.out(), this.ctx.currentTime, 0.03, 'square', 2600, 2200, 0.025); }
 
   mumble(len, female, vol = 1) {
     if (!this.ready) return;

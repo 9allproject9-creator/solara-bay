@@ -1,7 +1,12 @@
 // In-car radio: three procedurally generated stations (synthwave, house, lo-fi) sequenced with the
-// Web Audio clock. Patterns vary every few bars so the music never loops exactly.
+// Web Audio clock. Patterns vary every few bars so the music never loops exactly. Between songs it runs like a
+// station: the song fades, the station jingle plays, then the DJ (or an ad) talks over the start of the next song
+// with the music ducked under the voice. The DJ says the station's name when you tune in.
+import { G } from '../core/state.js';
+import { DJS, ADS, AD_VOICES, djLine, draw } from './radiodj.js';
 
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
+const LEVEL = 0.55, UNDER_VOICE = 0.13;
 
 const STATIONS = [
   {
@@ -36,20 +41,95 @@ export class Radio {
     this.nextT = 0;
     this.seed = Math.random() * 1000;
     this.variation();
+    // programme: 'song' -> 'outro' (fade) -> 'jingle' -> 'song' with the DJ / an ad over its start
+    this.phase = 'song'; this.phaseT0 = 0; this.songT0 = 0; this.songLen = 90; this.trans = 0;
+    this.talking = false; this.talkUntil = 0; this.idDue = 0; this.idT = {}; this.lastAd = false;
+    this.info = { now: 0, heat: 0, hour: 12, weather: 'clear', saidArmy: false };
   }
 
   name() { return this.station < 0 ? '라디오 끔' : STATIONS[this.station].name; }
   setOn(on) {
     this.on = on;
     const t = this.ctx.currentTime;
-    this.bus.gain.cancelScheduledValues(t);
-    this.bus.gain.setTargetAtTime(on && this.station >= 0 ? 0.55 : 0, t, 0.25);
-    if (on) { this.nextT = t + 0.1; this.step = 0; }
+    this.duck(on && this.station >= 0 ? LEVEL : 0, 0.75);
+    if (on) {
+      this.nextT = t + 0.1; this.step = 0;
+      // tuning in lands somewhere in a song; the DJ says the station's name in a moment
+      this.phase = 'song'; this.songT0 = t - Math.random() * 40; this.songLen = 70 + Math.random() * 40;
+      this.idDue = t + 2.5;
+    } else this.hush();
   }
   next() {
+    this.hush();
     this.station = this.station >= STATIONS.length - 1 ? -1 : this.station + 1;
     this.step = 0; this.bar = 0; this.variation();
     this.setOn(this.on);
+  }
+  // music level, eased over about `time` seconds
+  duck(level, time) {
+    const t = this.ctx.currentTime;
+    this.bus.gain.cancelScheduledValues(t);
+    this.bus.gain.setTargetAtTime(level, t, Math.max(0.02, time / 3));
+  }
+  // the radio goes quiet (off / another station): cut the voice off too
+  hush() {
+    if (this.talking && G.speech) G.speech.stop();
+    this.talking = false; this.talkUntil = 0; this.idDue = 0;
+    if (this.phase !== 'song') { this.phase = 'song'; this.songT0 = this.ctx.currentTime; }
+  }
+  // the DJ or an ad on air: the music drops under the voice until it's done
+  talk(line, voice, label) {
+    if (!G.speech || !line) return false;
+    const dur = G.speech.say('radio', { ...voice, label }, { line, priority: 1, cooldown: 1 });
+    if (!dur) return false; // someone in the street is talking: the radio waits
+    this.talking = true; this.talkUntil = this.ctx.currentTime + dur + 0.4;
+    this.duck(UNDER_VOICE, 0.4);
+    return true;
+  }
+  program(now) {
+    const si = this.station, dj = DJS[si];
+    if (!dj) return;
+    if (this.talking && now > this.talkUntil) { this.talking = false; this.duck(LEVEL, 1.0); }
+    if (this.phase === 'song') {
+      if (this.idDue && now >= this.idDue) {
+        this.idDue = 0;
+        if (now - (this.idT[si] ?? -1e9) > 75) { this.idT[si] = now; this.talk(draw('id' + si, dj.id), dj.voice, '📻 ' + dj.name); }
+      }
+      if (now - this.songT0 > this.songLen && !this.talking) { this.phase = 'outro'; this.phaseT0 = now; this.duck(0, 1.4); }
+    } else if (this.phase === 'outro') {
+      if (now - this.phaseT0 > 1.6) { this.phase = 'jingle'; this.phaseT0 = now; this.newSong(); this.duck(LEVEL, 0.05); this.jingle(si, now + 0.06); }
+    } else if (this.phase === 'jingle') {
+      if (now - this.phaseT0 > 1.75) {
+        this.phase = 'song'; this.songT0 = now; this.songLen = 75 + Math.random() * 35;
+        this.nextT = now + 0.05; this.step = 0; this.bar = 0;
+        const I = this.info;
+        I.now = now; I.heat = G.police ? G.police.heat : 0; I.hour = G.atmos ? G.atmos.hour : 12; I.weather = G.atmos ? G.atmos.weatherId : 'clear';
+        if (I.heat < 5) I.saidArmy = false;
+        // an ad now and then (never two in a row), otherwise the DJ - who talks about the city first if it's on fire
+        const ad = !this.lastAd && I.heat < 3 && Math.random() < 0.35;
+        this.lastAd = ad;
+        if (ad) this.talk(draw('ads', ADS), AD_VOICES[Math.random() < 0.5 ? 0 : 1], '📻 광고');
+        else this.talk(djLine(si, I), dj.voice, '📻 ' + dj.name);
+      }
+    }
+  }
+  // each song after a break: new patterns and a new key
+  newSong() { this.variation(); this.trans = [0, -2, 2, -3, 3, 5][Math.floor(Math.random() * 6)]; }
+  // station jingles: synthwave - rising saw arpeggio and a shimmer; house - three chord stabs into a kick;
+  // lo-fi - a soft chime over vinyl crackle
+  jingle(si, t) {
+    if (si === 0) {
+      [57, 64, 69, 76].forEach((m, k) => this.synth(t + k * 0.11, m, 0.5, 'sawtooth', 3000, 0.07, 10, 1, 0.005, 0.3));
+      this.synth(t + 0.44, 81, 0.9, 'square', 4000, 0.045, 6, 1, 0.01, 0.5);
+      this.noiseHit(t, 'highpass', 6000, 1.0, 0.05); this.kick(t + 0.44, 0.6);
+    } else if (si === 1) {
+      for (const k of [0, 0.18, 0.36]) for (const iv of [0, 3, 7, 10]) this.synth(t + k, 65 + iv, 0.12, 'sawtooth', 2600, 0.04, 8, 2);
+      this.noiseHit(t, 'bandpass', 2500, 0.55, 0.08, 2);
+      this.kick(t + 0.54, 1); this.clap(t + 0.54, 0.35); this.hat(t + 0.54, true, 0.1);
+    } else {
+      [74, 79, 83].forEach((m, k) => this.epiano(t + k * 0.16, m, 0.9, 0.08));
+      for (let k = 0; k < 10; k++) this.noiseHit(t + Math.random() * 1.2, 'highpass', 3000, 0.01, 0.07);
+    }
   }
   variation() {
     this.arpPat = [0, 1, 2, 3, 2, 1, 0, 2].sort(() => Math.random() - 0.5);
@@ -61,6 +141,8 @@ export class Radio {
     if (!this.on || this.station < 0 || paused) return;
     const ctx = this.ctx;
     const st = STATIONS[this.station];
+    this.program(ctx.currentTime);
+    if (this.phase === 'jingle') return; // (the music holds while the jingle plays)
     const spb = 60 / st.bpm / 4; // seconds per 16th
     if (this.nextT < ctx.currentTime - 0.5) this.nextT = ctx.currentTime + 0.05;
     while (this.nextT < ctx.currentTime + 0.15) {
@@ -130,7 +212,8 @@ export class Radio {
 
   play(st, s, t, spb) {
     const bar = this.bar % st.prog.length;
-    const [root, chord] = st.prog[bar];
+    const [root0, chord] = st.prog[bar];
+    const root = root0 + (this.trans || 0);
     if (st.style === 'synth') {
       if (s === 0 || s === 8 || (this.fill && s === 14)) this.kick(t, 0.9);
       if (s === 4 || s === 12) this.snare(t, 0.4, 0.28);

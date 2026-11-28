@@ -1,12 +1,104 @@
-// WebGL2 renderer + HDR post chain: Render(MSAA) -> Bloom -> Grade -> Output(ACES + sRGB) -> FXAA
+// WebGL2 renderer + HDR post chain: Render(MSAA) -> AO -> Bloom -> Grade -> Output(ACES + sRGB) -> FXAA
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { G } from '../core/state.js';
+
+// Screen-space ambient occlusion from the depth buffer alone (no second scene render - the game is CPU-bound, the
+// GPU has room): half-resolution occlusion from 12 spiral samples around each pixel, then a depth-aware blur that
+// lays it over the scene. Corners, kerbs, the feet of walls and the gaps under cars darken the way they do in daylight;
+// it fades out with distance (the fog takes over there) and never touches the sky.
+const FSV = /* glsl */`varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+const DEPTH_FN = /* glsl */`
+  uniform float uNear, uFar;
+  float viewZ(float d){ return (uNear * uFar) / ((uFar - uNear) * d - uFar); }`;
+class AOPass extends Pass {
+  constructor(camera) {
+    super();
+    this.camera = camera;
+    this.rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.UnsignedByteType, format: THREE.RedFormat, depthBuffer: false });
+    this.aoMat = new THREE.ShaderMaterial({
+      uniforms: { tDepth: { value: null }, uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uNear: { value: 0.3 }, uFar: { value: 1000 }, uRadius: { value: 0.95 }, uIntensity: { value: 2.4 } },
+      vertexShader: FSV, depthTest: false, depthWrite: false,
+      fragmentShader: /* glsl */`
+        uniform sampler2D tDepth; uniform mat4 uProj, uProjInv; uniform float uRadius, uIntensity;
+        ${DEPTH_FN}
+        varying vec2 vUv;
+        vec3 viewPos(vec2 uv, float d){ vec4 v = uProjInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); return v.xyz / v.w; }
+        void main(){
+          float d = texture2D(tDepth, vUv).x;
+          if (d >= 0.99999) { gl_FragColor = vec4(1.0); return; }
+          vec3 P = viewPos(vUv, d);
+          float dist = -P.z;
+          if (dist > 75.0) { gl_FragColor = vec4(1.0); return; }
+          vec3 N = normalize(cross(dFdx(P), dFdy(P)));
+          float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          vec2 scale = vec2(uProj[0][0], uProj[1][1]) * (uRadius / dist) * 0.5;
+          float occ = 0.0;
+          for (int i = 0; i < 16; i++) {
+            float fi = (float(i) + ign) / 16.0;
+            float a = ign * 6.2832 + float(i) * 2.39996;
+            vec2 suv = vUv + vec2(cos(a), sin(a)) * scale * sqrt(fi);
+            float sd = texture2D(tDepth, suv).x;
+            vec3 S = viewPos(suv, sd);
+            vec3 v = S - P;
+            float l = length(v) + 1e-4;
+            occ += max(0.0, dot(N, v / l) - 0.05) * (1.0 - smoothstep(uRadius * 0.6, uRadius * 1.7, l));
+          }
+          float ao = pow(clamp(1.0 - occ / 16.0 * uIntensity, 0.0, 1.0), 1.4);
+          ao = mix(ao, 1.0, smoothstep(45.0, 75.0, dist));
+          gl_FragColor = vec4(ao, ao, ao, 1.0);
+        }`,
+    });
+    this.compMat = new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null }, tAO: { value: null }, tDepth: { value: null }, uTexel: { value: new THREE.Vector2() }, uNear: { value: 0.3 }, uFar: { value: 1000 }, uStrength: { value: 0.85 } },
+      vertexShader: FSV, depthTest: false, depthWrite: false,
+      fragmentShader: /* glsl */`
+        uniform sampler2D tDiffuse, tAO, tDepth; uniform vec2 uTexel; uniform float uStrength;
+        ${DEPTH_FN}
+        varying vec2 vUv;
+        void main(){
+          vec4 c = texture2D(tDiffuse, vUv);
+          float z0 = -viewZ(texture2D(tDepth, vUv).x);
+          float sum = 0.0, wsum = 0.0;
+          for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+            vec2 o = vec2(float(x), float(y)) * uTexel;
+            float z = -viewZ(texture2D(tDepth, vUv + o).x);
+            float w = exp(-abs(z - z0) / (z0 * 0.04 + 0.02));
+            sum += texture2D(tAO, vUv + o).r * w; wsum += w;
+          }
+          float ao = sum / max(wsum, 1e-4);
+          c.rgb *= mix(1.0, ao, uStrength);
+          gl_FragColor = c;
+        }`,
+    });
+    this.quad = new FullScreenQuad(null);
+  }
+  setSize(w, h) {
+    this.rt.setSize(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
+    this.compMat.uniforms.uTexel.value.set(2 / w, 2 / h);
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    const cam = this.camera, depth = readBuffer.depthTexture;
+    this.needsSwap = !!depth;
+    if (!depth) return; // (no depth to work from: leave the image as it is)
+    for (const m of [this.aoMat, this.compMat]) { m.uniforms.uNear.value = cam.near; m.uniforms.uFar.value = cam.far; m.uniforms.tDepth.value = depth; }
+    this.aoMat.uniforms.uProj.value.copy(cam.projectionMatrix);
+    this.aoMat.uniforms.uProjInv.value.copy(cam.projectionMatrixInverse);
+    renderer.setRenderTarget(this.rt);
+    this.quad.material = this.aoMat; this.quad.render(renderer);
+    this.compMat.uniforms.tDiffuse.value = readBuffer.texture;
+    this.compMat.uniforms.tAO.value = this.rt.texture;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    this.quad.material = this.compMat; this.quad.render(renderer);
+  }
+  dispose() { this.rt.dispose(); this.aoMat.dispose(); this.compMat.dispose(); this.quad.dispose(); }
+}
 
 // Replaces NaN / Inf pixels before bloom: one bad pixel would otherwise be smeared over half the screen.
 const SanitizeShader = {
@@ -94,7 +186,9 @@ export class Renderer {
   setup(scene, camera, q) {
     this.scene = scene; this.camera = camera; this.q = q;
     const pr = Math.min(window.devicePixelRatio || 1, 2) * q.pr;
-    this.r.setPixelRatio(Math.max(0.5, Math.min(pr, 2)));
+    this.basePr = Math.max(0.5, Math.min(pr, 2));
+    this.renderScale = 1;
+    this.r.setPixelRatio(this.basePr);
     this.r.setSize(window.innerWidth, window.innerHeight, false);
     this.build();
   }
@@ -108,8 +202,12 @@ export class Renderer {
     }
     this.r.getDrawingBufferSize(this.size);
     const rt = new THREE.WebGLRenderTarget(this.size.x, this.size.y, { type: THREE.HalfFloatType, samples: q.msaa });
+    if (q.ao) { rt.depthTexture = new THREE.DepthTexture(this.size.x, this.size.y); rt.depthTexture.type = THREE.UnsignedIntType; }
     const c = new EffectComposer(this.r, rt);
     c.addPass(new RenderPass(this.scene, this.camera));
+    // (right after the scene render: the depth it reads is on the buffer the scene was just drawn into)
+    this.ao = null;
+    if (q.ao && G.settings.ao !== false) { this.ao = new AOPass(this.camera); c.addPass(this.ao); }
     this.bloom = null;
     if (q.bloom) {
       c.addPass(new ShaderPass(SanitizeShader));
@@ -131,8 +229,16 @@ export class Renderer {
   setQuality(q) {
     this.q = q;
     const pr = Math.min(window.devicePixelRatio || 1, 2) * q.pr;
-    this.r.setPixelRatio(Math.max(0.5, Math.min(pr, 2)));
+    this.basePr = Math.max(0.5, Math.min(pr, 2));
+    this.r.setPixelRatio(this.basePr * (this.renderScale || 1));
     this.build();
+  }
+
+  // dynamic resolution (see main.js): internal render scale relative to the quality preset's pixel ratio
+  setRenderScale(s) {
+    this.renderScale = s;
+    this.r.setPixelRatio(Math.max(0.35, this.basePr * s));
+    this.resize();
   }
 
   resize() {

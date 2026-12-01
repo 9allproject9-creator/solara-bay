@@ -91,17 +91,27 @@ SurfOut blockSurface(vec3 wp, float type, float seed, float ny){
   vec2 bl = p - bc;
   float m = max(abs(bl.x), abs(bl.y));
   if (m > 41.65) {
-    vec3 c = vec3(0.46, 0.45, 0.43) * (0.9 + 0.12 * vnoise(p * 3.0));
+    vec3 c = vec3(0.4, 0.39, 0.375) * (0.88 + 0.14 * vnoise(p * 3.0));
     return SurfOut(c * wetDark, mix(0.8, 0.3, uWet));
   }
   if (m > 37.5) {
     vec2 tl = fract(p / 1.5);
     vec2 ti = floor(p / 1.5);
     float j = max(aaband(tl.x, 0.0, 0.035), aaband(tl.y, 0.0, 0.035));
-    vec3 c = vec3(0.34, 0.335, 0.32) * (0.88 + 0.14 * hash12(ti)) * (0.9 + 0.15 * vnoise(p * 0.7));
-    c *= 1.0 - j * 0.35;
-    float stain = smoothstep(0.6, 0.85, fbm3(p * 0.4 + seed));
-    c *= 1.0 - stain * 0.18;
+    // worn concrete slabs: each slab its own shade, grime gathering along the kerb and the shop fronts, a few
+    // hairline cracks and old chewing-gum spots
+    vec3 c = vec3(0.285, 0.28, 0.268) * (0.84 + 0.2 * hash12(ti)) * (0.88 + 0.18 * vnoise(p * 0.7));
+    c *= 1.0 - j * 0.42;
+    float stain = smoothstep(0.55, 0.85, fbm3(p * 0.4 + seed));
+    c *= 1.0 - stain * 0.22;
+    float edge = max(1.0 - smoothstep(0.0, 0.9, 41.65 - m), 1.0 - smoothstep(0.0, 0.7, m - 37.5));
+    c *= 1.0 - edge * 0.16 * (0.6 + 0.4 * vnoise(p * 2.0));
+    vec2 ct = tl - 0.5;
+    float crack = step(0.82, hash12(ti + 7.0)) * aaband(abs(ct.x * 0.8 + ct.y + sin(ct.x * 9.0 + ti.y) * 0.06), 0.0, 0.012);
+    c *= 1.0 - crack * 0.4;
+    vec2 gq = floor(p * 3.0);
+    float gum = step(0.985, hash12(gq)) * (1.0 - smoothstep(0.08, 0.16, length(fract(p * 3.0) - 0.5)));
+    c = mix(c, vec3(0.16, 0.155, 0.15), gum * 0.8);
     return SurfOut(c * wetDark, mix(0.86, 0.22, uWet));
   }
   if (type > 9.5) { // Sky Tower plaza: granite rings around the tower
@@ -125,7 +135,7 @@ SurfOut blockSurface(vec3 wp, float type, float seed, float ny){
   if (type > 7.5) { // stadium surroundings: big paving slabs
     vec2 tl = fract(p / 2.4); vec2 ti = floor(p / 2.4);
     float j = max(aaband(tl.x, 0.0, 0.025), aaband(tl.y, 0.0, 0.025));
-    vec3 c = vec3(0.5, 0.48, 0.45) * (0.9 + 0.1 * hash12(ti)) * (1.0 - j * 0.3);
+    vec3 c = vec3(0.4, 0.385, 0.36) * (0.86 + 0.14 * hash12(ti)) * (0.86 + 0.2 * fbm3(p * 0.2)) * (1.0 - j * 0.35);
     return SurfOut(c * wetDark, mix(0.75, 0.2, uWet));
   }
   if (type > 6.5) { // construction site: packed dirt, gravel and tyre ruts

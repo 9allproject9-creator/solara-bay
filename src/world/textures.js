@@ -212,6 +212,29 @@ export function makeFrondTexture() {
   return t;
 }
 
+// a clump of broadleaf leaves on transparent ground, for the tree crowns' leaf cards
+export function makeLeafTexture() {
+  const W = 256;
+  const [c, g] = canvas(W, W);
+  g.clearRect(0, 0, W, W);
+  const rnd = mulberry32(17);
+  for (let i = 0; i < 230; i++) {
+    // denser toward the middle, so the card edges break up into single leaves
+    const a = rnd() * Math.PI * 2, r = Math.pow(rnd(), 0.75) * W * 0.44;
+    const x = W / 2 + Math.cos(a) * r, y = W / 2 + Math.sin(a) * r;
+    const L = 13 + rnd() * 9, w = L * (0.42 + rnd() * 0.12);
+    const k = 0.72 + rnd() * 0.45, warm = rnd();
+    g.save(); g.translate(x, y); g.rotate(a + (rnd() - 0.5) * 1.6);
+    g.fillStyle = `rgb(${Math.round((52 + warm * 30) * k)},${Math.round((92 + warm * 22) * k)},${Math.round((30 + warm * 6) * k)})`;
+    g.beginPath(); g.ellipse(0, 0, L / 2, w / 2, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = `rgba(20,35,10,0.35)`; g.lineWidth = 1; g.beginPath(); g.moveTo(-L / 2, 0); g.lineTo(L / 2, 0); g.stroke();
+    g.restore();
+  }
+  const t = tex(c);
+  t.generateMipmaps = true;
+  return t;
+}
+
 // 2x2 blood atlas: 0 splat, 1 pool, 2 spray streak, 3 drops
 export function makeBloodTexture() {
   const S = 256, h = S / 2;

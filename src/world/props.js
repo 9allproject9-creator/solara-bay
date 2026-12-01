@@ -7,7 +7,7 @@ import { atmoMat, ATMO, GLSL_SIGNAL, GLSL_FOG_FN } from '../engine/shaderlib.js'
 import { CELL, N, CURB_H, LAMP_POLE, PROM, COAST, BT, sigOffset, BLOCK_HALF, groundHeight, PORT_Q, MARINA, LAKE } from './layout.js';
 import { mulberry32, clamp } from '../core/math.js';
 import { G } from '../core/state.js';
-import { makeSignAtlas, makeAdAtlas, makeFrondTexture, SIGN_COLS, SIGN_ROWS, AD_COLS, AD_ROWS, SIGN_SPECIAL } from './textures.js';
+import { makeSignAtlas, makeAdAtlas, makeFrondTexture, makeLeafTexture, SIGN_COLS, SIGN_ROWS, AD_COLS, AD_ROWS, SIGN_SPECIAL } from './textures.js';
 
 const CHUNK = 350;
 const chunkKey = (x, z) => `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
@@ -107,11 +107,11 @@ function crownGeo(seed) {
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
-      const n = 0.82 + 0.3 * rnd();
+      const n = (0.82 + 0.3 * rnd()) * 0.82;
       p.setXYZ(i, vx * n, vy * n * 0.85, vz * n);
     }
     g.translate(x, y, z);
-    const shade = 0.75 + rnd() * 0.35;
+    const shade = 0.5 + rnd() * 0.2;
     const c = new THREE.Color().setRGB(0.16 * shade, 0.32 * shade, 0.08 * shade, THREE.SRGBColorSpace);
     colorize(g, '#ffffff');
     const col = g.attributes.color;
@@ -123,6 +123,48 @@ function crownGeo(seed) {
   }
   const g = merge(parts);
   g.computeVertexNormals();
+  return g;
+}
+
+// leaf cards over the crown blobs: small quads of leaf texture facing roughly outward, with normals bent to the
+// crown's sphere so the whole crown shades softly instead of as flat facets
+const CROWN_BLOBS = [[0, 4.6, 0, 2.0], [1.1, 4.1, 0.3, 1.4], [-0.9, 4.3, -0.5, 1.5], [0.2, 5.6, -0.3, 1.4], [-0.3, 4.0, 1.0, 1.3]];
+function leafCardsGeo(seed) {
+  const rnd = mulberry32(seed);
+  const pos = [], nor = [], uv = [], col = [];
+  const C = new THREE.Vector3(0, 4.7, 0);
+  const n = new THREE.Vector3(), t = new THREE.Vector3(), b = new THREE.Vector3(), q = new THREE.Vector3(), sn = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  for (const [x, y, z, r] of CROWN_BLOBS) {
+    const count = Math.round(r * r * 9);
+    for (let i = 0; i < count; i++) {
+      // a point on the blob, favouring the outside of the crown
+      n.set(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1).normalize();
+      const cpos = new THREE.Vector3(x, y, z).addScaledVector(n, r * (0.72 + rnd() * 0.3));
+      sn.copy(cpos).sub(C).normalize();
+      if (sn.dot(n) < -0.2) n.negate();
+      const face = n.clone().lerp(new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5), 0.6).normalize();
+      t.crossVectors(Math.abs(face.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : up, face).normalize();
+      b.crossVectors(face, t);
+      const a = rnd() * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+      const tt = t.clone().multiplyScalar(ca).addScaledVector(b, sa), bb = b.clone().multiplyScalar(ca).addScaledVector(t, -sa);
+      const h = 0.62 + rnd() * 0.3;
+      const shade = 0.78 + rnd() * 0.32, lift = Math.max(0, sn.y) * 0.18;
+      const corners = [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, -1, 0, 0], [1, 1, 1, 1], [-1, 1, 0, 1]];
+      for (const [u, v, s0, t0] of corners) {
+        q.copy(cpos).addScaledVector(tt, u * h).addScaledVector(bb, v * h);
+        pos.push(q.x, q.y, q.z);
+        const vn = q.clone().sub(C).normalize().lerp(face, 0.25).normalize();
+        nor.push(vn.x, vn.y, vn.z);
+        uv.push(s0, t0);
+        col.push(shade + lift, shade + lift, shade);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   return g;
 }
 
@@ -301,7 +343,8 @@ export class Props {
     const painted = atmoMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.1 }));
     this.bulbMat = atmoMat(new THREE.MeshBasicMaterial({ color: 0xffffff }));
     const bark = atmoMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
-    const leaves = swayMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true }), 'leaves', 0.035, 2.5);
+    const leaves = swayMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), 'leaves', 0.035, 2.5);
+    const leafCards = swayMat(new THREE.MeshStandardMaterial({ map: makeLeafTexture(), vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 }), 'leafCards', 0.035, 2.5);
     const frondTex = makeFrondTexture();
     const fronds = swayMat(new THREE.MeshStandardMaterial({ map: frondTex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.75, color: 0xd8e8b8 }), 'fronds', 0.05, 8.0);
 
@@ -310,7 +353,8 @@ export class Props {
     const signals = new InstGroup(signalGeo(), painted, { cast: true });
     const sigLamps = new InstGroup(new THREE.CircleGeometry(0.12, 12).rotateY(Math.PI), signalLampMaterial(), { attr: { name: 'aSig', size: 3 } });
     const trunks = new InstGroup(trunkGeo(), bark, { cast: true });
-    const crowns = new InstGroup(crownGeo(5), leaves, { cast: true });
+    const crowns = new InstGroup(crownGeo(5), leaves, { cast: false });
+    const cards = new InstGroup(leafCardsGeo(8), leafCards, { cast: true });
     const palmT = new InstGroup(palmTrunkGeo(), bark, { cast: true });
     const palmC = new InstGroup(palmCrownGeo(), fronds, { cast: true });
     const benches = new InstGroup(benchGeo(), painted, { cast: true });
@@ -374,7 +418,7 @@ export class Props {
       const ry = rnd() * Math.PI * 2;
       const m = mat4(x, y, z, ry, s * (0.85 + rnd() * 0.3));
       if (kind === 'palm') { palmT.add(m); palmC.add(m); this.world.add({ kind: 'cyl', x, z, r: 0.28, minY: -1, maxY: 9 }); }
-      else { trunks.add(m); crowns.add(m); this.world.add({ kind: 'cyl', x, z, r: 0.3, minY: -1, maxY: 4 }); }
+      else { trunks.add(m); crowns.add(m); cards.add(m); this.world.add({ kind: 'cyl', x, z, r: 0.3, minY: -1, maxY: 4 }); }
     };
     // promenade palms + benches
     for (let side = 0; side < 4; side++) {
@@ -456,7 +500,7 @@ export class Props {
       }
     }
 
-    for (const g of [lamps, bulbs, signals, sigLamps, trunks, crowns, palmT, palmC, benches, hydrants, bins]) g.build(scene);
+    for (const g of [lamps, bulbs, signals, sigLamps, trunks, crowns, cards, palmT, palmC, benches, hydrants, bins]) g.build(scene);
 
     this.buildSigns(scene, bdata.signs, blocks);
     this.buildBillboards(scene, bdata.billboards);

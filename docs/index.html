@@ -2198,17 +2198,27 @@ SurfOut blockSurface(vec3 wp, float type, float seed, float ny){
   vec2 bl = p - bc;
   float m = max(abs(bl.x), abs(bl.y));
   if (m > 41.65) {
-    vec3 c = vec3(0.46, 0.45, 0.43) * (0.9 + 0.12 * vnoise(p * 3.0));
+    vec3 c = vec3(0.4, 0.39, 0.375) * (0.88 + 0.14 * vnoise(p * 3.0));
     return SurfOut(c * wetDark, mix(0.8, 0.3, uWet));
   }
   if (m > 37.5) {
     vec2 tl = fract(p / 1.5);
     vec2 ti = floor(p / 1.5);
     float j = max(aaband(tl.x, 0.0, 0.035), aaband(tl.y, 0.0, 0.035));
-    vec3 c = vec3(0.34, 0.335, 0.32) * (0.88 + 0.14 * hash12(ti)) * (0.9 + 0.15 * vnoise(p * 0.7));
-    c *= 1.0 - j * 0.35;
-    float stain = smoothstep(0.6, 0.85, fbm3(p * 0.4 + seed));
-    c *= 1.0 - stain * 0.18;
+    // worn concrete slabs: each slab its own shade, grime gathering along the kerb and the shop fronts, a few
+    // hairline cracks and old chewing-gum spots
+    vec3 c = vec3(0.285, 0.28, 0.268) * (0.84 + 0.2 * hash12(ti)) * (0.88 + 0.18 * vnoise(p * 0.7));
+    c *= 1.0 - j * 0.42;
+    float stain = smoothstep(0.55, 0.85, fbm3(p * 0.4 + seed));
+    c *= 1.0 - stain * 0.22;
+    float edge = max(1.0 - smoothstep(0.0, 0.9, 41.65 - m), 1.0 - smoothstep(0.0, 0.7, m - 37.5));
+    c *= 1.0 - edge * 0.16 * (0.6 + 0.4 * vnoise(p * 2.0));
+    vec2 ct = tl - 0.5;
+    float crack = step(0.82, hash12(ti + 7.0)) * aaband(abs(ct.x * 0.8 + ct.y + sin(ct.x * 9.0 + ti.y) * 0.06), 0.0, 0.012);
+    c *= 1.0 - crack * 0.4;
+    vec2 gq = floor(p * 3.0);
+    float gum = step(0.985, hash12(gq)) * (1.0 - smoothstep(0.08, 0.16, length(fract(p * 3.0) - 0.5)));
+    c = mix(c, vec3(0.16, 0.155, 0.15), gum * 0.8);
     return SurfOut(c * wetDark, mix(0.86, 0.22, uWet));
   }
   if (type > 9.5) { // Sky Tower plaza: granite rings around the tower
@@ -2232,7 +2242,7 @@ SurfOut blockSurface(vec3 wp, float type, float seed, float ny){
   if (type > 7.5) { // stadium surroundings: big paving slabs
     vec2 tl = fract(p / 2.4); vec2 ti = floor(p / 2.4);
     float j = max(aaband(tl.x, 0.0, 0.025), aaband(tl.y, 0.0, 0.025));
-    vec3 c = vec3(0.5, 0.48, 0.45) * (0.9 + 0.1 * hash12(ti)) * (1.0 - j * 0.3);
+    vec3 c = vec3(0.4, 0.385, 0.36) * (0.86 + 0.14 * hash12(ti)) * (0.86 + 0.2 * fbm3(p * 0.2)) * (1.0 - j * 0.35);
     return SurfOut(c * wetDark, mix(0.75, 0.2, uWet));
   }
   if (type > 6.5) { // construction site: packed dirt, gravel and tyre ruts
@@ -4206,6 +4216,35 @@ function makeFrondTexture() {
   const t = tex(c);
   return t;
 }
+function makeLeafTexture() {
+  const W3 = 256;
+  const [c, g] = canvas(W3, W3);
+  g.clearRect(0, 0, W3, W3);
+  const rnd = mulberry32(17);
+  for (let i = 0; i < 230; i++) {
+    const a = rnd() * Math.PI * 2, r = Math.pow(rnd(), 0.75) * W3 * 0.44;
+    const x = W3 / 2 + Math.cos(a) * r, y = W3 / 2 + Math.sin(a) * r;
+    const L4 = 13 + rnd() * 9, w = L4 * (0.42 + rnd() * 0.12);
+    const k = 0.72 + rnd() * 0.45, warm = rnd();
+    g.save();
+    g.translate(x, y);
+    g.rotate(a + (rnd() - 0.5) * 1.6);
+    g.fillStyle = `rgb(${Math.round((52 + warm * 30) * k)},${Math.round((92 + warm * 22) * k)},${Math.round((30 + warm * 6) * k)})`;
+    g.beginPath();
+    g.ellipse(0, 0, L4 / 2, w / 2, 0, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = `rgba(20,35,10,0.35)`;
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(-L4 / 2, 0);
+    g.lineTo(L4 / 2, 0);
+    g.stroke();
+    g.restore();
+  }
+  const t = tex(c);
+  t.generateMipmaps = true;
+  return t;
+}
 function makeBloodTexture() {
   const S = 256, h = S / 2;
   const [c, g] = canvas(S, S);
@@ -4368,11 +4407,11 @@ function crownGeo(seed) {
     const p = g2.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
-      const n = 0.82 + 0.3 * rnd();
+      const n = (0.82 + 0.3 * rnd()) * 0.82;
       p.setXYZ(i, vx * n, vy * n * 0.85, vz * n);
     }
     g2.translate(x, y, z);
-    const shade = 0.75 + rnd() * 0.35;
+    const shade = 0.5 + rnd() * 0.2;
     const c = new THREE8.Color().setRGB(0.16 * shade, 0.32 * shade, 0.08 * shade, THREE8.SRGBColorSpace);
     colorize(g2, "#ffffff");
     const col = g2.attributes.color;
@@ -4384,6 +4423,44 @@ function crownGeo(seed) {
   }
   const g = merge(parts);
   g.computeVertexNormals();
+  return g;
+}
+var CROWN_BLOBS = [[0, 4.6, 0, 2], [1.1, 4.1, 0.3, 1.4], [-0.9, 4.3, -0.5, 1.5], [0.2, 5.6, -0.3, 1.4], [-0.3, 4, 1, 1.3]];
+function leafCardsGeo(seed) {
+  const rnd = mulberry32(seed);
+  const pos = [], nor = [], uv = [], col = [];
+  const C2 = new THREE8.Vector3(0, 4.7, 0);
+  const n = new THREE8.Vector3(), t = new THREE8.Vector3(), b = new THREE8.Vector3(), q = new THREE8.Vector3(), sn = new THREE8.Vector3(), up = new THREE8.Vector3(0, 1, 0);
+  for (const [x, y, z, r] of CROWN_BLOBS) {
+    const count = Math.round(r * r * 9);
+    for (let i = 0; i < count; i++) {
+      n.set(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1).normalize();
+      const cpos = new THREE8.Vector3(x, y, z).addScaledVector(n, r * (0.72 + rnd() * 0.3));
+      sn.copy(cpos).sub(C2).normalize();
+      if (sn.dot(n) < -0.2) n.negate();
+      const face = n.clone().lerp(new THREE8.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5), 0.6).normalize();
+      t.crossVectors(Math.abs(face.y) > 0.9 ? new THREE8.Vector3(1, 0, 0) : up, face).normalize();
+      b.crossVectors(face, t);
+      const a = rnd() * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+      const tt = t.clone().multiplyScalar(ca).addScaledVector(b, sa), bb = b.clone().multiplyScalar(ca).addScaledVector(t, -sa);
+      const h = 0.62 + rnd() * 0.3;
+      const shade = 0.78 + rnd() * 0.32, lift = Math.max(0, sn.y) * 0.18;
+      const corners = [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, -1, 0, 0], [1, 1, 1, 1], [-1, 1, 0, 1]];
+      for (const [u, v, s0, t0] of corners) {
+        q.copy(cpos).addScaledVector(tt, u * h).addScaledVector(bb, v * h);
+        pos.push(q.x, q.y, q.z);
+        const vn = q.clone().sub(C2).normalize().lerp(face, 0.25).normalize();
+        nor.push(vn.x, vn.y, vn.z);
+        uv.push(s0, t0);
+        col.push(shade + lift, shade + lift, shade);
+      }
+    }
+  }
+  const g = new THREE8.BufferGeometry();
+  g.setAttribute("position", new THREE8.Float32BufferAttribute(pos, 3));
+  g.setAttribute("normal", new THREE8.Float32BufferAttribute(nor, 3));
+  g.setAttribute("uv", new THREE8.Float32BufferAttribute(uv, 2));
+  g.setAttribute("color", new THREE8.Float32BufferAttribute(col, 3));
   return g;
 }
 function palmTrunkGeo() {
@@ -4570,7 +4647,8 @@ var Props = class {
     const painted = atmoMat(new THREE8.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.1 }));
     this.bulbMat = atmoMat(new THREE8.MeshBasicMaterial({ color: 16777215 }));
     const bark = atmoMat(new THREE8.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
-    const leaves = swayMat(new THREE8.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true }), "leaves", 0.035, 2.5);
+    const leaves = swayMat(new THREE8.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), "leaves", 0.035, 2.5);
+    const leafCards = swayMat(new THREE8.MeshStandardMaterial({ map: makeLeafTexture(), vertexColors: true, alphaTest: 0.5, side: THREE8.DoubleSide, roughness: 0.8 }), "leafCards", 0.035, 2.5);
     const frondTex = makeFrondTexture();
     const fronds = swayMat(new THREE8.MeshStandardMaterial({ map: frondTex, alphaTest: 0.45, side: THREE8.DoubleSide, roughness: 0.75, color: 14215352 }), "fronds", 0.05, 8);
     const lamps = new InstGroup(lampGeo(), metal, { cast: true });
@@ -4578,7 +4656,8 @@ var Props = class {
     const signals = new InstGroup(signalGeo(), painted, { cast: true });
     const sigLamps = new InstGroup(new THREE8.CircleGeometry(0.12, 12).rotateY(Math.PI), signalLampMaterial(), { attr: { name: "aSig", size: 3 } });
     const trunks = new InstGroup(trunkGeo(), bark, { cast: true });
-    const crowns = new InstGroup(crownGeo(5), leaves, { cast: true });
+    const crowns = new InstGroup(crownGeo(5), leaves, { cast: false });
+    const cards = new InstGroup(leafCardsGeo(8), leafCards, { cast: true });
     const palmT = new InstGroup(palmTrunkGeo(), bark, { cast: true });
     const palmC = new InstGroup(palmCrownGeo(), fronds, { cast: true });
     const benches = new InstGroup(benchGeo(), painted, { cast: true });
@@ -4643,6 +4722,7 @@ var Props = class {
       } else {
         trunks.add(m);
         crowns.add(m);
+        cards.add(m);
         this.world.add({ kind: "cyl", x, z, r: 0.3, minY: -1, maxY: 4 });
       }
     };
@@ -4720,7 +4800,7 @@ var Props = class {
         }
       }
     }
-    for (const g of [lamps, bulbs, signals, sigLamps, trunks, crowns, palmT, palmC, benches, hydrants, bins]) g.build(scene);
+    for (const g of [lamps, bulbs, signals, sigLamps, trunks, crowns, cards, palmT, palmC, benches, hydrants, bins]) g.build(scene);
     this.buildSigns(scene, bdata.signs, blocks);
     this.buildBillboards(scene, bdata.billboards);
     if (bdata.antennas.length) {

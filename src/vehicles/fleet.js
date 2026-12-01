@@ -22,7 +22,7 @@ function lightMaterial(isBar) {
     uniforms, fog: true,
     vertexShader: /* glsl */`
       attribute vec3 aCol;
-      attribute vec2 aLight;
+      attribute ${isBar ? 'vec2' : 'vec3'} aLight;
       uniform float uTime;
       varying vec3 vC;
       varying vec3 vWP;
@@ -39,6 +39,12 @@ function lightMaterial(isBar) {
           inten = mix(aLight.x, aLight.y, rear);
         `}
         vC = aCol * inten;
+        ${isBar ? '' : `
+          // turn signals: the outer ends of the lamps on that side blink amber (|z| > 1.5: hazards, both sides)
+          float side = position.x > 0.0 ? 1.0 : -1.0;
+          float sigOn = (abs(aLight.z) > 1.5 ? 1.0 : step(0.5, aLight.z * side)) * step(0.62, abs(position.x)) * step(0.5, fract(uTime * 1.5 + instanceMatrix[3][0] * 0.37));
+          vC = mix(vC, vec3(1.0, 0.42, 0.03) * 10.0, sigOn);
+        `}
         vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
         vWP = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
@@ -420,7 +426,7 @@ export class Fleet {
         t.turret.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3).fill(1), 3);
       }
       const lg = model.lights;
-      const la = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 2), 2);
+      const la = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3);
       la.setUsage(THREE.DynamicDrawUsage);
       lg.setAttribute('aLight', la);
       t.lightAttr = la;
@@ -656,7 +662,8 @@ export class Fleet {
         v.lightsOn = lightsOnBase && !v.destroyed && (v.driver || v.ai);
         const front = v.destroyed || v.lightsBrokenF ? 0 : v.lightsOn ? 9 : 0.6;
         const rear = v.destroyed || v.lightsBrokenR ? 0 : (v.braking ? 9 : v.lightsOn ? 3.2 : 0.55);
-        t.lightAttr.setXY(i, front, rear);
+        // (signal from the traffic AI: +1 left, -1 right, 2 hazards)
+        t.lightAttr.setXYZ(i, front, rear, v.destroyed ? 0 : (v.ai && v.ai.signal) || 0);
         if (t.barAttr) t.barAttr.setXY(i, v.siren ? 1 : 0, 0);
         // wheels
         const spec = v.spec;

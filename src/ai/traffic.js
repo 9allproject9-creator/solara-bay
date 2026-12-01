@@ -123,10 +123,13 @@ export class Driver {
       else if (e.d % 2 === 0) { c1x = p2x; c1z = p0z; }
       else { c1x = p0x; c1z = p2z; }
       const turn = nd !== e.d;
+      // which way: +1 left, -1 right (local +x is the car's left)
+      const od = DIRS[e.d], nv = DIRS[nd];
+      const side = turn ? Math.sign(nv[0] * od[1] - nv[1] * od[0]) || 0 : 0;
       const steps = turn ? 5 : 2;
       for (let k = 1; k <= steps; k++) {
         const t = k / steps, u = 1 - t;
-        this.wps.push({ x: u * u * p0x + 2 * u * t * c1x + t * t * p2x, z: u * u * p0z + 2 * u * t * c1z + t * t * p2z, turn, inter: true });
+        this.wps.push({ x: u * u * p0x + 2 * u * t * c1x + t * t * p2x, z: u * u * p0z + 2 * u * t * c1z + t * t * p2z, turn, side, inter: true });
       }
       const [ex, ez] = laneEnd(ni, nj, nd, nl);
       this.wps.push({ x: ex, z: ez, stop: true, ni: ni + DIRS[nd][0], nj: nj + DIRS[nd][1], axis: nd % 2 === 0 ? 0 : 1, edge: ne });
@@ -168,6 +171,7 @@ export class Driver {
     if (this.hold) { v.inThrottle = 0; v.inBrake = v.speed > 4 ? 0.8 : 1; v.inSteer *= 0.9; v.inHandbrake = v.speed < 1; return; }
     if (this.stun > 0) {
       this.stun -= dt;
+      this.signal = 2;
       v.inThrottle = 0; v.inBrake = 0.6; v.inSteer = 0; v.inHandbrake = false;
       if (this.stun <= 0 && this.needResnap) { this.needResnap = false; this.resnap(); }
       return;
@@ -190,6 +194,12 @@ export class Driver {
     }
     this.extend();
     if (!this.wps.length) { this.resnap(); return; }
+    // indicate a turn coming up within ~35 m; hazards while stuck after a crash
+    this.signal = 0;
+    for (const w of this.wps) {
+      if ((w.x - v.x) ** 2 + (w.z - v.z) ** 2 > 35 * 35) break;
+      if (w.turn && w.side) { this.signal = w.side; break; }
+    }
     // lookahead target
     const spd = v.speed;
     const look = 4.5 + spd * 0.45;

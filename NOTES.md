@@ -273,3 +273,23 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
   G.wheelOpen blocks player weapon input. CSS #wheel in index.template.html.
 - tools/tour.js: fixed photo tour through the real camera (window.TOUR stops) for before/after sheets.
 - Known: car door panels shade a little lighter than the body side; storefront unit interiors read flat white by day.
+- Later in round 10: car doors take the body's shadow; shop fronts got real interiors (buildings.js shopRoom: grocery
+  shelves, clothes rails, cafe, electronics, shutters); neon bands / corner tubes on ~42% of buildings at night;
+  speed blur in the grade pass (after the chromatic split, or it fringes); Rodin props drawn in 100 m chunks to 110 m
+  (they were a million triangles of specks at 190 m); death pose arms fall asymmetrically.
+- Minimap is a rounded rectangle (268x172, 180x116 on small screens) with the player mark at 60% height;
+  worldToRadar(x, z, px, pz, zoom, rot, hw, up, down) pins edge blips to the rectangle.
+- Cars at night: shaderlib withLamps(mat, kd, ks) wraps any lit (also instanced) material with the street-lamp pools
+  plus a sheen on upward faces; used on paint / doors / trim / glass / rims (they were black shapes on lit roads).
+- Pedestrians spawn 28-100 m away, 70% of the time in the blocks ~40 m ahead of the camera, never in view closer than
+  62 m; out-of-view walkers past 115 m are recycled (about 9-10 in view within 50 m on a downtown street).
+- Trees: crown blobs shrunk and darkened, covered by ~107 alpha-tested leaf cards (textures.makeLeafTexture) with
+  normals bent to the crown sphere; cards cast the shadow, the core doesn't.
+- Pavement slabs darker (0.285) with grime along kerb / shop line, hairline cracks, gum spots; kerb and stadium
+  paving toned down.
+- Camera pushed against a wall (curDist < 1.6 on foot): near plane 0.08 instead of 0.3 (the jacket was sliced open).
+- Rain at night: shaderlib GLSL_WET wetReflect() mirrors the lamp heads on wet road / pavement as long streaks
+  toward the viewer (reflected ray reaches lamp height D = h * dist / camera height beyond the point), broken by
+  moving ripples; headlight beams 60% longer when wet; tail lights cast thin red streaks aimed at the camera
+  (brighter when braking). Beams carry per-instance colour now.
+- Frame time at a downtown street, day, 1440x860: ~12 ms; no errors / NaN in a 1200-frame drive.

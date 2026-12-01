@@ -145,6 +145,54 @@ vec3 streetLight(vec3 wp){
 }
 `;
 
+// ---------- lamp reflections on wet ground (needs GLSL_LAMPS) ----------
+// The view ray bounces off the ground at wp and climbs at the camera's angle; it passes lamp height a distance
+// D = h * (horizontal distance to the camera) / (camera height) farther on. If a lamp head sits near that point
+// (tight across the ray, loose along it: wet asphalt smears reflections into long streaks toward the viewer),
+// the ground mirrors it. Three heights cover the lamp head and a little of its glow.
+export const GLSL_WET = /* glsl */`
+uniform float uTime;
+float wetHead(vec2 q, vec2 dir, float along, float across){
+  const float C = ${CELL.toFixed(1)};
+  vec2 rc = floor(q / C + 0.5) * C;
+  float smz = floor(q.y / C) * C + C * 0.5;
+  float lz = smz + clamp(floor((q.y - smz) / 30.0 + 0.5), -1.0, 1.0) * 30.0;
+  float smx = floor(q.x / C) * C + C * 0.5;
+  float lx = smx + clamp(floor((q.x - smx) / 30.0 + 0.5), -1.0, 1.0) * 30.0;
+  vec2 h[4];
+  h[0] = vec2(rc.x + ${LAMP_HEAD.toFixed(2)}, lz); h[1] = vec2(rc.x - ${LAMP_HEAD.toFixed(2)}, lz);
+  h[2] = vec2(lx, rc.y + ${LAMP_HEAD.toFixed(2)}); h[3] = vec2(lx, rc.y - ${LAMP_HEAD.toFixed(2)});
+  float s = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec2 d = h[i] - q;
+    float a = dot(d, dir);
+    vec2 pp = d - dir * a;
+    s += exp(-dot(pp, pp) / across) * exp(-a * a / along);
+  }
+  return s;
+}
+vec3 wetReflect(vec3 wp){
+  if (uWet < 0.05 || uLampI <= 0.001) return vec3(0.0);
+  vec3 v = wp - cameraPosition;
+  float dc = length(v.xz);
+  if (dc < 0.5) return vec3(0.0);
+  float hc = max(cameraPosition.y - wp.y, 0.4);
+  vec2 dir = v.xz / dc;
+  float s = 0.0;
+  for (int i = 0; i < 3; i++) {
+    float hgt = ${LAMP_H.toFixed(2)} - 0.6 + float(i) * 0.5 - wp.y;
+    float D = hgt * dc / hc;
+    vec2 q = wp.xz + dir * D;
+    if (abs(q.x) > 760.0 || abs(q.y) > 760.0) continue;
+    float sp = 6.0 + D * 0.5;
+    s += wetHead(q, dir, sp * sp, 0.12 + D * 0.004);
+  }
+  // rain ripples break the streaks up
+  float rip = 0.55 + 0.45 * vnoise(wp.xz * vec2(2.2, 5.0) + vec2(uTime * 1.7, -uTime * 2.3));
+  return uLampColor * s * rip * uLampI * uWet * 0.38;
+}
+`;
+
 // Street lamps on a lit (Standard/Physical) material that may be instanced: a share of its colour lit by the pools
 // (kd) plus a soft sheen on upward faces (ks), the lamps overhead caught in a hood or roof. Wraps whatever
 // onBeforeCompile the material already has.

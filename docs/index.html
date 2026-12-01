@@ -845,6 +845,51 @@ vec3 streetLight(vec3 wp){
 }
 `
 );
+var GLSL_WET = (
+  /* glsl */
+  `
+uniform float uTime;
+float wetHead(vec2 q, vec2 dir, float along, float across){
+  const float C = ${CELL.toFixed(1)};
+  vec2 rc = floor(q / C + 0.5) * C;
+  float smz = floor(q.y / C) * C + C * 0.5;
+  float lz = smz + clamp(floor((q.y - smz) / 30.0 + 0.5), -1.0, 1.0) * 30.0;
+  float smx = floor(q.x / C) * C + C * 0.5;
+  float lx = smx + clamp(floor((q.x - smx) / 30.0 + 0.5), -1.0, 1.0) * 30.0;
+  vec2 h[4];
+  h[0] = vec2(rc.x + ${LAMP_HEAD.toFixed(2)}, lz); h[1] = vec2(rc.x - ${LAMP_HEAD.toFixed(2)}, lz);
+  h[2] = vec2(lx, rc.y + ${LAMP_HEAD.toFixed(2)}); h[3] = vec2(lx, rc.y - ${LAMP_HEAD.toFixed(2)});
+  float s = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec2 d = h[i] - q;
+    float a = dot(d, dir);
+    vec2 pp = d - dir * a;
+    s += exp(-dot(pp, pp) / across) * exp(-a * a / along);
+  }
+  return s;
+}
+vec3 wetReflect(vec3 wp){
+  if (uWet < 0.05 || uLampI <= 0.001) return vec3(0.0);
+  vec3 v = wp - cameraPosition;
+  float dc = length(v.xz);
+  if (dc < 0.5) return vec3(0.0);
+  float hc = max(cameraPosition.y - wp.y, 0.4);
+  vec2 dir = v.xz / dc;
+  float s = 0.0;
+  for (int i = 0; i < 3; i++) {
+    float hgt = ${LAMP_H.toFixed(2)} - 0.6 + float(i) * 0.5 - wp.y;
+    float D = hgt * dc / hc;
+    vec2 q = wp.xz + dir * D;
+    if (abs(q.x) > 760.0 || abs(q.y) > 760.0) continue;
+    float sp = 6.0 + D * 0.5;
+    s += wetHead(q, dir, sp * sp, 0.12 + D * 0.004);
+  }
+  // rain ripples break the streaks up
+  float rip = 0.55 + 0.45 * vnoise(wp.xz * vec2(2.2, 5.0) + vec2(uTime * 1.7, -uTime * 2.3));
+  return uLampColor * s * rip * uLampI * uWet * 0.38;
+}
+`
+);
 function withLamps(mat, kd, ks) {
   const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
   mat.onBeforeCompile = (sh, r) => {
@@ -2317,7 +2362,8 @@ varying vec3 vWN;
 uniform float uWet;
 ${GLSL_NOISE}
 ${GLSL_LAMPS}
-${ROAD_FN}`).replace("#include <color_fragment>", "#include <color_fragment>\nSurfOut so = roadSurface(vWP);\ndiffuseColor.rgb = so.albedo;").replace("#include <roughnessmap_fragment>", "float roughnessFactor = so.rough;").replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += so.albedo * streetLight(vWP) + pow(min(streetLight(vWP), vec3(2.0)), vec3(2.0)) * (1.0 - so.rough) * 0.06;");
+${GLSL_WET}
+${ROAD_FN}`).replace("#include <color_fragment>", "#include <color_fragment>\nSurfOut so = roadSurface(vWP);\ndiffuseColor.rgb = so.albedo;").replace("#include <roughnessmap_fragment>", "float roughnessFactor = so.rough;").replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += so.albedo * streetLight(vWP) + pow(min(streetLight(vWP), vec3(2.0)), vec3(2.0)) * (1.0 - so.rough) * 0.06 + wetReflect(vWP) * mix(0.3, 1.1, 1.0 - so.rough);");
   });
 }
 function blockMaterial() {
@@ -2332,8 +2378,9 @@ varying vec2 vBlock;
 uniform float uWet;
 ${GLSL_NOISE}
 ${GLSL_LAMPS}
+${GLSL_WET}
 ${ROAD_FN}
-${BLOCK_FN}`).replace("#include <color_fragment>", "#include <color_fragment>\nSurfOut so = blockSurface(vWP, vBlock.x, vBlock.y, vWN.y);\ndiffuseColor.rgb = so.albedo;").replace("#include <roughnessmap_fragment>", "float roughnessFactor = so.rough;").replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += so.albedo * streetLight(vWP) + pow(min(streetLight(vWP), vec3(2.0)), vec3(2.0)) * (1.0 - so.rough) * 0.05;");
+${BLOCK_FN}`).replace("#include <color_fragment>", "#include <color_fragment>\nSurfOut so = blockSurface(vWP, vBlock.x, vBlock.y, vWN.y);\ndiffuseColor.rgb = so.albedo;").replace("#include <roughnessmap_fragment>", "float roughnessFactor = so.rough;").replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += so.albedo * streetLight(vWP) + pow(min(streetLight(vWP), vec3(2.0)), vec3(2.0)) * (1.0 - so.rough) * 0.05 + wetReflect(vWP) * mix(0.15, 0.7, 1.0 - so.rough);");
   });
 }
 function sandMaterial() {

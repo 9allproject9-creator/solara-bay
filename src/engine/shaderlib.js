@@ -77,6 +77,34 @@ THREE.ShaderChunk.fog_fragment = /* glsl */`
   }
 #endif`;
 
+// ---------- cloud shadows ----------
+// Big soft cloud shadows drifting over the city: every lit material with fog (it has the world position from the
+// fog varying) dims its directional light under a moving noise field. Coverage follows the weather's cloudiness
+// (ATMO.uCloudAmt, set by atmosphere.js); materials outside atmoMat read 0 and are left alone.
+ATMO.uCloudAmt = { value: 0 };
+ATMO.uCloudOff = { value: new THREE.Vector2() };
+THREE.ShaderChunk.lights_pars_begin += /* glsl */`
+uniform float uCloudAmt;
+uniform vec2 uCloudOff;
+float csH(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float csN(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(csH(i), csH(i + vec2(1.0, 0.0)), u.x), mix(csH(i + vec2(0.0, 1.0)), csH(i + vec2(1.0, 1.0)), u.x), u.y); }
+float cloudShade(){
+  #ifdef USE_FOG
+    if (uCloudAmt < 0.01) return 1.0;
+    vec2 q = vFogWorldPos.xz * 0.004 + uCloudOff;
+    float n = csN(q) * 0.65 + csN(q * 2.3 + 7.1) * 0.35;
+    float th = 0.78 - uCloudAmt * 0.38;
+    return 1.0 - smoothstep(th, th + 0.14, n) * 0.85 * min(1.0, uCloudAmt * 1.8);
+  #else
+    return 1.0;
+  #endif
+}
+`;
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(
+  'getDirectionalLightInfo( directionalLight, directLight );',
+  'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= cloudShade();');
+
 // Fog for custom ShaderMaterials: call fogFactorAt(worldPos) in the fragment shader.
 export const GLSL_FOG_FN = /* glsl */`
 uniform vec3 fogColor;

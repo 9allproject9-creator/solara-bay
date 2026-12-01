@@ -344,6 +344,9 @@ export class Atmosphere {
     ATMO.uTime.value = G.time;
     ATMO.uSigTime.value = G.simTime;
     ATMO.uWet.value = w.wet;
+    // cloud shadows drift with the wind while the sun is up (shaderlib cloudShade)
+    ATMO.uCloudAmt.value = (w.cloud || 0) * smoothstep(0.0, 0.15, this.sunDir.y);
+    ATMO.uCloudOff.value.x += dt * 0.006; ATMO.uCloudOff.value.y += dt * 0.0035;
     ATMO.uLampI.value = 0.95 * smoothstep(0.18, 0.5, nightF);
     const hr = this.hour;
     ATMO.uLitRatio.value = hr > 17 || hr < 1 ? 0.42 : hr < 5 ? 0.16 : hr < 8 ? 0.3 : 0.25;

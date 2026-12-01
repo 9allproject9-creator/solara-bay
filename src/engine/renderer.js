@@ -187,6 +187,8 @@ const GradeShader = {
     uWater: { value: 0 },
     uSpeedBlur: { value: 0 },
     tRays: { value: null },
+    uLensRain: { value: 0 },
+    uAspect: { value: 1 },
     uRays: { value: 0 },
     uRayCol: { value: new THREE.Color(1, 0.8, 0.55) },
   },
@@ -195,18 +197,43 @@ const GradeShader = {
     void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */`
     uniform sampler2D tDiffuse;
-    uniform float uExposure, uSat, uContrast, uVignette, uDamage, uGrain, uTime, uCA, uFlash, uDesat, uWater, uSpeedBlur, uRays;
+    uniform float uExposure, uSat, uContrast, uVignette, uDamage, uGrain, uTime, uCA, uFlash, uDesat, uWater, uSpeedBlur, uRays, uLensRain, uAspect;
     uniform vec3 uTint, uShTint, uHiTint, uRayCol;
     uniform sampler2D tRays;
     varying vec2 vUv;
     float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+    // raindrops on the lens: a grid of cells, each with a drop that beads up, slides a little and dries; inside a
+    // drop the picture is flipped and magnified like a tiny lens. Returns the uv offset (xy) and the drop rim (z).
+    vec3 lensDrops(vec2 uv, float sc, float t, float seed){
+      vec2 q = uv * vec2(uAspect, 1.0) * sc;
+      vec2 id = floor(q), f = fract(q) - 0.5;
+      float r0 = h12(id + seed);
+      if (r0 > 0.26) return vec3(0.0);
+      float ph = fract(t * (0.05 + 0.06 * h12(id + seed + 3.0)) + r0 * 7.0);
+      vec2 c = (vec2(h12(id + seed + 1.0), h12(id + seed + 2.0)) - 0.5) * 0.55;
+      c.y += 0.18 - ph * 0.3;
+      float r = (0.1 + 0.16 * h12(id + seed + 4.0)) * smoothstep(0.0, 0.06, ph) * (1.0 - smoothstep(0.55, 0.85, ph));
+      vec2 d = f - c; d.y *= 0.9;
+      float L = length(d);
+      if (L > r || r < 0.01) return vec3(0.0);
+      vec2 off = -d * 2.2 / (sc * vec2(uAspect, 1.0));
+      return vec3(off, smoothstep(r * 0.55, r, L));
+    }
     void main(){
       vec2 dir = vUv - 0.5;
       float d2 = dot(dir, dir);
       vec2 uv = vUv;
       if (uWater > 0.0) uv += vec2(sin(vUv.y * 40.0 + uTime * 3.0), cos(vUv.x * 30.0 + uTime * 2.4)) * 0.004 * uWater;
+      float dropRim = 0.0; bool inDrop = false;
+      if (uLensRain > 0.01) {
+        vec3 dA = lensDrops(vUv, 7.0, uTime, 0.0);
+        vec3 dB = lensDrops(vUv, 11.0, uTime * 1.3, 17.0);
+        vec3 dd = dA.z > 0.0 || dA.x != 0.0 ? dA : dB;
+        uv += dd.xy * uLensRain; dropRim = dd.z * uLensRain; inDrop = dd.x != 0.0 || dd.y != 0.0;
+      }
       vec3 c = texture2D(tDiffuse, uv).rgb;
-      if (uCA > 0.0) {
+      c *= 1.0 - dropRim * 0.12;
+      if (uCA > 0.0 && !inDrop) {
         c.r = texture2D(tDiffuse, uv - dir * uCA * (0.4 + d2 * 4.0)).r;
         c.b = texture2D(tDiffuse, uv + dir * uCA * (0.4 + d2 * 4.0)).b;
       }
@@ -322,6 +349,7 @@ export class Renderer {
       this.composer.setSize(w, h);
       this.r.getDrawingBufferSize(this.size);
       if (this.fxaa) this.fxaa.material.uniforms.resolution.value.set(1 / this.size.x, 1 / this.size.y);
+      if (this.grade) this.grade.uniforms.uAspect.value = w / Math.max(1, h);
     }
   }
 

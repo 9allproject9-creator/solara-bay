@@ -85,7 +85,10 @@ const lampPatch = (sh) => {
     .replace('#include <common>', '#include <common>\nvarying vec3 vRbWP;')
     .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvRbWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
   sh.fragmentShader = sh.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 vRbWP;\nuniform float uNight;\n' + GLSL_LAMPS)
+    .replace('#include <common>', '#include <common>\nvarying vec3 vRbWP;\nuniform float uNight;\nuniform float uWet;\n' + GLSL_LAMPS)
+    // soaked in the rain: cloth darkens and everything picks up a wet sheen
+    .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(1.0, 0.74, uWet);')
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, roughnessFactor * 0.42, uWet);')
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       totalEmissiveRadiance += diffuseColor.rgb * streetLight(vec3(vRbWP.x, 0.0, vRbWP.z)) * 0.45;
       {

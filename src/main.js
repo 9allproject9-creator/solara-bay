@@ -216,6 +216,13 @@ function frameInner() {
   gu.uShTint.value.setRGB(0.97 - nt * 0.07, 1.0 - nt * 0.04, 1.03 + nt * 0.11);
   gu.uHiTint.value.setRGB(1.06 + nt * 0.06, 1.0 - nt * 0.02, 0.92);
   gu.uWater.value = G.cam.underwater ? 1 : 0;
+  // raindrops on the lens while it rains (not indoors, underwater or in the cockpit view)
+  {
+    const P = G.player, I = G.interiors;
+    const indoor = I && I.cur && !P.vehicle && I.inside(I.cur, P.pos.x, P.pos.z);
+    const want = !G.cam.underwater && !G.cam.cockpit && !indoor ? Math.min(1, (G.atmos.w.rain || 0) * 1.2) : 0;
+    gu.uLensRain.value += (want - gu.uLensRain.value) * Math.min(1, raw * 0.6);
+  }
   // sun shafts: strongest with a low sun in front of the camera, none at night, under cloud or underwater
   if (R.shafts) {
     const sd = G.atmos.sunDir, cam = G.camera;

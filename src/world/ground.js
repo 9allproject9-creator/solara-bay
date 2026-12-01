@@ -44,6 +44,27 @@ SurfOut roadSurface(vec3 wp){
     mark = max(max(lane, edge), max(zebra, stopL));
     float l1 = abs(aa - 1.95), l2 = abs(aa - 5.45);
     track = (smoothstep(0.9, 0.5, abs(l1 - 0.8)) + smoothstep(0.9, 0.5, abs(l2 - 0.8))) * 0.5;
+    // street wear: rectangular repair patches over one lane, tar-sealed cracks snaking along, a manhole cover in
+    // some lanes, oil drips where cars wait at the stop line
+    float seg = floor(along / 14.0);
+    float laneI = floor(across / 3.5);
+    float ph = hash12(vec2(seg, laneI + 17.0));
+    vec2 pl = vec2(fract(along / 14.0) * 14.0, across - laneI * 3.5);
+    float patchR = step(0.86, ph) * step(1.0 + ph * 3.0, pl.x) * step(pl.x, 6.0 + ph * 7.0) * step(0.25, pl.y) * step(pl.y, 3.25);
+    asph = mix(asph, vec3(0.05, 0.05, 0.052) * (0.9 + 0.2 * n2), patchR * 0.85);
+    float snake = abs(across - (laneI + 0.5) * 3.5 - sin(along * 0.23 + seg) * 0.45 - (vnoise(vec2(along * 0.7, seg)) - 0.5) * 0.9);
+    float tar = (1.0 - smoothstep(0.015, 0.045, snake)) * step(0.6, hash12(vec2(seg, laneI + 3.0))) * step(2.0, fract(along / 14.0) * 14.0) * step(fract(along / 14.0) * 14.0, 11.5);
+    asph = mix(asph, vec3(0.03), tar * 0.8);
+    float mhSeg = floor(along / 41.0);
+    float mhOn = step(0.6, hash12(vec2(mhSeg, laneI + 9.0)));
+    float mhD = length(vec2(fract(along / 41.0) * 41.0 - 20.0, across - (laneI + 0.5) * 3.5));
+    float mh = mhOn * (1.0 - smoothstep(0.34, 0.37, mhD));
+    float mhRing = mhOn * aaband(mhD, 0.34, 0.39);
+    float grid = step(0.5, fract((along + across) * 4.0)) * 0.25;
+    asph = mix(asph, vec3(0.11, 0.105, 0.1) * (0.8 + grid), mh);
+    asph = mix(asph, vec3(0.05), mhRing);
+    float oil = smoothstep(0.55, 0.85, fbm3(p * 0.7)) * (1.0 - smoothstep(13.0, 30.0, alongD)) * step(0.3, aa) * step(aa, 7.0) * step(0.0, side);
+    asph *= 1.0 - oil * 0.35 * smoothstep(0.6, 1.0, 1.0 - abs(fract(aa / 3.5) - 0.5) * 2.0);
   } else {
     float mh = length(fract(p / 37.0) - 0.5);
     asph = mix(asph, vec3(0.08), aaband(mh, 0.0, 0.025) * 0.6);

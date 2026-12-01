@@ -480,11 +480,14 @@ export class Weapons {
       const dx = v.x - x, dz = v.z - z, dy = v.y + 0.6 - y;
       const d = Math.hypot(dx, dy, dz);
       if (d > radius * 1.6) continue;
-      const k = 1 - d / (radius * 1.6);
-      v.damage(k * 900 * power);
+      let k = 1 - d / (radius * 1.6);
+      // invincible and driving: the blast only nudges your car (rockets used to fling it and keep you helpless)
+      const godCar = v.driver === 'player' && G.cheats.god;
+      if (!godCar) v.damage(k * 900 * power);
+      else k *= 0.15;
       const n = Math.hypot(dx, dz) || 1;
       v.vx += (dx / n) * k * 14 * power; v.vz += (dz / n) * k * 14 * power;
-      v.vy = Math.max(v.vy, k * 9 * power); v.airborne = true; v.y += 0.05;
+      if (!godCar) { v.vy = Math.max(v.vy, k * 9 * power); v.airborne = true; v.y += 0.05; }
       v.av += (Math.random() - 0.5) * 4 * k;
       v.sleeping = false;
       if (v.ai && v.ai.onShot) v.ai.onShot(G.player);

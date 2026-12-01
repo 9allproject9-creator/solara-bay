@@ -70,6 +70,13 @@ export class Player extends Actor {
     this.equip(owned[i].id);
   }
 
+  // invincible: shots, rockets and blasts no longer throw you around (at 6 stars the gunship kept you flying and
+  // helpless); jumping out of a moving car still tumbles you
+  knock(vx, vy, vz, dmg = 0, by = null) {
+    if (G.cheats.god && !this.bailing) return;
+    super.knock(vx, vy, vz, dmg, by);
+  }
+
   damage(amount, by = null, dx = 0, dz = 0) {
     if (G.cheats.god) return;
     if (this.vehicle) amount *= 0.5;
@@ -297,7 +304,9 @@ export class Player extends Actor {
     if (G.audio) { G.audio.radioOff(); G.audio.door(v.x, v.z); }
     if (sp > 6 && !force) {
       this.state = 'foot';
+      this.bailing = true;
       this.knock(v.vx * 0.7, 3, v.vz * 0.7, Math.max(0, sp - 12) * 2.5, null);
+      this.bailing = false;
       if (G.hud) G.hud.toast('달리는 차에서 <b>뛰어내렸습니다!</b>');
     } else {
       this.state = this.dead ? 'dead' : 'foot';

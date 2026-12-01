@@ -456,7 +456,7 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
 // src/main.js
-import * as THREE34 from "three";
+import * as THREE35 from "three";
 
 // src/engine/shaderlib.js
 import * as THREE2 from "three";
@@ -3340,21 +3340,21 @@ var DetAcc = class {
     return g;
   }
 };
-function fbox(acc, R, fi, a0, a1, o0, o1, ya, yb, c) {
-  const [rx0, rz0, rx1, rz1] = R;
+function fbox(acc, R2, fi, a0, a1, o0, o1, ya, yb, c) {
+  const [rx0, rz0, rx1, rz1] = R2;
   if (fi === 0) acc.box(rx1 + o0, ya, rz0 + a0, rx1 + o1, yb, rz0 + a1, c);
   else if (fi === 1) acc.box(rx0 - o1, ya, rz0 + a0, rx0 - o0, yb, rz0 + a1, c);
   else if (fi === 2) acc.box(rx0 + a0, ya, rz1 + o0, rx0 + a1, yb, rz1 + o1, c);
   else acc.box(rx0 + a0, ya, rz0 - o1, rx0 + a1, yb, rz0 - o0, c);
 }
-function fpt(R, fi, a, o, y) {
-  const [rx0, rz0, rx1, rz1] = R;
+function fpt(R2, fi, a, o, y) {
+  const [rx0, rz0, rx1, rz1] = R2;
   if (fi === 0) return [rx1 + o, y, rz0 + a];
   if (fi === 1) return [rx0 - o, y, rz0 + a];
   if (fi === 2) return [rx0 + a, y, rz1 + o];
   return [rx0 + a, y, rz0 - o];
 }
-var flen = (R, fi) => fi < 2 ? R[3] - R[1] : R[2] - R[0];
+var flen = (R2, fi) => fi < 2 ? R2[3] - R2[1] : R2[2] - R2[0];
 var BRICK = ["#8a3b2b", "#9c4a34", "#7a3a2a", "#a35a3c", "#6e3326", "#b06a4a", "#8e5a44"];
 var STONE = ["#d8cbb0", "#cfc2a6", "#e2d8c2", "#bfae8e", "#c9bfae"];
 var CONCRETE = ["#a8a49c", "#9a978f", "#b7b3aa", "#8f8c86"];
@@ -3381,12 +3381,12 @@ function splitLots(rect, minSize, rnd, depth, gapMax, out) {
   }
 }
 var pickC = (rnd, arr) => new THREE6.Color(arr[Math.floor(rnd() * arr.length)]);
-function subtractRects(R, holes) {
+function subtractRects(R2, holes) {
   const cl = (v, a, b) => Math.max(a, Math.min(b, v));
-  const xs = [R[0], R[2]], zs = [R[1], R[3]];
+  const xs = [R2[0], R2[2]], zs = [R2[1], R2[3]];
   for (const h of holes) {
-    xs.push(cl(h[0], R[0], R[2]), cl(h[2], R[0], R[2]));
-    zs.push(cl(h[1], R[1], R[3]), cl(h[3], R[1], R[3]));
+    xs.push(cl(h[0], R2[0], R2[2]), cl(h[2], R2[0], R2[2]));
+    zs.push(cl(h[1], R2[1], R2[3]), cl(h[3], R2[1], R2[3]));
   }
   const ux = [...new Set(xs)].sort((a, b) => a - b), uz = [...new Set(zs)].sort((a, b) => a - b);
   const out = [];
@@ -3858,31 +3858,31 @@ function buildBuildings(scene, blocks, world) {
       }
       {
         const det = getDet(b.bx, b.bz), dg = getDet(b.bx, b.bz, true);
-        const C2 = (hex) => new THREE6.Color(hex);
+        const C3 = (hex) => new THREE6.Color(hex);
         const streetF = [Math.abs(x1 - b.cx) > L4 - sb - 1.5, Math.abs(x0 - b.cx) > L4 - sb - 1.5, Math.abs(z1 - b.cz) > L4 - sb - 1.5, Math.abs(z0 - b.cz) > L4 - sb - 1.5];
         const faces = [0, 1, 2, 3].filter((i) => streetF[i]);
         const R0 = [tiers[0][0], tiers[0][1], tiers[0][2], tiers[0][3]];
         const RT = [top[0], top[1], top[2], top[3]];
         const floorsAbove = Math.max(0, Math.floor((top[5] - (y0 + 4.6)) / fh));
-        const light = col.clone().lerp(C2("#ffffff"), 0.35), dark = col.clone().multiplyScalar(0.55);
+        const light = col.clone().lerp(C3("#ffffff"), 0.35), dark = col.clone().multiplyScalar(0.55);
         if (!round && (arch === "classic" || arch === "brick" || arch === "civic")) {
           for (const t of tiers) {
-            const R = [t[0], t[1], t[2], t[3]];
-            for (let fi = 0; fi < 4; fi++) fbox(det, R, fi, -0.4, flen(R, fi) + 0.4, 0, 0.42, t[5] - 0.75, t[5] - 0.2, arch === "brick" ? C2("#cfc4b0") : light);
+            const R2 = [t[0], t[1], t[2], t[3]];
+            for (let fi = 0; fi < 4; fi++) fbox(det, R2, fi, -0.4, flen(R2, fi) + 0.4, 0, 0.42, t[5] - 0.75, t[5] - 0.2, arch === "brick" ? C3("#cfc4b0") : light);
           }
-          for (const fi of faces) fbox(det, R0, fi, -0.1, flen(R0, fi) + 0.1, 0, 0.18, y0 + 4.35, y0 + 4.75, arch === "brick" ? C2("#bdb1a0") : light);
+          for (const fi of faces) fbox(det, R0, fi, -0.1, flen(R0, fi) + 0.1, 0, 0.18, y0 + 4.35, y0 + 4.75, arch === "brick" ? C3("#bdb1a0") : light);
         }
         if (arch === "brick" && faces.length && top[5] - y0 < 36 && rnd() < 0.75) {
-          const fi = faces[Math.floor(rnd() * faces.length)], R = R0, Lf = flen(R, fi);
+          const fi = faces[Math.floor(rnd() * faces.length)], R2 = R0, Lf = flen(R2, fi);
           if (Lf > 8) {
-            const a0 = 1 + rnd() * (Lf - 5), iron = C2("#26272a");
+            const a0 = 1 + rnd() * (Lf - 5), iron = C3("#26272a");
             for (let k = 1; k <= floorsAbove; k++) {
               const yf = y0 + 4.6 + (k - 1) * fh;
-              fbox(det, R, fi, a0, a0 + 3.2, 0, 1, yf - 0.06, yf, iron);
-              fbox(det, R, fi, a0, a0 + 3.2, 0.95, 1, yf, yf + 0.95, iron);
-              fbox(det, R, fi, a0, a0 + 0.05, 0, 1, yf, yf + 0.95, iron);
-              fbox(det, R, fi, a0 + 3.15, a0 + 3.2, 0, 1, yf, yf + 0.95, iron);
-              if (k < floorsAbove) det.beam(fpt(R, fi, a0 + 0.4, 0.5, yf), fpt(R, fi, a0 + 2.8, 0.5, yf + fh), 0.12, iron);
+              fbox(det, R2, fi, a0, a0 + 3.2, 0, 1, yf - 0.06, yf, iron);
+              fbox(det, R2, fi, a0, a0 + 3.2, 0.95, 1, yf, yf + 0.95, iron);
+              fbox(det, R2, fi, a0, a0 + 0.05, 0, 1, yf, yf + 0.95, iron);
+              fbox(det, R2, fi, a0 + 3.15, a0 + 3.2, 0, 1, yf, yf + 0.95, iron);
+              if (k < floorsAbove) det.beam(fpt(R2, fi, a0 + 0.4, 0.5, yf), fpt(R2, fi, a0 + 2.8, 0.5, yf + fh), 0.12, iron);
             }
           }
         }
@@ -3896,77 +3896,77 @@ function buildBuildings(scene, blocks, world) {
             const a = fi === 0 || fi === 3 ? Lf - uw : uw;
             const yA = y0 + 4.6 + fl * fh + (mat2[1] === 2 ? 0.13 : mat2[1] === 1 ? 0.3 : 0.25) * fh + 0.02;
             if (yA + 0.5 > top[5]) continue;
-            fbox(det, R0, fi, a - 0.32, a + 0.32, 0, 0.45, yA, yA + 0.42, C2("#d9d9d4"));
+            fbox(det, R0, fi, a - 0.32, a + 0.32, 0, 0.45, yA, yA + 0.42, C3("#d9d9d4"));
           }
         }
         if ((arch === "luxury" || arch === "marina" || arch === "resi" && rnd() < 0.45) && !round) {
-          const rail = arch === "luxury" ? C2("#9fc4d4") : C2("#f2f2ee");
+          const rail = arch === "luxury" ? C3("#9fc4d4") : C3("#f2f2ee");
           for (const fi of faces.slice(0, 2)) {
-            const R = RT, Lf = flen(R, fi);
+            const R2 = RT, Lf = flen(R2, fi);
             const segW = cw * 2, gapW = arch === "marina" ? 0 : cw;
             const nf = Math.min(floorsAbove, 22);
             for (let k = 1; k <= nf; k++) {
               const yf = y0 + 4.6 + (k - 1) * fh;
               if (yf < top[4] + 0.5 || yf > top[5] - 1.2) continue;
               for (let a = 0.6; a + segW < Lf - 0.4; a += segW + gapW) {
-                fbox(det, R, fi, a, a + segW, 0, 1.25, yf - 0.16, yf, C2("#e9e6df"));
-                fbox(det, R, fi, a, a + segW, 1.2, 1.25, yf, yf + 1, rail);
+                fbox(det, R2, fi, a, a + segW, 0, 1.25, yf - 0.16, yf, C3("#e9e6df"));
+                fbox(det, R2, fi, a, a + segW, 1.2, 1.25, yf, yf + 1, rail);
               }
             }
           }
         }
         if (arch === "deco" && faces.length && !round) {
-          const fi = faces[0], R = R0, Lf = flen(R, fi);
-          const neon = C2(NEON[Math.floor(rnd() * NEON.length)]);
+          const fi = faces[0], R2 = R0, Lf = flen(R2, fi);
+          const neon = C3(NEON[Math.floor(rnd() * NEON.length)]);
           const fins = Lf > 14 ? [Lf * 0.2, Lf * 0.5, Lf * 0.8] : [Lf * 0.5];
           for (const a of fins) {
-            fbox(det, R, fi, a - 0.15, a + 0.15, 0, 0.95, y0 + 4.6, top[5] + 1.8, light);
-            fbox(dg, R, fi, a - 0.05, a + 0.05, 0.95, 1, y0 + 4.8, top[5] + 1.7, neon);
+            fbox(det, R2, fi, a - 0.15, a + 0.15, 0, 0.95, y0 + 4.6, top[5] + 1.8, light);
+            fbox(dg, R2, fi, a - 0.05, a + 0.05, 0.95, 1, y0 + 4.8, top[5] + 1.7, neon);
           }
           for (let k = 1; k <= Math.min(floorsAbove, 9); k++) {
             const yf = y0 + 4.6 + k * fh - 0.25;
             if (yf > top[5] - 0.3) break;
             for (const fj of faces) fbox(det, R0, fj, 0, flen(R0, fj), 0, 0.5, yf, yf + 0.08, light);
           }
-          fbox(dg, R, fi, 0.2, Lf - 0.2, 0.05, 0.1, top[5] - 0.25, top[5] - 0.15, neon);
+          fbox(dg, R2, fi, 0.2, Lf - 0.2, 0.05, 0.1, top[5] - 0.25, top[5] - 0.15, neon);
           fbox(det, R0, fi, Lf * 0.5 - 2.4, Lf * 0.5 + 2.4, 0, 2.2, y0 + 3.4, y0 + 3.6, dark);
         }
         if ((arch === "glass" || arch === "modern" || arch === "classic") && dist === "downtown" && !round && rnd() < 0.55) {
-          const crown = C2(rnd() < 0.5 ? "#fff1d0" : "#a8e6ff");
+          const crown = C3(rnd() < 0.5 ? "#fff1d0" : "#a8e6ff");
           for (let fi = 0; fi < 4; fi++) fbox(dg, RT, fi, 0, flen(RT, fi), 0.02, 0.07, top[5] - 0.45, top[5] - 0.25, crown);
         }
         if (!round && (arch === "glass" || arch === "classic") && dist === "downtown" && top[5] - y0 > 95 && rnd() < 0.35) {
           const [rx0, rz0, rx1, rz1] = RT, cxp = (rx0 + rx1) / 2, czp = (rz0 + rz1) / 2, hp = Math.min(rx1 - rx0, rz1 - rz0) * 0.55, yt = top[5];
-          const cap = arch === "glass" ? C2("#2c3e4f") : C2("#4f8a78");
+          const cap = arch === "glass" ? C3("#2c3e4f") : C3("#4f8a78");
           det.tri([rx0, yt, rz1], [rx1, yt, rz1], [cxp, yt + hp, czp], cap);
           det.tri([rx1, yt, rz1], [rx1, yt, rz0], [cxp, yt + hp, czp], cap);
           det.tri([rx1, yt, rz0], [rx0, yt, rz0], [cxp, yt + hp, czp], cap);
           det.tri([rx0, yt, rz0], [rx0, yt, rz1], [cxp, yt + hp, czp], cap);
-          dg.box(cxp - 0.2, yt + hp, czp - 0.2, cxp + 0.2, yt + hp + 4, czp + 0.2, C2("#ff3030"));
+          dg.box(cxp - 0.2, yt + hp, czp - 0.2, cxp + 0.2, yt + hp + 4, czp + 0.2, C3("#ff3030"));
         } else if (!round && dist === "downtown" && top[5] - y0 > 110 && top[2] - top[0] > 20 && top[3] - top[1] > 20 && rnd() < 0.5) {
           const cxp = (top[0] + top[2]) / 2, czp = (top[1] + top[3]) / 2, yt = top[5];
-          det.box(cxp - 7, yt, czp - 7, cxp + 7, yt + 0.3, czp + 7, C2("#3a3d42"));
-          det.box(cxp - 2.4, yt + 0.3, czp - 3, cxp - 1.6, yt + 0.33, czp + 3, C2("#f2f2f2"));
-          det.box(cxp + 1.6, yt + 0.3, czp - 3, cxp + 2.4, yt + 0.33, czp + 3, C2("#f2f2f2"));
-          det.box(cxp - 1.6, yt + 0.3, czp - 0.4, cxp + 1.6, yt + 0.33, czp + 0.4, C2("#f2f2f2"));
-          for (const [ox, oz] of [[-6.6, -6.6], [6.6, -6.6], [6.6, 6.6], [-6.6, 6.6]]) dg.box(cxp + ox - 0.2, yt + 0.3, czp + oz - 0.2, cxp + ox + 0.2, yt + 0.6, czp + oz + 0.2, C2("#7dff6e"));
+          det.box(cxp - 7, yt, czp - 7, cxp + 7, yt + 0.3, czp + 7, C3("#3a3d42"));
+          det.box(cxp - 2.4, yt + 0.3, czp - 3, cxp - 1.6, yt + 0.33, czp + 3, C3("#f2f2f2"));
+          det.box(cxp + 1.6, yt + 0.3, czp - 3, cxp + 2.4, yt + 0.33, czp + 3, C3("#f2f2f2"));
+          det.box(cxp - 1.6, yt + 0.3, czp - 0.4, cxp + 1.6, yt + 0.33, czp + 0.4, C3("#f2f2f2"));
+          for (const [ox, oz] of [[-6.6, -6.6], [6.6, -6.6], [6.6, 6.6], [-6.6, 6.6]]) dg.box(cxp + ox - 0.2, yt + 0.3, czp + oz - 0.2, cxp + ox + 0.2, yt + 0.6, czp + oz + 0.2, C3("#7dff6e"));
           world.addFloor({ minX: cxp - 7, maxX: cxp + 7, minZ: czp - 7, maxZ: czp + 7, y: yt + 0.3 });
           helipads.push({ x: cxp, y: yt + 0.3, z: czp });
         }
         if ((arch === "luxury" || arch === "marina") && !round && top[2] - top[0] > 14 && top[3] - top[1] > 14 && rnd() < 0.6) {
           const cxp = (top[0] + top[2]) / 2, czp = (top[1] + top[3]) / 2, yt = top[5];
-          det.box(cxp - 6, yt, czp - 4, cxp + 6, yt + 0.2, czp + 4, C2("#9c7b5a"));
-          det.box(cxp - 4.5, yt + 0.2, czp - 2.2, cxp + 4.5, yt + 0.24, czp + 2.2, C2("#2aa5d8"));
-          for (let k = -4; k <= 4; k += 2) det.box(cxp + k - 0.35, yt + 0.2, czp + 2.8, cxp + k + 0.35, yt + 0.55, czp + 3.8, C2("#f2f2f2"));
+          det.box(cxp - 6, yt, czp - 4, cxp + 6, yt + 0.2, czp + 4, C3("#9c7b5a"));
+          det.box(cxp - 4.5, yt + 0.2, czp - 2.2, cxp + 4.5, yt + 0.24, czp + 2.2, C3("#2aa5d8"));
+          for (let k = -4; k <= 4; k += 2) det.box(cxp + k - 0.35, yt + 0.2, czp + 2.8, cxp + k + 0.35, yt + 0.55, czp + 3.8, C3("#f2f2f2"));
           world.addFloor({ minX: cxp - 6, maxX: cxp + 6, minZ: czp - 4, maxZ: czp + 4, y: yt + 0.2 });
         }
         if (arch === "brick" && !round && rnd() < 0.7) {
           const [rx0, rz0, rx1, rz1] = RT;
           const cxp = rx0 + 3 + rnd() * Math.max(0.1, rx1 - rx0 - 6), czp = rz0 + 3 + rnd() * Math.max(0.1, rz1 - rz0 - 6), yt = top[5];
-          for (const [ox, oz] of [[-1.1, -1.1], [1.1, -1.1], [1.1, 1.1], [-1.1, 1.1]]) det.box(cxp + ox - 0.1, yt, czp + oz - 0.1, cxp + ox + 0.1, yt + 3, czp + oz + 0.1, C2("#2a2523"));
-          det.cyl(cxp, czp, 1.7, yt + 3, yt + 6.2, C2("#7a5a3e"), 12);
-          det.cyl(cxp, czp, 1.8, yt + 6.2, yt + 6.5, C2("#3a3330"), 12);
-          det.cyl(cxp, czp, 0.9, yt + 6.5, yt + 7.4, C2("#3a3330"), 8);
+          for (const [ox, oz] of [[-1.1, -1.1], [1.1, -1.1], [1.1, 1.1], [-1.1, 1.1]]) det.box(cxp + ox - 0.1, yt, czp + oz - 0.1, cxp + ox + 0.1, yt + 3, czp + oz + 0.1, C3("#2a2523"));
+          det.cyl(cxp, czp, 1.7, yt + 3, yt + 6.2, C3("#7a5a3e"), 12);
+          det.cyl(cxp, czp, 1.8, yt + 6.2, yt + 6.5, C3("#3a3330"), 12);
+          det.cyl(cxp, czp, 0.9, yt + 6.5, yt + 7.4, C3("#3a3330"), 8);
         }
       }
       if ((style === STYLE.SHOP || style === STYLE.DECO || style === STYLE.RESI && dist !== "midtown") && !b.special) {
@@ -4577,14 +4577,14 @@ var CROWN_BLOBS = [[0, 4.6, 0, 2], [1.1, 4.1, 0.3, 1.4], [-0.9, 4.3, -0.5, 1.5],
 function leafCardsGeo(seed) {
   const rnd = mulberry32(seed);
   const pos = [], nor = [], uv = [], col = [];
-  const C2 = new THREE8.Vector3(0, 4.7, 0);
+  const C3 = new THREE8.Vector3(0, 4.7, 0);
   const n = new THREE8.Vector3(), t = new THREE8.Vector3(), b = new THREE8.Vector3(), q = new THREE8.Vector3(), sn = new THREE8.Vector3(), up = new THREE8.Vector3(0, 1, 0);
   for (const [x, y, z, r] of CROWN_BLOBS) {
     const count = Math.round(r * r * 9);
     for (let i = 0; i < count; i++) {
       n.set(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1).normalize();
       const cpos = new THREE8.Vector3(x, y, z).addScaledVector(n, r * (0.72 + rnd() * 0.3));
-      sn.copy(cpos).sub(C2).normalize();
+      sn.copy(cpos).sub(C3).normalize();
       if (sn.dot(n) < -0.2) n.negate();
       const face = n.clone().lerp(new THREE8.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5), 0.6).normalize();
       t.crossVectors(Math.abs(face.y) > 0.9 ? new THREE8.Vector3(1, 0, 0) : up, face).normalize();
@@ -4597,7 +4597,7 @@ function leafCardsGeo(seed) {
       for (const [u, v, s0, t0] of corners) {
         q.copy(cpos).addScaledVector(tt, u * h).addScaledVector(bb, v * h);
         pos.push(q.x, q.y, q.z);
-        const vn = q.clone().sub(C2).normalize().lerp(face, 0.25).normalize();
+        const vn = q.clone().sub(C3).normalize().lerp(face, 0.25).normalize();
         nor.push(vn.x, vn.y, vn.z);
         uv.push(s0, t0);
         col.push(shade + lift, shade + lift, shade);
@@ -5502,7 +5502,7 @@ var Interiors = class {
       acc.box(minX, maxX, y0 + ya, y0 + yb, minZ, maxZ, hex, k2);
       if (collide) this.statics.add({ kind: "box", minX, maxX, minZ, maxZ, minY: y0 + ya - (ya < 0.1 ? 1 : 0), maxY: y0 + yb, building: true });
     };
-    const C2 = (acc, a, d, r, ya, yb, hex) => {
+    const C3 = (acc, a, d, r, ya, yb, hex) => {
       const [x, z] = P2(a, d);
       acc.cyl(x, z, r, y0 + ya, y0 + yb, hex);
     };
@@ -5584,14 +5584,14 @@ var Interiors = class {
       B(solid, -6.5, 6.5, 9, 9.9, 0, 1.1, "#c0392b", 1, true);
       B(solid, -6.6, 6.6, 8.95, 9.95, 1.08, 1.14, "#e8e4dc");
       for (let a = -6; a <= 6; a += 1.2) {
-        C2(solid, a, 8.3, 0.05, 0, 0.7, "#9aa0a6");
-        C2(solid, a, 8.3, 0.22, 0.7, 0.78, "#d03a3a");
+        C3(solid, a, 8.3, 0.05, 0, 0.7, "#9aa0a6");
+        C3(solid, a, 8.3, 0.22, 0.7, 0.78, "#d03a3a");
       }
       for (const a of [-7.6, -4.4, 4.4, 7.6]) {
         B(solid, a - 1, a + 1, 1.8, 2.7, 0, 0.75, "#b03030", 1, true);
         B(solid, a - 1, a + 1, 2.6, 2.75, 0.75, 1.3, "#a02828");
         B(solid, a - 0.9, a + 0.9, 0.75, 1.65, 0.72, 0.78, "#f2f0ea", 1, true);
-        C2(solid, a < 0 ? a + 0 : a, 1.2, 0.06, 0, 0.72, "#8a8f96");
+        C3(solid, a < 0 ? a + 0 : a, 1.2, 0.06, 0, 0.72, "#8a8f96");
       }
       B(glow2, -9.6, 9.6, 0.4, 0.45, CEIL - 0.25, CEIL - 0.2, "#ff5fa2", 3);
       B(glow2, -9.6, 9.6, D - 0.45, D - 0.4, CEIL - 0.25, CEIL - 0.2, "#ff5fa2", 3);
@@ -5647,8 +5647,8 @@ var Interiors = class {
       B(glow2, -6.1, -3.3, D - 0.46, D - 0.45, 1.1, 2.5, "#5aa0ff", 1.6);
       B(solid, -9.6, -8.6, 2, 7, 0, 0.95, "#d9d4cc", 1, true);
       B(solid, -7.5, -1.5, 4.8, 7.8, 0, 0.012, "#8a3b3b");
-      C2(solid, 9, 2, 0.3, 0, 0.5, "#6b4a33");
-      C2(solid, 9, 2, 0.45, 0.5, 1.3, "#2f6b3f");
+      C3(solid, 9, 2, 0.3, 0, 0.5, "#6b4a33");
+      C3(solid, 9, 2, 0.45, 0.5, 1.3, "#2f6b3f");
       shop.counter = { a: 6, d: 8 };
       shop.staff = null;
     }
@@ -5772,7 +5772,7 @@ var Interiors = class {
       }
       return;
     }
-    const R = s.rob;
+    const R2 = s.rob;
     const aimingAt = () => {
       if (!P2.aiming || P2.weapon.melee || !inShop) return false;
       const cam = G.camera.position, dir = new THREE10.Vector3();
@@ -5781,7 +5781,7 @@ var Interiors = class {
       const L4 = Math.hypot(tx, ty, tz);
       return L4 < 16 && (tx * dir.x + ty * dir.y + tz * dir.z) / L4 > 0.94;
     };
-    if (!R) {
+    if (!R2) {
       if (aimingAt()) {
         if (G.time - s.robbedAt < 240) {
           c.human.action("handsup", 2.5);
@@ -5801,50 +5801,50 @@ var Interiors = class {
       }
       return;
     }
-    R.t += dt;
+    R2.t += dt;
     const [cx, cz] = s.P(s.counter.a, s.counter.d);
     const face = Math.atan2(-s.F.ix, -s.F.iz);
-    if (R.stage === "hands") {
+    if (R2.stage === "hands") {
       c.heading = face;
-      if (R.t > 1.4) {
-        R.stage = "register";
-        R.t = 0;
+      if (R2.t > 1.4) {
+        R2.stage = "register";
+        R2.t = 0;
         c.human.action("reach", 1.3);
       }
-    } else if (R.stage === "register") {
-      c.heading = face + 0.9 * Math.sin(Math.min(1, R.t / 0.4) * Math.PI / 2);
-      if (R.t > 1.2) {
-        R.stage = "place";
-        R.t = 0;
+    } else if (R2.stage === "register") {
+      c.heading = face + 0.9 * Math.sin(Math.min(1, R2.t / 0.4) * Math.PI / 2);
+      if (R2.t > 1.2) {
+        R2.stage = "place";
+        R2.t = 0;
         c.human.action("reach", 0.7);
       }
-    } else if (R.stage === "place") {
+    } else if (R2.stage === "place") {
       c.heading = face;
-      if (R.t > 0.5 && !this.cash.visible) {
+      if (R2.t > 0.5 && !this.cash.visible) {
         this.cash.visible = true;
         this.cash.position.set(cx, CURB_H + 1.14, cz);
         this.cash.rotation.y = face + 0.3;
-        R.amount = s.kind === "bank" ? 2500 + Math.floor(Math.random() * 30) * 100 : 300 + Math.floor(Math.random() * 12) * 100;
+        R2.amount = s.kind === "bank" ? 2500 + Math.floor(Math.random() * 30) * 100 : 300 + Math.floor(Math.random() * 12) * 100;
       }
-      if (R.t > 0.8) {
-        R.stage = "wait";
-        R.t = 0;
+      if (R2.t > 0.8) {
+        R2.stage = "wait";
+        R2.t = 0;
         c.human.action("handsup", 999);
       }
-    } else if (R.stage === "wait") {
+    } else if (R2.stage === "wait") {
       c.heading = face;
       if (this.cash.visible && Math.hypot(P2.pos.x - cx, P2.pos.z - cz) < 2) {
         this.cash.visible = false;
-        P2.addMoney(R.amount);
+        P2.addMoney(R2.amount);
         s.robbedAt = G.time;
-        G.hud.big("강도 성공", `+$${R.amount.toLocaleString("en-US")}`, "", 2.5);
+        G.hud.big("강도 성공", `+$${R2.amount.toLocaleString("en-US")}`, "", 2.5);
         if (G.police) setTimeout(() => G.police.crime(s.kind === "bank" ? "bankrob" : "robbery", s.center.x, s.center.z), s.kind === "bank" ? 600 : 2500);
-        R.stage = "done";
-        R.t = 0;
+        R2.stage = "done";
+        R2.t = 0;
       }
-      if (R.t > 25) R.stage = "done";
-    } else if (R.stage === "done") {
-      if (R.t > 4) {
+      if (R2.t > 25) R2.stage = "done";
+    } else if (R2.stage === "done") {
+      if (R2.t > 4) {
         c.human.action("handsup", 0.01);
         s.rob = null;
       }
@@ -6096,15 +6096,15 @@ var Actor = class {
       const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
       const rx = -fz, rz = fx;
       const lf = dx * fx + dz * fz, lr = dx * rx + dz * rz;
-      const R = this.radius;
-      if (Math.abs(lf) > v.halfL + R || Math.abs(lr) > v.halfW + R) continue;
+      const R2 = this.radius;
+      if (Math.abs(lf) > v.halfL + R2 || Math.abs(lr) > v.halfW + R2) continue;
       if (p.y > v.y + v.spec.roofY - 0.35 && this.vel.y <= 0) {
         p.y = v.y + v.spec.roofY;
         this.vel.y = 0;
         this.grounded = true;
         continue;
       }
-      const penF = v.halfL + R - Math.abs(lf), penR = v.halfW + R - Math.abs(lr);
+      const penF = v.halfL + R2 - Math.abs(lf), penR = v.halfW + R2 - Math.abs(lr);
       let nx, nz, pen;
       if (penF < penR) {
         nx = fx * Math.sign(lf);
@@ -6448,8 +6448,8 @@ function analyzeLoco(av, clip) {
     for (let i = 0; i < bones.length; i++) {
       const k = hb[av.order[i]];
       if (k === void 0) continue;
-      const o = (f * clip.B + k) * 4, R = clip.rot;
-      bones[i].quaternion.set(R[o], R[o + 1], R[o + 2], R[o + 3]).normalize();
+      const o = (f * clip.B + k) * 4, R2 = clip.rot;
+      bones[i].quaternion.set(R2[o], R2[o + 1], R2[o + 2], R2[o + 3]).normalize();
     }
     bones[0].position.y = clip.rootY[f] * 0.1;
     root.updateMatrixWorld(true);
@@ -6523,8 +6523,8 @@ async function loadPeople(progress) {
       const rel = {};
       for (const n of av.order) if (/Finger/.test(n)) {
         const k = PEOPLE.hdrIndex[n];
-        const R = c.rot;
-        rel[n] = new THREE12.Quaternion(R[k * 4], R[k * 4 + 1], R[k * 4 + 2], R[k * 4 + 3]).normalize();
+        const R2 = c.rot;
+        rel[n] = new THREE12.Quaternion(R2[k * 4], R2[k * 4 + 1], R2[k * 4 + 2], R2[k * 4 + 3]).normalize();
       }
       PEOPLE.relaxed[sex] = rel;
       PEOPLE.refLeg = PEOPLE.refLeg || {};
@@ -6694,13 +6694,13 @@ var RealBody = class {
         ft %= P2;
         if (ft < 0) ft += P2;
       } else ft = clamp(ft, 0, c.frames - 1);
-      const f0 = Math.floor(ft), f1 = Math.min(c.frames - 1, f0 + 1), a = ft - f0, R = c.rot, B = c.B;
+      const f0 = Math.floor(ft), f1 = Math.min(c.frames - 1, f0 + 1), a = ft - f0, R2 = c.rot, B = c.B;
       for (let i = 0; i < this.n; i++) {
         if (!this.lodFingers && this.isFinger[i]) continue;
         const k = hi[av.order[i]];
         const o0 = (f0 * B + k) * 4, o1 = (f1 * B + k) * 4;
-        let x1 = R[o1], y1 = R[o1 + 1], z1 = R[o1 + 2], w1 = R[o1 + 3];
-        const x0 = R[o0], y0 = R[o0 + 1], z0 = R[o0 + 2], w0 = R[o0 + 3];
+        let x1 = R2[o1], y1 = R2[o1 + 1], z1 = R2[o1 + 2], w1 = R2[o1 + 3];
+        const x0 = R2[o0], y0 = R2[o0 + 1], z0 = R2[o0 + 2], w0 = R2[o0 + 3];
         if (x0 * x1 + y0 * y1 + z0 * z1 + w0 * w1 < 0) {
           x1 = -x1;
           y1 = -y1;
@@ -7236,9 +7236,9 @@ function tube(rings, segs, closed = true, aFrom = Math.PI, aTo = Math.PI * 3) {
   }
   const asc = rings.length > 1 && rings[1].y > rings[0].y;
   for (let i = 0; i < rings.length - 1; i++) for (let k = 0; k < segs; k++) {
-    const A = i * n + k, B = A + 1, C2 = A + n, D2 = C2 + 1;
-    if (asc) idx.push(A, B, C2, B, D2, C2);
-    else idx.push(A, C2, B, B, C2, D2);
+    const A = i * n + k, B = A + 1, C3 = A + n, D2 = C3 + 1;
+    if (asc) idx.push(A, B, C3, B, D2, C3);
+    else idx.push(A, C3, B, B, C3, D2);
   }
   const g = new THREE13.BufferGeometry();
   g.setAttribute("position", new THREE13.Float32BufferAttribute(pos, 3));
@@ -7470,20 +7470,20 @@ function buildVariant(v) {
       if (sleeveFull) return y > wj.y + 0.02 ? sleeveCol : P.SKIN;
       return P.SKIN;
     };
-    const R = (y, r, b1, b2, w) => ({ cx: sj.x, cz: sj.z, y, rx: r * k, rz: r * k * 0.93, b1: BI[b1], b2: BI[b2], w, part: () => ap(y - 1e-4), back: 1.04 });
+    const R2 = (y, r, b1, b2, w) => ({ cx: sj.x, cz: sj.z, y, rx: r * k, rz: r * k * 0.93, b1: BI[b1], b2: BI[b2], w, part: () => ap(y - 1e-4), back: 1.04 });
     addRaw(tube([
-      R(wj.y - 8e-3, 0.029, "fa" + sd, "ha" + sd, 0.5),
-      R(wj.y + 0.02, 0.031, "fa" + sd, "fa" + sd, 0),
-      R(wj.y + 0.04, 0.033, "fa" + sd, "fa" + sd, 0),
-      R(ej.y - 0.11, 0.043, "fa" + sd, "fa" + sd, 0),
-      R(ej.y - 0.04, 0.045, "fa" + sd, "fa" + sd, 0),
-      R(ej.y, 0.041, "ua" + sd, "fa" + sd, 0.5),
-      R(ej.y + 0.04, 0.043, "ua" + sd, "ua" + sd, 0),
-      R(sj.y - 0.17, 0.049, "ua" + sd, "ua" + sd, 0),
-      R(sj.y - 0.115, 0.051, "ua" + sd, "ua" + sd, 0),
-      R(sj.y - 0.08, 0.054, "ua" + sd, "ua" + sd, 0),
-      R(sj.y - 0.015, 0.058, "ua" + sd, "ua" + sd, 0),
-      R(sj.y + 0.04, 0.05, "chest", "ua" + sd, 0.6)
+      R2(wj.y - 8e-3, 0.029, "fa" + sd, "ha" + sd, 0.5),
+      R2(wj.y + 0.02, 0.031, "fa" + sd, "fa" + sd, 0),
+      R2(wj.y + 0.04, 0.033, "fa" + sd, "fa" + sd, 0),
+      R2(ej.y - 0.11, 0.043, "fa" + sd, "fa" + sd, 0),
+      R2(ej.y - 0.04, 0.045, "fa" + sd, "fa" + sd, 0),
+      R2(ej.y, 0.041, "ua" + sd, "fa" + sd, 0.5),
+      R2(ej.y + 0.04, 0.043, "ua" + sd, "ua" + sd, 0),
+      R2(sj.y - 0.17, 0.049, "ua" + sd, "ua" + sd, 0),
+      R2(sj.y - 0.115, 0.051, "ua" + sd, "ua" + sd, 0),
+      R2(sj.y - 0.08, 0.054, "ua" + sd, "ua" + sd, 0),
+      R2(sj.y - 0.015, 0.058, "ua" + sd, "ua" + sd, 0),
+      R2(sj.y + 0.04, 0.05, "chest", "ua" + sd, 0.6)
     ], 10, true));
     add("sh" + sd, new THREE13.SphereGeometry(f ? 0.047 : 0.055, 14, 10), [0, -0.012, 0], tank ? P.SKIN : sleeveCol);
     add("ha" + sd, RB(f ? 0.06 : 0.07, 0.095, 0.042, 0.02), [0, -0.055, 5e-3], P.SKIN);
@@ -7497,20 +7497,20 @@ function buildVariant(v) {
       if (bottom === "shorts") return y > hj.y - 0.17 ? P.BOTTOM : P.SKIN;
       return P.SKIN;
     };
-    const R = (y, r, b1, b2, w, back = 1) => ({ cx: hj.x, cz: hj.z, y, rx: r * k, rz: r * k * 0.95, b1: BI[b1], b2: BI[b2], w, part: () => lp(y - 1e-4), back });
+    const R2 = (y, r, b1, b2, w, back = 1) => ({ cx: hj.x, cz: hj.z, y, rx: r * k, rz: r * k * 0.95, b1: BI[b1], b2: BI[b2], w, part: () => lp(y - 1e-4), back });
     addRaw(tube([
-      R(aj.y + 0.02, 0.04, "shin" + sd, "ft" + sd, 0.5),
-      R(aj.y + 0.1, 0.043, "shin" + sd, "shin" + sd, 0),
-      R(kj.y - 0.22, 0.056, "shin" + sd, "shin" + sd, 0, 1.12),
-      R(kj.y - 0.11, 0.065, "shin" + sd, "shin" + sd, 0, 1.26),
-      R(kj.y - 0.04, 0.061, "th" + sd, "shin" + sd, 0.85),
-      R(kj.y + 0.02, 0.062, "th" + sd, "shin" + sd, 0.45),
-      R(kj.y + 0.1, 0.071 * hv, "th" + sd, "th" + sd, 0),
-      R(hj.y - 0.2, 0.085 * hv, "th" + sd, "th" + sd, 0),
-      R(hj.y - 0.17, 0.087 * hv, "th" + sd, "th" + sd, 0),
-      R(hj.y - 0.08, 0.094 * hv, "th" + sd, "th" + sd, 0),
-      R(hj.y + 0, 0.098 * hv, "hips", "th" + sd, 0.6),
-      R(hj.y + 0.07, 0.096 * hv, "hips", "hips", 0)
+      R2(aj.y + 0.02, 0.04, "shin" + sd, "ft" + sd, 0.5),
+      R2(aj.y + 0.1, 0.043, "shin" + sd, "shin" + sd, 0),
+      R2(kj.y - 0.22, 0.056, "shin" + sd, "shin" + sd, 0, 1.12),
+      R2(kj.y - 0.11, 0.065, "shin" + sd, "shin" + sd, 0, 1.26),
+      R2(kj.y - 0.04, 0.061, "th" + sd, "shin" + sd, 0.85),
+      R2(kj.y + 0.02, 0.062, "th" + sd, "shin" + sd, 0.45),
+      R2(kj.y + 0.1, 0.071 * hv, "th" + sd, "th" + sd, 0),
+      R2(hj.y - 0.2, 0.085 * hv, "th" + sd, "th" + sd, 0),
+      R2(hj.y - 0.17, 0.087 * hv, "th" + sd, "th" + sd, 0),
+      R2(hj.y - 0.08, 0.094 * hv, "th" + sd, "th" + sd, 0),
+      R2(hj.y + 0, 0.098 * hv, "hips", "th" + sd, 0.6),
+      R2(hj.y + 0.07, 0.096 * hv, "hips", "hips", 0)
     ], 12, true));
     if (v.shoes === "heel") {
       add("ft" + sd, RB(0.075, 0.05, 0.2, 0.02), [0, -0.01, 0.05], P.SHOES);
@@ -9428,27 +9428,27 @@ var STARE_OK = /* @__PURE__ */ new Set(["walk", "idle", "wait", "follow", "stare
 var WALKERS = /* @__PURE__ */ new Set(["walk", "cross", "follow", "goto", "wait"]);
 var UID = 1;
 var _dir = new THREE14.Vector3();
-function ringPoint(cx, cz, R, s) {
-  const P2 = 8 * R;
+function ringPoint(cx, cz, R2, s) {
+  const P2 = 8 * R2;
   s = (s % P2 + P2) % P2;
-  const seg = Math.floor(s / (2 * R)), t = s - seg * 2 * R;
+  const seg = Math.floor(s / (2 * R2)), t = s - seg * 2 * R2;
   switch (seg) {
     case 0:
-      return [cx - R + t, cz - R];
+      return [cx - R2 + t, cz - R2];
     case 1:
-      return [cx + R, cz - R + t];
+      return [cx + R2, cz - R2 + t];
     case 2:
-      return [cx + R - t, cz + R];
+      return [cx + R2 - t, cz + R2];
     default:
-      return [cx - R, cz + R - t];
+      return [cx - R2, cz + R2 - t];
   }
 }
-function ringParam(cx, cz, R, x, z) {
+function ringParam(cx, cz, R2, x, z) {
   const lx = x - cx, lz = z - cz;
-  if (Math.abs(lz + R) <= Math.abs(lx - R) && Math.abs(lz + R) <= Math.abs(lz - R) && Math.abs(lz + R) <= Math.abs(lx + R)) return clamp(lx + R, 0, 2 * R);
-  if (Math.abs(lx - R) <= Math.abs(lz - R) && Math.abs(lx - R) <= Math.abs(lx + R)) return 2 * R + clamp(lz + R, 0, 2 * R);
-  if (Math.abs(lz - R) <= Math.abs(lx + R)) return 4 * R + clamp(R - lx, 0, 2 * R);
-  return 6 * R + clamp(R - lz, 0, 2 * R);
+  if (Math.abs(lz + R2) <= Math.abs(lx - R2) && Math.abs(lz + R2) <= Math.abs(lz - R2) && Math.abs(lz + R2) <= Math.abs(lx + R2)) return clamp(lx + R2, 0, 2 * R2);
+  if (Math.abs(lx - R2) <= Math.abs(lz - R2) && Math.abs(lx - R2) <= Math.abs(lx + R2)) return 2 * R2 + clamp(lz + R2, 0, 2 * R2);
+  if (Math.abs(lz - R2) <= Math.abs(lx + R2)) return 4 * R2 + clamp(R2 - lx, 0, 2 * R2);
+  return 6 * R2 + clamp(R2 - lz, 0, 2 * R2);
 }
 function redLeft(i, j, axis, t) {
   const c = ((t + sigOffset(i, j)) % SIG_CYCLE + SIG_CYCLE) % SIG_CYCLE;
@@ -9931,7 +9931,7 @@ var Ped = class extends Actor {
         }
         dvx = dx * speed + this.avx;
         dvz = dz * speed + this.avz;
-        const R = this.R, P2 = 2 * R, seg = (this.s % P2 + P2) % P2;
+        const R2 = this.R, P2 = 2 * R2, seg = (this.s % P2 + P2) % P2;
         if ((seg < 0.4 || seg > P2 - 0.4) && !this.cornerLock) {
           this.cornerLock = true;
           const r = Math.random();
@@ -11326,7 +11326,7 @@ function buildInterior(u) {
   const lightCol = kind === "store" || kind === "pharmacy" || kind === "laundry" || kind === "electronics" || kind === "gym" ? "#f2f8ff" : "#fff1d6";
   if (!dark) for (let a = -W22 + 2.2; a < W22 - 1.5; a += 3.2) for (let d = 2.4; d < D2 - 1.2; d += 3.4) k.box(a - 0.6, a + 0.6, d - 0.3, d + 0.3, HC - 0.03, HC - 5e-3, lightCol, { layer: "glow", k: 1.15 });
   const back = D2 - 0.12;
-  const R = (a, b) => k.r(a, b);
+  const R2 = (a, b) => k.r(a, b);
   switch (kind) {
     case "store": {
       const ca = dA > 0 ? -W22 + 2.6 : W22 - 2.6;
@@ -11341,7 +11341,7 @@ function buildInterior(u) {
       fridges(k, -W22 + 0.2, W22 - 0.2, back);
       k.box(aEnd - 0.9, aEnd - 0.1, 0.9, 1.6, 0, 1.6, "#3d3f44", { col: true });
       k.box(aEnd - 0.85, aEnd - 0.15, 0.88, 0.9, 0.9, 1.4, "#7ad3ff", { layer: "glow" });
-      for (let i = 0; i < 2; i++) u.spots.push({ a: R(aStart + 1, aEnd - 1), d: 4 + 2.2 * i - 0.75, h: 0, pose: "browse" });
+      for (let i = 0; i < 2; i++) u.spots.push({ a: R2(aStart + 1, aEnd - 1), d: 4 + 2.2 * i - 0.75, h: 0, pose: "browse" });
       break;
     }
     case "liquor": {
@@ -11451,7 +11451,7 @@ function buildInterior(u) {
       for (let y = 1.2; y < 2.9; y += 0.55) {
         k.box(wa, wa + sgn * 0.35, 1.8, back - 1.4, y - 0.03, y, "#2a2a2a");
         k.box(wa + sgn * 0.02, wa + sgn * 0.04, 1.8, back - 1.4, y, y + 0.5, "#ffb35c", { layer: "glow", k: 0.5 });
-        for (let d = 1.9; d < back - 1.5; d += R(0.12, 0.2)) k.cyl(wa + sgn * 0.18, d, 0.04, y, y + R(0.22, 0.34), k.pick(["#2f6b3f", "#5a3a1e", "#7a1f2c", "#c9a46a", "#d6e8f2"]), { seg: 6 });
+        for (let d = 1.9; d < back - 1.5; d += R2(0.12, 0.2)) k.cyl(wa + sgn * 0.18, d, 0.04, y, y + R2(0.22, 0.34), k.pick(["#2f6b3f", "#5a3a1e", "#7a1f2c", "#c9a46a", "#d6e8f2"]), { seg: 6 });
       }
       u.counter = { a: ba + sgn * 0.9, d: D2 * 0.5, side: sgn };
       u.staff = { a: ba - sgn * 0 - sgn * 0.9 + sgn * 0, d: D2 * 0.5 };
@@ -11482,7 +11482,7 @@ function buildInterior(u) {
       for (const a of [-W22 + 1, W22 - 1]) k.box(a - 0.5, a + 0.5, back - 1.4, back - 0.2, 0, 2.2, "#101012", { col: true });
       u.staff = { a: 0, d: back - 0.8 };
       u.counter = null;
-      for (let i = 0; i < 6; i++) u.spots.push({ a: R(-W22 + 2, W22 - 2), d: R(2.5, back - 3.5), h: R(0, 6.28), pose: "dance" });
+      for (let i = 0; i < 6; i++) u.spots.push({ a: R2(-W22 + 2, W22 - 2), d: R2(2.5, back - 3.5), h: R2(0, 6.28), pose: "dance" });
       for (let a = -W22 + 1; a < W22; a += 2.2) k.box(a - 0.06, a + 0.06, D2 * 0.5 - 0.06, D2 * 0.5 + 0.06, HC - 0.4, HC - 0.3, k.pick(["#ff2fd0", "#3dd6ff", "#ffe02f"]), { layer: "glow", k: 2.5 });
       break;
     }
@@ -11491,7 +11491,7 @@ function buildInterior(u) {
         k.box(a - 1.2, a + 1.2, d - 0.03, d + 0.03, 1.6, 1.65, "#c9ccd0");
         k.box(a - 1.2, a - 1.15, d - 0.03, d + 0.03, 0, 1.6, "#c9ccd0");
         k.box(a + 1.15, a + 1.2, d - 0.03, d + 0.03, 0, 1.6, "#c9ccd0");
-        for (let x = a - 1.05; x < a + 1.05; x += 0.13) k.box(x, x + 0.05, d - 0.26, d + 0.26, R(0.75, 0.95), 1.58, k.pick(GARMENT));
+        for (let x = a - 1.05; x < a + 1.05; x += 0.13) k.box(x, x + 0.05, d - 0.26, d + 0.26, R2(0.75, 0.95), 1.58, k.pick(GARMENT));
         k.cols.push({ kind: "box", ...(() => {
           const r = unitAABB(u, a - 1.2, a + 1.2, d - 0.3, d + 0.3);
           return { minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3] };
@@ -11626,7 +11626,7 @@ function buildInterior(u) {
     }
     case "surf": {
       for (let a = -W22 + 0.6; a < W22 - 0.6; a += 0.55) {
-        k.box(a - 0.2, a + 0.2, back - 0.35, back - 0.25, 0.3, R(1.9, 2.6), k.pick(["#3dffd6", "#ff7a3d", "#ffe02f", "#ffffff", "#2d7ac9", "#ff57a8"]));
+        k.box(a - 0.2, a + 0.2, back - 0.35, back - 0.25, 0.3, R2(1.9, 2.6), k.pick(["#3dffd6", "#ff7a3d", "#ffe02f", "#ffffff", "#2d7ac9", "#ff57a8"]));
       }
       k.box(-W22 + 0.2, W22 - 0.2, back - 0.45, back - 0.13, 0, 0.3, "#6b4a33", { col: true });
       for (let a = -W22 + 2; a < W22 - 2; a += 3) {
@@ -11676,7 +11676,7 @@ function buildInterior(u) {
     case "vacant":
     default: {
       for (let i = 0; i < 6; i++) {
-        const a = R(-W22 + 1, W22 - 1), d = R(2, back - 1), s = R(0.4, 0.8);
+        const a = R2(-W22 + 1, W22 - 1), d = R2(2, back - 1), s = R2(0.4, 0.8);
         k.box(a - s / 2, a + s / 2, d - s / 2, d + s / 2, 0, s * 0.8, "#b08a5a", { col: true });
       }
       k.box(-0.5, 0.5, back - 1.4, back - 0.4, 0, 2.2, "#c9a46a");
@@ -12288,7 +12288,7 @@ var Landmarks = class {
   // ---------------- suburban houses ----------------
   houses(b, S, GL, WATER) {
     const rnd = mulberry32(b.seed + 77);
-    const R = (a, c) => a + (c - a) * rnd();
+    const R2 = (a, c) => a + (c - a) * rnd();
     const pk = (arr) => arr[Math.floor(rnd() * arr.length)];
     const L4 = LOT_HALF, y0 = CURB_H;
     const lots = [];
@@ -12311,7 +12311,7 @@ var Landmarks = class {
         return r2;
       };
       const front = lot.side >= 2 ? 22 : 24;
-      const hw = R(9, 12), hd = R(8, 10.5), sb = R(4.5, 6.5), ha = R(-2, 2);
+      const hw = R2(9, 12), hd = R2(8, 10.5), sb = R2(4.5, 6.5), ha = R2(-2, 2);
       const two = rnd() < 0.4, wallH = two ? 6.1 : 3.2;
       const wallCol = new THREE16.Color(pk(PASTEL)), roofCol = rgb2(pk(ROOFS));
       const garLeft = rnd() < 0.5;
@@ -12582,7 +12582,7 @@ var Landmarks = class {
       S.box(x - 0.2, y + 2.6, z - 0.2, x + 2.4, y + 2.8, z + 3.2, kc[k]);
       this.statics.add({ kind: "box", minX: x, maxX: x + 2.2, minZ: z, maxZ: z + 3, minY: y - 0.3, maxY: y + 2.6, building: true });
     }
-    const hz = zB - 22, hy = y + 25, R = 20;
+    const hz = zB - 22, hy = y + 25, R2 = 20;
     for (const s of [-1, 1]) for (const e of [-1, 1]) {
       S.beam([xc + e * 5.2, y, hz + s * 2.4], [xc, hy, hz + s * 1.5], 0.6, "#e9e6df");
       this.statics.add({ kind: "box", minX: xc + e * 5.2 - 0.5, maxX: xc + e * 5.2 + 0.5, minZ: hz + s * 2.4 - 0.5, maxZ: hz + s * 2.4 + 0.5, minY: y - 0.3, maxY: y + 8, building: true });
@@ -12592,14 +12592,14 @@ var Landmarks = class {
     for (const s of [-1.1, 1.1]) {
       for (let k = 0; k < seg; k++) {
         const t0 = k / seg * Math.PI * 2, t1 = (k + 1) / seg * Math.PI * 2;
-        wheel.beam([Math.cos(t0) * R, Math.sin(t0) * R, s], [Math.cos(t1) * R, Math.sin(t1) * R, s], 0.35, "#f2f2f2");
-        const lr = R + 0.35;
+        wheel.beam([Math.cos(t0) * R2, Math.sin(t0) * R2, s], [Math.cos(t1) * R2, Math.sin(t1) * R2, s], 0.35, "#f2f2f2");
+        const lr = R2 + 0.35;
         wglow.box(Math.cos(t0) * lr - 0.24, Math.sin(t0) * lr - 0.24, s - 0.24, Math.cos(t0) * lr + 0.24, Math.sin(t0) * lr + 0.24, s + 0.24, ["#ff4fd8", "#4fe0ff", "#ffe14f"][k % 3]);
       }
       for (let k = 0; k < 24; k++) {
         const t = k / 24 * Math.PI * 2;
-        wheel.beam([0, 0, s], [Math.cos(t) * R, Math.sin(t) * R, s], 0.12, "#d9d9d6");
-        if (k % 2 === 0) wglow.beam([Math.cos(t) * 2, Math.sin(t) * 2, s * 1.08], [Math.cos(t) * (R - 0.4), Math.sin(t) * (R - 0.4), s * 1.08], 0.07, k % 4 ? "#ff7ae0" : "#7ae8ff");
+        wheel.beam([0, 0, s], [Math.cos(t) * R2, Math.sin(t) * R2, s], 0.12, "#d9d9d6");
+        if (k % 2 === 0) wglow.beam([Math.cos(t) * 2, Math.sin(t) * 2, s * 1.08], [Math.cos(t) * (R2 - 0.4), Math.sin(t) * (R2 - 0.4), s * 1.08], 0.07, k % 4 ? "#ff7ae0" : "#7ae8ff");
       }
     }
     wheel.beam([0, 0, -2.2], [0, 0, 2.2], 1, "#9aa0a6");
@@ -12621,7 +12621,7 @@ var Landmarks = class {
     gMesh.frustumCulled = false;
     this.scene.add(gMesh);
     for (let k = 0; k < 16; k++) gond.push(k / 16 * Math.PI * 2);
-    this.anim.push({ type: "wheel", wg, gMesh, gond, R, x: xc, y: hy, z: hz, t: 0 });
+    this.anim.push({ type: "wheel", wg, gMesh, gond, R: R2, x: xc, y: hy, z: hz, t: 0 });
   }
   update(dt) {
     const m = _m4, p = _p2, q = _q4, s = _s2;
@@ -17876,8 +17876,8 @@ var Driver = class {
         tx = w.x;
         tz = w.z;
         const sx = w.x - ax, sz = w.z - az, qx = ax - v.x, qz = az - v.z;
-        const A = sx * sx + sz * sz, B = 2 * (qx * sx + qz * sz), C2 = qx * qx + qz * qz - look * look;
-        const disc = B * B - 4 * A * C2;
+        const A = sx * sx + sz * sz, B = 2 * (qx * sx + qz * sz), C3 = qx * qx + qz * qz - look * look;
+        const disc = B * B - 4 * A * C3;
         if (A > 1e-6 && disc >= 0) {
           const t = (-B + Math.sqrt(disc)) / (2 * A);
           if (t >= 0 && t <= 1) {
@@ -18978,8 +18978,8 @@ var Heli = class {
       }
       const r = 1.2;
       if (this.x + r < o.minX || this.x - r > o.maxX || this.z + r < o.minZ || this.z - r > o.maxZ) {
-        const R = 5.2;
-        if (this.y + 3 > o.minY && this.y + 3 < o.maxY && this.x + R > o.minX && this.x - R < o.maxX && this.z + R > o.minZ && this.z - R < o.maxZ && sp > 2 && !this.destroyed) {
+        const R2 = 5.2;
+        if (this.y + 3 > o.minY && this.y + 3 < o.maxY && this.x + R2 > o.minX && this.x - R2 < o.maxX && this.z + R2 > o.minZ && this.z - R2 < o.maxZ && sp > 2 && !this.destroyed) {
           this.damage(sp * 25 + 60);
           this.x = ox;
           this.z = oz;
@@ -19255,12 +19255,12 @@ var Particles = class {
     this.str[i] = stretch;
   }
   copy(d, s) {
-    const C2 = (arr, k) => {
+    const C3 = (arr, k) => {
       for (let j = 0; j < k; j++) arr[d * k + j] = arr[s * k + j];
     };
-    C2(this.p, 3);
-    C2(this.v, 3);
-    C2(this.c, 3);
+    C3(this.p, 3);
+    C3(this.v, 3);
+    C3(this.c, 3);
     for (const arr of [this.life, this.max, this.s0, this.s1, this.rot, this.rv, this.a0, this.a1, this.drag, this.grav, this.fr, this.str]) arr[d] = arr[s];
   }
   update(dt, camera) {
@@ -22876,10 +22876,10 @@ var Phone = class {
         ${RACES.map((r, i) => `<button class="ph-item" data-act="race" data-i="${i}"><span>${r.name}<small>상금 $${r.reward.toLocaleString("en-US")}</small></span><span>GPS</span></button>`).join("")}
       </div></div>`;
     } else if (p === "radio") {
-      const R = G.audio && G.audio.radio;
+      const R2 = G.audio && G.audio.radio;
       html = this.header("라디오") + `<div class="ph-body"><div class="ph-list">
         <div class="ph-section">차 안에서 R 키로도 변경</div>
-        ${["SUNWAVE 98.5 — 신스웨이브", "PULSE 104.2 — 하우스", "LO-FI COAST 88.1 — 로파이", "라디오 끔"].map((n, i) => `<button class="ph-item ${R && R.station === (i === 3 ? -1 : i) ? "sel" : ""}" data-act="station" data-i="${i === 3 ? -1 : i}"><span>${n}</span></button>`).join("")}
+        ${["SUNWAVE 98.5 — 신스웨이브", "PULSE 104.2 — 하우스", "LO-FI COAST 88.1 — 로파이", "라디오 끔"].map((n, i) => `<button class="ph-item ${R2 && R2.station === (i === 3 ? -1 : i) ? "sel" : ""}" data-act="station" data-i="${i === 3 ? -1 : i}"><span>${n}</span></button>`).join("")}
         <div class="ph-section">음악 볼륨</div>
         <input class="ph-range" type="range" min="0" max="1" step="0.05" id="volMusic" value="${G.settings.music}">
       </div></div>`;
@@ -23028,12 +23028,12 @@ var Phone = class {
         return;
       }
       case "station": {
-        const R = G.audio && G.audio.radio;
-        if (R) {
-          R.station = +b.dataset.i;
-          R.step = 0;
-          R.setOn(R.on || !!P2.vehicle);
-          hud.radioName(R.name());
+        const R2 = G.audio && G.audio.radio;
+        if (R2) {
+          R2.station = +b.dataset.i;
+          R2.step = 0;
+          R2.setOn(R2.on || !!P2.vehicle);
+          hud.radioName(R2.name());
         }
         break;
       }
@@ -23789,8 +23789,8 @@ function vocal(sr, o, seed) {
       const t = Math.min(1, i / vN);
       c = bws.map((bw, k) => {
         const F = (A[k] + (B[k] - A[k]) * t) * (k < 3 ? fm : 1 + (fm - 1) * 0.5);
-        const R = Math.exp(-Math.PI * bw * (o.female ? 1.15 : 1) / sr), th = 2 * Math.PI * F / sr;
-        return [2 * R * Math.cos(th), -R * R, (1 - R * R) * gains[k]];
+        const R2 = Math.exp(-Math.PI * bw * (o.female ? 1.15 : 1) / sr), th = 2 * Math.PI * F / sr;
+        return [2 * R2 * Math.cos(th), -R2 * R2, (1 - R2 * R2) * gains[k]];
       });
     }
     const x = src[i];
@@ -24491,11 +24491,11 @@ var AudioSys = class {
   missionSting() {
     if (!this.ready) return;
     const ctx = this.ctx, t = ctx.currentTime + 0.03, o = this.out();
-    const R = this.radio;
-    if (R && R.on && !R.talking && R.duck) {
-      R.duck(0.08, 0.25);
+    const R2 = this.radio;
+    if (R2 && R2.on && !R2.talking && R2.duck) {
+      R2.duck(0.08, 0.25);
       setTimeout(() => {
-        if (R.on && !R.talking) R.duck(0.55, 1.4);
+        if (R2.on && !R2.talking) R2.duck(0.55, 1.4);
       }, 3400);
     }
     const mf = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -27659,6 +27659,141 @@ var Birds = class {
   }
 };
 
+// src/world/grass.js
+import * as THREE34 from "three";
+var C2 = 6;
+var R = 46;
+var CAP3 = 2e4;
+var PER = 40;
+function bladeTexture() {
+  const W3 = 128, H = 128;
+  const c = document.createElement("canvas");
+  c.width = W3;
+  c.height = H;
+  const g = c.getContext("2d");
+  g.clearRect(0, 0, W3, H);
+  const rnd = mulberry32(31);
+  for (let i = 0; i < 46; i++) {
+    const x = 6 + rnd() * (W3 - 12), h = H * (0.45 + rnd() * 0.55), lean = (rnd() - 0.5) * 26, w = 2.2 + rnd() * 2.2;
+    const k = 0.75 + rnd() * 0.4;
+    const grd = g.createLinearGradient(0, H, 0, H - h);
+    grd.addColorStop(0, `rgb(${Math.round(72 * k)},${Math.round(108 * k)},${Math.round(40 * k)})`);
+    grd.addColorStop(1, `rgb(${Math.round(132 * k)},${Math.round(165 * k)},${Math.round(72 * k)})`);
+    g.fillStyle = grd;
+    g.beginPath();
+    g.moveTo(x - w, H);
+    g.quadraticCurveTo(x + lean * 0.3, H - h * 0.6, x + lean, H - h);
+    g.quadraticCurveTo(x + lean * 0.3 + w * 0.3, H - h * 0.6, x + w, H);
+    g.fill();
+  }
+  const t = new THREE34.CanvasTexture(c);
+  t.colorSpace = THREE34.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+function tuftGeo() {
+  const pos = [], uv = [], nor = [];
+  for (let k = 0; k < 3; k++) {
+    const a = k / 3 * Math.PI, cx = Math.cos(a) * 0.35, cz = Math.sin(a) * 0.35;
+    const q = [[-cx, 0, -cz, 0, 0], [cx, 0, cz, 1, 0], [cx, 0.42, cz, 1, 1], [-cx, 0, -cz, 0, 0], [cx, 0.42, cz, 1, 1], [-cx, 0.42, -cz, 0, 1]];
+    for (const [x, y, z, u, v] of q) {
+      pos.push(x, y, z);
+      uv.push(u, v);
+      nor.push(0, 1, 0);
+    }
+  }
+  const g = new THREE34.BufferGeometry();
+  g.setAttribute("position", new THREE34.Float32BufferAttribute(pos, 3));
+  g.setAttribute("uv", new THREE34.Float32BufferAttribute(uv, 2));
+  g.setAttribute("normal", new THREE34.Float32BufferAttribute(nor, 3));
+  return g;
+}
+var Grass = class {
+  constructor(scene, blocks, statics) {
+    this.blocks = blocks;
+    this.statics = statics;
+    const m = new THREE34.MeshStandardMaterial({ map: bladeTexture(), alphaTest: 0.45, side: THREE34.DoubleSide, roughness: 0.9, color: 16777215 });
+    this.mat = atmoMat(m, "grass", (sh) => {
+      sh.uniforms.uGrassC = this.uC;
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform float uWind;\nuniform vec3 uGrassC;").replace("#include <begin_vertex>", `#include <begin_vertex>
+          {
+            vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]);
+            float d = length(ip.xz - uGrassC.xz);
+            float grow = 1.0 - smoothstep(${(R - 14).toFixed(1)}, ${(R - 4).toFixed(1)}, d);
+            transformed.y *= grow;
+            float k = position.y * position.y * 0.9 * uWind;
+            float ph = uTime * 1.9 + ip.x * 0.35 + ip.z * 0.27;
+            transformed.x += sin(ph) * k * 0.35;
+            transformed.z += cos(ph * 0.8) * k * 0.22;
+          }`);
+    });
+    this.uC = { value: new THREE34.Vector3() };
+    this.mesh = new THREE34.InstancedMesh(tuftGeo(), this.mat, CAP3);
+    this.mesh.count = 0;
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = false;
+    this.mesh.receiveShadow = true;
+    scene.add(this.mesh);
+    this.cell = null;
+  }
+  blockAt(x, z) {
+    const bx = Math.floor(x / CELL), bz = Math.floor(z / CELL);
+    if (bx < -N || bx >= N || bz < -N || bz >= N) return null;
+    return this.blocks[(bx + N) * 2 * N + (bz + N)];
+  }
+  // the lawn of a park block (the ground shader's path pattern, the lake, the pavement ring)
+  lawn(x, z) {
+    const b = this.blockAt(x, z);
+    if (!b || b.type !== BT.PARK) return false;
+    const lx = x - b.cx, lz = z - b.cz;
+    if (Math.max(Math.abs(lx), Math.abs(lz)) > 36.6) return false;
+    const L4 = Math.hypot(lx, lz);
+    let path = Math.min(Math.min(Math.abs(lx - lz), Math.abs(lx + lz)) / 1.41, Math.abs(L4 - 21));
+    path = Math.min(path, Math.min(Math.abs(lx), Math.abs(lz)) + (L4 >= 14 ? 100 : 0));
+    if (path < 1.9) return false;
+    if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 2.5) return false;
+    return true;
+  }
+  clear(x, z) {
+    for (const o of this.statics.query(x - 1.5, z - 1.5, x + 1.5, z + 1.5)) {
+      const hit = o.kind === "cyl" ? Math.hypot(o.x - x, o.z - z) < o.r + 0.35 : x + 0.35 > o.minX && x - 0.35 < o.maxX && z + 0.35 > o.minZ && z - 0.35 < o.maxZ;
+      if (hit) return false;
+    }
+    return true;
+  }
+  rebuild(cx, cz) {
+    const m = new THREE34.Matrix4(), q = new THREE34.Quaternion(), s = new THREE34.Vector3(), p = new THREE34.Vector3(), up = new THREE34.Vector3(0, 1, 0);
+    let n = 0;
+    const r = Math.ceil(R / C2);
+    for (let i = -r; i <= r && n < CAP3; i++) for (let j = -r; j <= r && n < CAP3; j++) {
+      const gx = cx + i, gz = cz + j;
+      const x0 = gx * C2, z0 = gz * C2;
+      if (Math.hypot(x0 + C2 / 2 - this.uC.value.x, z0 + C2 / 2 - this.uC.value.z) > R + C2) continue;
+      if (!this.lawn(x0 + C2 / 2, z0 + C2 / 2) && !this.lawn(x0, z0) && !this.lawn(x0 + C2, z0 + C2) && !this.lawn(x0 + C2, z0) && !this.lawn(x0, z0 + C2)) continue;
+      const rnd = mulberry32(gx * 73856093 ^ gz * 19349663);
+      for (let k = 0; k < PER && n < CAP3; k++) {
+        const x = x0 + rnd() * C2, z = z0 + rnd() * C2;
+        const yaw = rnd() * 6.28, sc = 0.7 + rnd() * 0.7, sy = 0.7 + rnd() * 0.8;
+        if (!this.lawn(x, z) || !this.clear(x, z)) continue;
+        q.setFromAxisAngle(up, yaw);
+        m.compose(p.set(x, groundHeight(x, z) - 0.02, z), q, s.set(sc, sc * sy, sc));
+        this.mesh.setMatrixAt(n++, m);
+      }
+    }
+    this.mesh.count = n;
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+  update(cam) {
+    this.uC.value.set(cam.x, 0, cam.z);
+    const cx = Math.floor(cam.x / C2), cz = Math.floor(cam.z / C2);
+    const key = cx + "," + cz;
+    if (key !== this.cell) {
+      this.cell = key;
+      this.rebuild(cx, cz);
+    }
+  }
+};
+
 // src/ui/wheel.js
 var R_OUT = 190;
 var R_IN = 78;
@@ -27869,11 +28004,11 @@ function updateTitleCamera(dt) {
 var fpsAcc = 0;
 var fpsN = 0;
 var fpsT = 0;
-var clock = new THREE34.Clock();
-var focus = new THREE34.Vector3();
+var clock = new THREE35.Clock();
+var focus = new THREE35.Vector3();
 var frameErrors = 0;
-var _cutV = new THREE34.Vector3();
-var _sunV = new THREE34.Vector3();
+var _cutV = new THREE35.Vector3();
+var _sunV = new THREE35.Vector3();
 function updateCutCam(dt) {
   const c = G.cutCam, cam = G.camera;
   _cutV.set(c.pos[0], c.pos[1], c.pos[2]);
@@ -27918,8 +28053,8 @@ function frameInner() {
   const raw = G.__fixedDt || realDt;
   G.rawDt = raw;
   G.time += raw;
-  const R = G.renderer;
-  R.r.info.reset();
+  const R2 = G.renderer;
+  R2.r.info.reset();
   handleUIKeys();
   if (G.wheel) G.wheel.update(raw);
   const sim = !G.paused;
@@ -27967,13 +28102,14 @@ function frameInner() {
   G.fleet.sync(G.camera, dt);
   G.fx.update(dt, G.camera);
   if (G.birds) G.birds.update(dt, G.camera.position);
+  if (G.grass) G.grass.update(G.camera.position);
   if (G.propModels) G.propModels.update(G.camera.position);
   if (G.mode === "play") {
     G.hud.update(raw);
     if (G.calls) G.calls.update(raw);
   }
   if (G.audio) G.audio.update(raw);
-  const gu = R.gradeU;
+  const gu = R2.gradeU;
   gu.uExposure.value = G.atmos.exposure;
   {
     const v = G.player && G.player.vehicle;
@@ -27984,31 +28120,31 @@ function frameInner() {
   gu.uShTint.value.setRGB(0.97 - nt * 0.07, 1 - nt * 0.04, 1.03 + nt * 0.11);
   gu.uHiTint.value.setRGB(1.06 + nt * 0.06, 1 - nt * 0.02, 0.92);
   gu.uWater.value = G.cam.underwater ? 1 : 0;
-  if (R.shafts) {
+  if (R2.shafts) {
     const sd = G.atmos.sunDir, cam = G.camera;
     _sunV.copy(sd).multiplyScalar(1e3).add(cam.position).project(cam);
     const facing = -(cam.matrixWorld.elements[8] * sd.x + cam.matrixWorld.elements[9] * sd.y + cam.matrixWorld.elements[10] * sd.z);
     const low = 1 - smoothstep(0.25, 0.75, sd.y);
     const onScreen = 1 - smoothstep(1, 1.6, Math.max(Math.abs(_sunV.x), Math.abs(_sunV.y)));
     const clear = 1 - Math.min(1, (G.atmos.w && G.atmos.w.dark || 0) * 1.4);
-    R.shafts.strength = sd.y > -0.02 && facing > 0 && !G.cam.underwater ? smoothstep(0, 0.5, facing) * onScreen * (0.35 + 0.65 * low) * smoothstep(-0.02, 0.08, sd.y) * clear * 1.4 : 0;
-    R.shafts.mat.uniforms.uSun.value.set(_sunV.x * 0.5 + 0.5, _sunV.y * 0.5 + 0.5);
+    R2.shafts.strength = sd.y > -0.02 && facing > 0 && !G.cam.underwater ? smoothstep(0, 0.5, facing) * onScreen * (0.35 + 0.65 * low) * smoothstep(-0.02, 0.08, sd.y) * clear * 1.4 : 0;
+    R2.shafts.mat.uniforms.uSun.value.set(_sunV.x * 0.5 + 0.5, _sunV.y * 0.5 + 0.5);
     gu.uRayCol.value.copy(G.atmos.sun.color).multiplyScalar(0.6);
   }
-  R.render();
+  R2.render();
   G.input.endFrame();
   fpsAcc += raw;
   fpsN++;
   fpsT += raw;
   if (fpsT > 0.5) {
     G.fps = fpsN / fpsAcc;
-    if (G.settings.showFps || location.hash === "#fps") $2("fpsMeter").textContent = `${G.fps.toFixed(0)} fps · ${R.r.info.render.calls} draws · ${(R.r.info.render.triangles / 1e6).toFixed(2)}M tris`;
+    if (G.settings.showFps || location.hash === "#fps") $2("fpsMeter").textContent = `${G.fps.toFixed(0)} fps · ${R2.r.info.render.calls} draws · ${(R2.r.info.render.triangles / 1e6).toFixed(2)}M tris`;
     fpsAcc = 0;
     fpsN = 0;
     fpsT = 0;
   }
 }
-function warmUp(R, scene, camera) {
+function warmUp(R2, scene, camera) {
   const objs = [], hidden = [];
   scene.traverse((o) => {
     if (o.isMesh || o.isPoints || o.isLine || o.isSprite) {
@@ -28021,11 +28157,11 @@ function warmUp(R, scene, camera) {
       o.visible = true;
     }
   });
-  const rt = new THREE34.WebGLRenderTarget(320, 180, { type: THREE34.HalfFloatType });
-  R.r.shadowMap.needsUpdate = true;
-  R.r.setRenderTarget(rt);
-  R.r.render(scene, camera);
-  R.r.setRenderTarget(null);
+  const rt = new THREE35.WebGLRenderTarget(320, 180, { type: THREE35.HalfFloatType });
+  R2.r.shadowMap.needsUpdate = true;
+  R2.r.setRenderTarget(rt);
+  R2.r.render(scene, camera);
+  R2.r.setRenderTarget(null);
   rt.dispose();
   for (const [o, fc, vis, cnt] of objs) {
     o.frustumCulled = fc;
@@ -28083,15 +28219,15 @@ async function boot() {
   G.q = QUALITY[G.settings.quality] || QUALITY.high;
   for (const b of document.querySelectorAll("#qualityChips .chip")) b.setAttribute("aria-pressed", String(b.dataset.q === G.q.id));
   const app = $2("app");
-  const R = new Renderer(app);
-  R.r.info.autoReset = false;
-  const scene = new THREE34.Scene();
-  const camera = new THREE34.PerspectiveCamera(G.settings.fov, window.innerWidth / window.innerHeight, 0.3, 24e3);
-  G.renderer = R;
+  const R2 = new Renderer(app);
+  R2.r.info.autoReset = false;
+  const scene = new THREE35.Scene();
+  const camera = new THREE35.PerspectiveCamera(G.settings.fov, window.innerWidth / window.innerHeight, 0.3, 24e3);
+  G.renderer = R2;
   G.scene = scene;
   G.camera = camera;
-  R.setup(scene, camera, G.q);
-  G.input = new Input(R.r.domElement);
+  R2.setup(scene, camera, G.q);
+  G.input = new Input(R2.r.domElement);
   G.input.onUnlock = () => {
     if (G.mode === "play" && !G.uiOpen) G.openUI("pause");
   };
@@ -28100,14 +28236,14 @@ async function boot() {
   window.__DRS = drs;
   window.__frame = () => frame();
   window.__shot = async (name = "shot", w = 1280, h = 720) => {
-    const r = R.r;
+    const r = R2.r;
     r.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    R.composer.setSize(w, h);
-    R.render();
+    R2.composer.setSize(w, h);
+    R2.render();
     const url = r.domElement.toDataURL("image/jpeg", 0.86);
-    R.resize();
+    R2.resize();
     await fetch("/__shot?name=" + encodeURIComponent(name), { method: "POST", body: url });
     return url.length;
   };
@@ -28123,7 +28259,7 @@ async function boot() {
     ]);
   } catch (e) {
   }
-  G.atmos = new Atmosphere(scene, R.r);
+  G.atmos = new Atmosphere(scene, R2.r);
   G.atmos.setQuality(G.q);
   const world = new World(scene);
   G.world = world;
@@ -28148,6 +28284,7 @@ async function boot() {
   G.fx = new FX(scene);
   G.fx.setQuality(G.q);
   G.birds = new Birds(scene, world.blocks, world.statics);
+  G.grass = G.q.msaa ? new Grass(scene, world.blocks, world.statics) : null;
   G.fleet = new Fleet(scene);
   G.helis = new Helis(scene);
   G.weapons = new Weapons(scene);
@@ -28180,7 +28317,7 @@ async function boot() {
   setLoad(0.86, "셰이더를 컴파일하는 중");
   await nextFrame();
   G.fleet.sync(camera);
-  R.r.compile(scene, camera);
+  R2.r.compile(scene, camera);
   setLoad(0.93, "도시 전체를 그래픽 카드에 올리는 중");
   await nextFrame();
   const warmExtra = [];
@@ -28193,9 +28330,9 @@ async function boot() {
         if (i >= 0) G.helis.list.splice(i, 1);
       }
     });
-    const box2 = new THREE34.BoxGeometry(0.1, 0.1, 0.1);
-    const dummies = [new THREE34.MeshStandardMaterial(), new THREE34.MeshStandardMaterial({ emissive: 3355443, emissiveIntensity: 0.4 }), new THREE34.MeshBasicMaterial({ transparent: true, opacity: 0.2, depthWrite: false }), new THREE34.MeshBasicMaterial()].map((m) => {
-      const d = new THREE34.Mesh(box2, m);
+    const box2 = new THREE35.BoxGeometry(0.1, 0.1, 0.1);
+    const dummies = [new THREE35.MeshStandardMaterial(), new THREE35.MeshStandardMaterial({ emissive: 3355443, emissiveIntensity: 0.4 }), new THREE35.MeshBasicMaterial({ transparent: true, opacity: 0.2, depthWrite: false }), new THREE35.MeshBasicMaterial()].map((m) => {
+      const d = new THREE35.Mesh(box2, m);
       d.position.set(0, -50, 0);
       scene.add(d);
       return d;
@@ -28218,7 +28355,7 @@ async function boot() {
     console.warn("warm extras failed", e);
   }
   try {
-    warmUp(R, scene, camera);
+    warmUp(R2, scene, camera);
   } catch (e) {
     console.warn("warm-up failed", e);
   }
@@ -28274,15 +28411,15 @@ async function boot() {
   $2("resumeBtn").addEventListener("click", () => G.closeUI());
   $2("pausePhoneBtn").addEventListener("click", () => G.openUI("phone"));
   for (const b of document.querySelectorAll("#qualityChips .chip")) b.addEventListener("click", () => G.setQuality(b.dataset.q));
-  R.r.domElement.addEventListener("click", () => {
+  R2.r.domElement.addEventListener("click", () => {
     if (G.mode === "play" && !G.uiOpen && !G.input.locked) G.input.lock();
   });
-  R.r.setAnimationLoop(frame);
-  R.r.domElement.addEventListener("webglcontextlost", (e) => {
+  R2.r.setAnimationLoop(frame);
+  R2.r.domElement.addEventListener("webglcontextlost", (e) => {
     e.preventDefault();
     if (G.hud) G.hud.big("그래픽 장치 재시작 중", "잠시만 기다려 주세요", "", 6);
   }, false);
-  R.r.domElement.addEventListener("webglcontextrestored", () => {
+  R2.r.domElement.addEventListener("webglcontextrestored", () => {
     location.reload();
   }, false);
 }

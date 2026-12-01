@@ -30,6 +30,7 @@ import { Theme } from './audio/theme.js';
 import { loadPeople, PEOPLE, RealBody, AVATARS } from './actors/realbody.js';
 import { loadPropModels, PropModels } from './world/propmodels.js';
 import { Birds } from './fx/birds.js';
+import { Grass } from './world/grass.js';
 import { WeaponWheel } from './ui/wheel.js';
 
 const $ = (id) => document.getElementById(id);
@@ -198,6 +199,7 @@ function frameInner() {
   G.fleet.sync(G.camera, dt);
   G.fx.update(dt, G.camera);
   if (G.birds) G.birds.update(dt, G.camera.position);
+  if (G.grass) G.grass.update(G.camera.position);
   if (G.propModels) G.propModels.update(G.camera.position);
   if (G.mode === 'play') { G.hud.update(raw); if (G.calls) G.calls.update(raw); }
   if (G.audio) G.audio.update(raw);
@@ -363,6 +365,7 @@ async function boot() {
   await nextFrame();
   G.fx = new FX(scene); G.fx.setQuality(G.q);
   G.birds = new Birds(scene, world.blocks, world.statics);
+  G.grass = G.q.msaa ? new Grass(scene, world.blocks, world.statics) : null; // (high / ultra)
   G.fleet = new Fleet(scene);
   G.helis = new Helis(scene);
   G.weapons = new Weapons(scene);

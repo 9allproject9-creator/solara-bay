@@ -448,6 +448,8 @@ export class Fleet {
     const beamMat = new THREE.MeshBasicMaterial({ map: makeBeamTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: new THREE.Color(1.0, 0.86, 0.62), polygonOffset: true, polygonOffsetFactor: -3 });
     this.beams = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5), atmoMat(beamMat, 'beam'), MAXV);
     this.beams.count = 0; this.beams.frustumCulled = false; this.beams.renderOrder = 3;
+    this.beams.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAXV * 3).fill(1), 3);
+    this.beams.instanceColor.setUsage(THREE.DynamicDrawUsage);
     scene.add(this.beams);
     // player headlights (real lights, no shadows)
     this.head = [new THREE.SpotLight(0xffe2b8, 0, 70, 0.42, 0.55, 1.4), new THREE.SpotLight(0xffe2b8, 0, 70, 0.42, 0.55, 1.4)];
@@ -589,7 +591,7 @@ export class Fleet {
   // write instance transforms
   sync(camera, dt = 0.016) {
     this.drivers.update(dt, camera.position.x, camera.position.z);
-    const night = ATMO.uLampI.value;
+    const night = ATMO.uLampI.value, wet = ATMO.uWet.value;
     const lightsOnBase = night > 0.15 || (G.atmos && G.atmos.w.dark > 0.45);
     let wi = 0, bi = 0, beam = 0, bustN = 0;
     const cx = camera.position.x, cz = camera.position.z;
@@ -684,11 +686,26 @@ export class Fleet {
         if (v.lightsOn && !v.airborne) {
           const dx = v.x - cx, dz = v.z - cz;
           if (dx * dx + dz * dz < 250 * 250) {
+            // on wet asphalt the headlight glare runs much farther ahead
             const [bx, bz] = v.local(0, v.halfL);
             _p.set(bx, groundHeight(bx, bz) + 0.04, bz);
-            _m2.compose(_p, _q, _s.set(8.5, 1, 26));
+            _m2.compose(_p, _q, _s.set(8.5, 1, 26 * (1 + wet * 0.6)));
             _s.set(1, 1, 1);
+            this.beams.setColorAt(beam, _c.setRGB(1.0 + wet * 0.5, 0.9 + wet * 0.45, 0.72 + wet * 0.36));
             this.beams.setMatrixAt(beam++, _m2);
+            // and the tail lights smear red behind the car (brighter while braking)
+            // (a thin streak under each lamp, running toward the viewer as a reflection does)
+            const br = (v.braking ? 0.7 : 0.26) * wet;
+            for (const sx of [-0.36, 0.36]) {
+              if (wet <= 0.1 || v.lightsBrokenR || beam >= this.beams.instanceMatrix.count - 1) break;
+              const [tx, tz] = v.local(sx * v.spec.W, -v.halfL);
+              _p.set(tx, groundHeight(tx, tz) + 0.045, tz);
+              _e.set(0, Math.atan2(cx - tx, cz - tz), 0); _qT.setFromEuler(_e);
+              _m2.compose(_p, _qT, _s.set(0.6, 1, 6.5 * wet));
+              _s.set(1, 1, 1);
+              this.beams.setColorAt(beam, _c.setRGB(1.1 * br, 0.05 * br, 0.035 * br));
+              this.beams.setMatrixAt(beam++, _m2);
+            }
           }
         }
         if (v.driver === 'player') player = v;
@@ -717,9 +734,10 @@ export class Fleet {
     this.tires.instanceMatrix.needsUpdate = true; this.rims.instanceMatrix.needsUpdate = true;
     this.blobs.count = bi; this.blobs.instanceMatrix.needsUpdate = true;
     this.beams.count = beam; this.beams.instanceMatrix.needsUpdate = true;
+    if (this.beams.instanceColor) this.beams.instanceColor.needsUpdate = true;
     this.beams.material.opacity = 1;
     this.beams.visible = beam > 0;
-    this.beams.material.color.setRGB(1.0 * night * 1.25, 0.9 * night * 1.25, 0.72 * night * 1.25);
+    this.beams.material.color.setScalar(night * 1.25);
 
     // player headlights
     const on = player && player.lightsOn;
@@ -748,4 +766,4 @@ export class Fleet {
 const _X = new THREE.Vector3(1, 0, 0);
 const _dm = new THREE.Matrix4(), _dr = new THREE.Matrix4(), _dt = new THREE.Matrix4();
 const _wq = new THREE.Quaternion();
-const _FLIP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+const _FLIP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI), _qT = new THREE.Quaternion();

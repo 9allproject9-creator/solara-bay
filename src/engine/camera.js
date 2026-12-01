@@ -141,7 +141,9 @@ export class CameraRig {
 
     this.fov = damp(this.fov, fovTarget, 6, dt);
     this.cam.fov = this.fov;
-    this.cam.near = this.cockpit ? 0.06 : 0.3;
+    // pushed in against a wall the camera sits right at the shoulder: a closer near plane keeps it from slicing
+    // open the jacket
+    this.cam.near = this.cockpit ? 0.06 : !veh && this.curDist < 1.6 ? 0.08 : 0.3;
     this.cam.updateProjectionMatrix();
     const tip = Math.min(1, (p.tipsy || 0) / 80);
     if (tip > 0.01) { const t = G.time; look.x += Math.sin(t * 0.9) * 1.6 * tip; look.y += Math.sin(t * 1.3) * 0.8 * tip; look.z += Math.cos(t * 0.7) * 1.6 * tip; }

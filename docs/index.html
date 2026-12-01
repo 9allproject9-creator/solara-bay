@@ -14378,7 +14378,7 @@ var CameraRig = class {
     pos.y = Math.max(pos.y, gy + 0.3);
     this.fov = damp(this.fov, fovTarget, 6, dt);
     this.cam.fov = this.fov;
-    this.cam.near = this.cockpit ? 0.06 : 0.3;
+    this.cam.near = this.cockpit ? 0.06 : !veh && this.curDist < 1.6 ? 0.08 : 0.3;
     this.cam.updateProjectionMatrix();
     const tip = Math.min(1, (p.tipsy || 0) / 80);
     if (tip > 0.01) {

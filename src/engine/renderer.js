@@ -100,6 +100,57 @@ class AOPass extends Pass {
   dispose() { this.rt.dispose(); this.aoMat.dispose(); this.compMat.dispose(); this.quad.dispose(); }
 }
 
+// Sun shafts: at quarter resolution, each pixel marches toward the sun's spot on screen and adds up the sky it
+// passes (depth at the far plane); buildings, trees and cars in between cut the light into rays. Rendered into its
+// own target (the scene buffers are left alone, so the AO pass after it still finds its depth); the grade pass
+// adds it in sun colour. Needs the depth texture (AO-capable qualities).
+class SunShaftPass extends Pass {
+  constructor() {
+    super();
+    this.needsSwap = false;
+    this.rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 } },
+      vertexShader: FSV, depthTest: false, depthWrite: false,
+      fragmentShader: /* glsl */`
+        uniform sampler2D tDiffuse, tDepth; uniform vec2 uSun; uniform float uAspect;
+        varying vec2 vUv;
+        float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+        void main(){
+          vec2 d = (uSun - vUv);
+          float len = length(d * vec2(uAspect, 1.0));
+          const int N = 24;
+          vec2 st = d * min(1.0, 0.9 / max(len, 1e-3)) / float(N);
+          vec2 p = vUv + st * h12(gl_FragCoord.xy);
+          float acc = 0.0, w = 1.0;
+          for (int i = 0; i < N; i++) {
+            float sky = step(0.99999, texture2D(tDepth, p).r);
+            vec3 c = texture2D(tDiffuse, p).rgb;
+            acc += sky * min(dot(c, vec3(0.3333)), 4.0) * w;
+            w *= 0.935;
+            p += st;
+          }
+          // brightest near the sun, fading out across the frame
+          float fall = exp(-len * 1.7);
+          gl_FragColor = vec4(vec3(acc / float(N) * fall), 1.0);
+        }`,
+    });
+    this.quad = new FullScreenQuad(this.mat);
+    this.strength = 0;
+  }
+  setSize(w, h) { this.rt.setSize(Math.max(2, Math.floor(w / 4)), Math.max(2, Math.floor(h / 4))); this.mat.uniforms.uAspect.value = w / Math.max(1, h); }
+  render(renderer, writeBuffer, readBuffer) {
+    const depth = readBuffer.depthTexture;
+    if (!depth || this.strength < 0.03) { this.active = false; return; }
+    this.active = true;
+    this.mat.uniforms.tDiffuse.value = readBuffer.texture;
+    this.mat.uniforms.tDepth.value = depth;
+    renderer.setRenderTarget(this.rt);
+    this.quad.render(renderer);
+  }
+  dispose() { this.rt.dispose(); this.mat.dispose(); this.quad.dispose(); }
+}
+
 // Replaces NaN / Inf pixels before bloom: one bad pixel would otherwise be smeared over half the screen.
 const SanitizeShader = {
   uniforms: { tDiffuse: { value: null } },
@@ -135,14 +186,18 @@ const GradeShader = {
     uDesat: { value: 0 },
     uWater: { value: 0 },
     uSpeedBlur: { value: 0 },
+    tRays: { value: null },
+    uRays: { value: 0 },
+    uRayCol: { value: new THREE.Color(1, 0.8, 0.55) },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
     void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */`
     uniform sampler2D tDiffuse;
-    uniform float uExposure, uSat, uContrast, uVignette, uDamage, uGrain, uTime, uCA, uFlash, uDesat, uWater, uSpeedBlur;
-    uniform vec3 uTint, uShTint, uHiTint;
+    uniform float uExposure, uSat, uContrast, uVignette, uDamage, uGrain, uTime, uCA, uFlash, uDesat, uWater, uSpeedBlur, uRays;
+    uniform vec3 uTint, uShTint, uHiTint, uRayCol;
+    uniform sampler2D tRays;
     varying vec2 vUv;
     float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
     void main(){
@@ -163,6 +218,7 @@ const GradeShader = {
         for (int i = 1; i <= 8; i++) { float w = 1.0 - float(i) / 10.0; acc += texture2D(tDiffuse, uv - dir * k * 0.022 * float(i)).rgb * w; wsum += w; }
         c = mix(c, acc / wsum, smoothstep(0.0, 0.15, k));
       }
+      if (uRays > 0.001) c += texture2D(tRays, vUv).rgb * uRayCol * uRays;
       c *= uExposure * uTint;
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c *= mix(uShTint, vec3(1.0), smoothstep(0.02, 0.45, l));
@@ -219,6 +275,8 @@ export class Renderer {
     if (q.ao) { rt.depthTexture = new THREE.DepthTexture(this.size.x, this.size.y); rt.depthTexture.type = THREE.UnsignedIntType; }
     const c = new EffectComposer(this.r, rt);
     c.addPass(new RenderPass(this.scene, this.camera));
+    this.shafts = null;
+    if (q.ao) { this.shafts = new SunShaftPass(); c.addPass(this.shafts); }
     // (right after the scene render: the depth it reads is on the buffer the scene was just drawn into)
     this.ao = null;
     if (q.ao && G.settings.ao !== false) { this.ao = new AOPass(this.camera); c.addPass(this.ao); }
@@ -271,6 +329,9 @@ export class Renderer {
 
   render() {
     this.grade.uniforms.uTime.value = G.time;
+    const sh = this.shafts;
+    this.grade.uniforms.uRays.value = sh && sh.active !== false ? sh.strength : 0;
+    if (sh) this.grade.uniforms.tRays.value = sh.rt.texture;
     this.composer.render();
   }
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import './engine/shaderlib.js';
 import { G } from './core/state.js';
+import { smoothstep } from './core/math.js';
 import { QUALITY, CONTROLS } from './core/config.js';
 import { Renderer } from './engine/renderer.js';
 import { Atmosphere } from './engine/atmosphere.js';
@@ -117,7 +118,7 @@ const clock = new THREE.Clock();
 const focus = new THREE.Vector3();
 let frameErrors = 0;
 // cutscene camera: glide to the shot and hold it
-const _cutV = new THREE.Vector3();
+const _cutV = new THREE.Vector3(), _sunV = new THREE.Vector3();
 function updateCutCam(dt) {
   const c = G.cutCam, cam = G.camera;
   _cutV.set(c.pos[0], c.pos[1], c.pos[2]);
@@ -211,6 +212,18 @@ function frameInner() {
   gu.uShTint.value.setRGB(0.97 - nt * 0.07, 1.0 - nt * 0.04, 1.03 + nt * 0.11);
   gu.uHiTint.value.setRGB(1.06 + nt * 0.06, 1.0 - nt * 0.02, 0.92);
   gu.uWater.value = G.cam.underwater ? 1 : 0;
+  // sun shafts: strongest with a low sun in front of the camera, none at night, under cloud or underwater
+  if (R.shafts) {
+    const sd = G.atmos.sunDir, cam = G.camera;
+    _sunV.copy(sd).multiplyScalar(1000).add(cam.position).project(cam);
+    const facing = -(cam.matrixWorld.elements[8] * sd.x + cam.matrixWorld.elements[9] * sd.y + cam.matrixWorld.elements[10] * sd.z);
+    const low = 1 - smoothstep(0.25, 0.75, sd.y);
+    const onScreen = 1 - smoothstep(1.0, 1.6, Math.max(Math.abs(_sunV.x), Math.abs(_sunV.y)));
+    const clear = 1 - Math.min(1, ((G.atmos.w && G.atmos.w.dark) || 0) * 1.4);
+    R.shafts.strength = sd.y > -0.02 && facing > 0 && !G.cam.underwater ? smoothstep(0.0, 0.5, facing) * onScreen * (0.35 + 0.65 * low) * smoothstep(-0.02, 0.08, sd.y) * clear * 1.4 : 0;
+    R.shafts.mat.uniforms.uSun.value.set(_sunV.x * 0.5 + 0.5, _sunV.y * 0.5 + 0.5);
+    gu.uRayCol.value.copy(G.atmos.sun.color).multiplyScalar(0.6);
+  }
   R.render();
   G.input.endFrame();
 

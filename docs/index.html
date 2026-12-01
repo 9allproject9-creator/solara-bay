@@ -1225,6 +1225,67 @@ var AOPass = class extends Pass {
     this.quad.dispose();
   }
 };
+var SunShaftPass = class extends Pass {
+  constructor() {
+    super();
+    this.needsSwap = false;
+    this.rt = new THREE3.WebGLRenderTarget(2, 2, { type: THREE3.HalfFloatType, depthBuffer: false });
+    this.mat = new THREE3.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uSun: { value: new THREE3.Vector2(0.5, 0.5) }, uAspect: { value: 1 } },
+      vertexShader: FSV,
+      depthTest: false,
+      depthWrite: false,
+      fragmentShader: (
+        /* glsl */
+        `
+        uniform sampler2D tDiffuse, tDepth; uniform vec2 uSun; uniform float uAspect;
+        varying vec2 vUv;
+        float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+        void main(){
+          vec2 d = (uSun - vUv);
+          float len = length(d * vec2(uAspect, 1.0));
+          const int N = 24;
+          vec2 st = d * min(1.0, 0.9 / max(len, 1e-3)) / float(N);
+          vec2 p = vUv + st * h12(gl_FragCoord.xy);
+          float acc = 0.0, w = 1.0;
+          for (int i = 0; i < N; i++) {
+            float sky = step(0.99999, texture2D(tDepth, p).r);
+            vec3 c = texture2D(tDiffuse, p).rgb;
+            acc += sky * min(dot(c, vec3(0.3333)), 4.0) * w;
+            w *= 0.935;
+            p += st;
+          }
+          // brightest near the sun, fading out across the frame
+          float fall = exp(-len * 1.7);
+          gl_FragColor = vec4(vec3(acc / float(N) * fall), 1.0);
+        }`
+      )
+    });
+    this.quad = new FullScreenQuad(this.mat);
+    this.strength = 0;
+  }
+  setSize(w, h) {
+    this.rt.setSize(Math.max(2, Math.floor(w / 4)), Math.max(2, Math.floor(h / 4)));
+    this.mat.uniforms.uAspect.value = w / Math.max(1, h);
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    const depth = readBuffer.depthTexture;
+    if (!depth || this.strength < 0.03) {
+      this.active = false;
+      return;
+    }
+    this.active = true;
+    this.mat.uniforms.tDiffuse.value = readBuffer.texture;
+    this.mat.uniforms.tDepth.value = depth;
+    renderer.setRenderTarget(this.rt);
+    this.quad.render(renderer);
+  }
+  dispose() {
+    this.rt.dispose();
+    this.mat.dispose();
+    this.quad.dispose();
+  }
+};
 var SanitizeShader = {
   uniforms: { tDiffuse: { value: null } },
   vertexShader: (
@@ -1263,7 +1324,10 @@ var GradeShader = {
     uFlash: { value: 0 },
     uDesat: { value: 0 },
     uWater: { value: 0 },
-    uSpeedBlur: { value: 0 }
+    uSpeedBlur: { value: 0 },
+    tRays: { value: null },
+    uRays: { value: 0 },
+    uRayCol: { value: new THREE3.Color(1, 0.8, 0.55) }
   },
   vertexShader: (
     /* glsl */
@@ -1275,8 +1339,9 @@ var GradeShader = {
     /* glsl */
     `
     uniform sampler2D tDiffuse;
-    uniform float uExposure, uSat, uContrast, uVignette, uDamage, uGrain, uTime, uCA, uFlash, uDesat, uWater, uSpeedBlur;
-    uniform vec3 uTint, uShTint, uHiTint;
+    uniform float uExposure, uSat, uContrast, uVignette, uDamage, uGrain, uTime, uCA, uFlash, uDesat, uWater, uSpeedBlur, uRays;
+    uniform vec3 uTint, uShTint, uHiTint, uRayCol;
+    uniform sampler2D tRays;
     varying vec2 vUv;
     float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
     void main(){
@@ -1297,6 +1362,7 @@ var GradeShader = {
         for (int i = 1; i <= 8; i++) { float w = 1.0 - float(i) / 10.0; acc += texture2D(tDiffuse, uv - dir * k * 0.022 * float(i)).rgb * w; wsum += w; }
         c = mix(c, acc / wsum, smoothstep(0.0, 0.15, k));
       }
+      if (uRays > 0.001) c += texture2D(tRays, vUv).rgb * uRayCol * uRays;
       c *= uExposure * uTint;
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c *= mix(uShTint, vec3(1.0), smoothstep(0.02, 0.45, l));
@@ -1356,6 +1422,11 @@ var Renderer = class {
     }
     const c = new EffectComposer(this.r, rt);
     c.addPass(new RenderPass(this.scene, this.camera));
+    this.shafts = null;
+    if (q.ao) {
+      this.shafts = new SunShaftPass();
+      c.addPass(this.shafts);
+    }
     this.ao = null;
     if (q.ao && G.settings.ao !== false) {
       this.ao = new AOPass(this.camera);
@@ -1410,6 +1481,9 @@ var Renderer = class {
   }
   render() {
     this.grade.uniforms.uTime.value = G.time;
+    const sh = this.shafts;
+    this.grade.uniforms.uRays.value = sh && sh.active !== false ? sh.strength : 0;
+    if (sh) this.grade.uniforms.tRays.value = sh.rt.texture;
     this.composer.render();
   }
 };
@@ -21912,22 +21986,30 @@ function markerMaterial(color) {
     depthWrite: false,
     blending: THREE30.AdditiveBlending,
     side: THREE30.DoubleSide,
+    // a see-through column of light: bright where you look along its wall (the rim), faint through the middle so
+    // it reads as a cylinder rather than a glowing block, fading upward, with a ring of light where it meets the
+    // ground and a few slow bands rising up it; brighter at night, gentle in daylight (it used to bloom into a box)
     vertexShader: (
       /* glsl */
       `
-      varying vec2 vUv; varying vec3 vWP;
-      void main(){ vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.0); vWP = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`
+      varying vec2 vUv; varying vec3 vWP; varying vec3 vN;
+      void main(){ vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.0); vWP = wp.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * wp; }`
     ),
     fragmentShader: (
       /* glsl */
       `
-      uniform vec3 uColor; uniform float uT; varying vec2 vUv; varying vec3 vWP;
+      uniform vec3 uColor; uniform float uT; uniform float uNight; varying vec2 vUv; varying vec3 vWP; varying vec3 vN;
       ${GLSL_FOG_FN}
       void main(){
-        float a = pow(clamp(1.0 - vUv.y, 0.0, 1.0), 1.6) * (0.55 + 0.25 * sin(uT * 3.0 + vUv.y * 8.0));
-        a += smoothstep(0.92, 1.0, 1.0 - vUv.y) * 0.6;
+        vec3 V = normalize(cameraPosition - vWP);
+        float rim = 1.0 - abs(dot(normalize(vec3(vN.x, 0.0, vN.z)), normalize(vec3(V.x, 0.0, V.z))));
+        float h = vUv.y;
+        float fade = pow(clamp(1.0 - h, 0.0, 1.0), 2.2);
+        float bands = 0.75 + 0.25 * sin(uT * 2.0 - h * 14.0);
+        float a = fade * mix(0.12, 0.7, rim * rim) * bands;
+        a += (1.0 - smoothstep(0.0, 0.06, h)) * 0.55;
         float f = fogFactorAt(vWP);
-        gl_FragColor = vec4(uColor * 2.2 * (1.0 - f * 0.85), a);
+        gl_FragColor = vec4(uColor * mix(0.75, 1.7, uNight) * (1.0 - f * 0.85), a);
       }`
     )
   });
@@ -27541,6 +27623,7 @@ var clock = new THREE33.Clock();
 var focus = new THREE33.Vector3();
 var frameErrors = 0;
 var _cutV = new THREE33.Vector3();
+var _sunV = new THREE33.Vector3();
 function updateCutCam(dt) {
   const c = G.cutCam, cam = G.camera;
   _cutV.set(c.pos[0], c.pos[1], c.pos[2]);
@@ -27650,6 +27733,17 @@ function frameInner() {
   gu.uShTint.value.setRGB(0.97 - nt * 0.07, 1 - nt * 0.04, 1.03 + nt * 0.11);
   gu.uHiTint.value.setRGB(1.06 + nt * 0.06, 1 - nt * 0.02, 0.92);
   gu.uWater.value = G.cam.underwater ? 1 : 0;
+  if (R.shafts) {
+    const sd = G.atmos.sunDir, cam = G.camera;
+    _sunV.copy(sd).multiplyScalar(1e3).add(cam.position).project(cam);
+    const facing = -(cam.matrixWorld.elements[8] * sd.x + cam.matrixWorld.elements[9] * sd.y + cam.matrixWorld.elements[10] * sd.z);
+    const low = 1 - smoothstep(0.25, 0.75, sd.y);
+    const onScreen = 1 - smoothstep(1, 1.6, Math.max(Math.abs(_sunV.x), Math.abs(_sunV.y)));
+    const clear = 1 - Math.min(1, (G.atmos.w && G.atmos.w.dark || 0) * 1.4);
+    R.shafts.strength = sd.y > -0.02 && facing > 0 && !G.cam.underwater ? smoothstep(0, 0.5, facing) * onScreen * (0.35 + 0.65 * low) * smoothstep(-0.02, 0.08, sd.y) * clear * 1.4 : 0;
+    R.shafts.mat.uniforms.uSun.value.set(_sunV.x * 0.5 + 0.5, _sunV.y * 0.5 + 0.5);
+    gu.uRayCol.value.copy(G.atmos.sun.color).multiplyScalar(0.6);
+  }
   R.render();
   G.input.endFrame();
   fpsAcc += raw;

@@ -13,17 +13,25 @@ function markerMaterial(color) {
   const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uColor: { value: new THREE.Color(color) }, uT: { value: 0 } }]);
   const m = new THREE.ShaderMaterial({
     uniforms, fog: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    // a see-through column of light: bright where you look along its wall (the rim), faint through the middle so
+    // it reads as a cylinder rather than a glowing block, fading upward, with a ring of light where it meets the
+    // ground and a few slow bands rising up it; brighter at night, gentle in daylight (it used to bloom into a box)
     vertexShader: /* glsl */`
-      varying vec2 vUv; varying vec3 vWP;
-      void main(){ vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.0); vWP = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
+      varying vec2 vUv; varying vec3 vWP; varying vec3 vN;
+      void main(){ vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.0); vWP = wp.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: /* glsl */`
-      uniform vec3 uColor; uniform float uT; varying vec2 vUv; varying vec3 vWP;
+      uniform vec3 uColor; uniform float uT; uniform float uNight; varying vec2 vUv; varying vec3 vWP; varying vec3 vN;
       ${GLSL_FOG_FN}
       void main(){
-        float a = pow(clamp(1.0 - vUv.y, 0.0, 1.0), 1.6) * (0.55 + 0.25 * sin(uT * 3.0 + vUv.y * 8.0));
-        a += smoothstep(0.92, 1.0, 1.0 - vUv.y) * 0.6;
+        vec3 V = normalize(cameraPosition - vWP);
+        float rim = 1.0 - abs(dot(normalize(vec3(vN.x, 0.0, vN.z)), normalize(vec3(V.x, 0.0, V.z))));
+        float h = vUv.y;
+        float fade = pow(clamp(1.0 - h, 0.0, 1.0), 2.2);
+        float bands = 0.75 + 0.25 * sin(uT * 2.0 - h * 14.0);
+        float a = fade * mix(0.12, 0.7, rim * rim) * bands;
+        a += (1.0 - smoothstep(0.0, 0.06, h)) * 0.55;
         float f = fogFactorAt(vWP);
-        gl_FragColor = vec4(uColor * 2.2 * (1.0 - f * 0.85), a);
+        gl_FragColor = vec4(uColor * mix(0.75, 1.7, uNight) * (1.0 - f * 0.85), a);
       }`,
   });
   m.onBeforeCompile = (sh) => { for (const k in ATMO) sh.uniforms[k] = ATMO[k]; };

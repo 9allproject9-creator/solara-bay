@@ -291,13 +291,15 @@ export class HUD {
     if (G.uiOpen === 'map') this.drawMap();
   }
 
-  worldToRadar(x, z, px, pz, zoom, rot, R) {
+  // world point -> radar pixels around the player mark (hw to each side, up above it, down below it); points past
+  // the rounded-rectangle edge are pinned to it
+  worldToRadar(x, z, px, pz, zoom, rot, hw, up = hw, down = up) {
     const dx = (x - px) * zoom, dz = (z - pz) * zoom;
     const c = Math.cos(rot), s = Math.sin(rot);
     let rx = dx * c - dz * s, ry = dx * s + dz * c;
-    const d = Math.hypot(rx, ry);
-    const edge = d > R - 8;
-    if (edge) { rx *= (R - 8) / d; ry *= (R - 8) / d; }
+    const k = Math.min((hw - 9) / Math.max(1e-6, Math.abs(rx)), ((ry < 0 ? up : down) - 9) / Math.max(1e-6, Math.abs(ry)));
+    const edge = k < 1;
+    if (edge) { rx *= k; ry *= k; }
     return [rx, ry, edge];
   }
 
@@ -305,23 +307,24 @@ export class HUD {
     const g = this.rg, W = this.radar.width, H = this.radar.height;
     const P = G.player, v = P.vehicle;
     const px = v ? v.x : P.pos.x, pz = v ? v.z : P.pos.z;
-    const R = W / 2;
+    // the player sits a little below the middle, so more of the road ahead shows
+    const hw = W / 2, hh = H / 2, cy = H * 0.6, rr = 12 * this.dpr;
     const spd = v ? v.speed : 0;
-    const zoom = (W / 224) * lerp(1.25, 0.6, clamp(spd / 40, 0, 1)) * (v && v.isHeli ? 0.6 : 1);
+    const zoom = (H / 224) * 1.05 * lerp(1.25, 0.6, clamp(spd / 40, 0, 1)) * (v && v.isHeli ? 0.6 : 1);
     const cam = G.camera;
     const fx = -Math.sin(G.cam.yaw), fz = -Math.cos(G.cam.yaw);
     const rot = -Math.PI / 2 - Math.atan2(fz, fx);
     g.save();
     g.clearRect(0, 0, W, H);
-    g.beginPath(); g.arc(R, R, R, 0, Math.PI * 2); g.clip();
+    g.beginPath(); g.roundRect(0, 0, W, H, rr); g.clip();
     g.fillStyle = '#0c2433'; g.fillRect(0, 0, W, H);
-    g.translate(R, R);
+    g.translate(hw, cy);
     g.rotate(rot);
     g.scale(zoom, zoom);
     if (this.mapImg) g.drawImage(this.mapImg, -(px + MAPO), -(pz + MAPO));
     // route
     if (this.route && this.route.length > 1) {
-      g.strokeStyle = '#c792ff'; g.lineWidth = 7 / zoom * (W / 224); g.lineJoin = 'round'; g.lineCap = 'round';
+      g.strokeStyle = '#c792ff'; g.lineWidth = 7 / zoom * (H / 224); g.lineJoin = 'round'; g.lineCap = 'round';
       g.beginPath();
       g.moveTo(this.route[0].x - px, this.route[0].z - pz);
       for (const p of this.route) g.lineTo(p.x - px, p.z - pz);
@@ -329,9 +332,9 @@ export class HUD {
     }
     g.restore();
     g.save();
-    g.translate(R, R);
+    g.translate(hw, cy);
     const blip = (x, z, color, size, shape = 'dot', edgeOk = true) => {
-      const [rx, ry, edge] = this.worldToRadar(x, z, px, pz, zoom, rot, R);
+      const [rx, ry, edge] = this.worldToRadar(x, z, px, pz, zoom, rot, hw, cy, H - cy);
       if (edge && !edgeOk) return;
       g.fillStyle = color; g.strokeStyle = 'rgba(0,0,0,.65)'; g.lineWidth = 2 * this.dpr;
       g.beginPath();
@@ -368,14 +371,14 @@ export class HUD {
     g.fill(); g.stroke();
     g.restore();
     // north marker
-    const [nx, ny] = this.worldToRadar(px, pz - 10000, px, pz, zoom, rot, R);
-    g.fillStyle = 'rgba(8,11,19,.85)'; g.beginPath(); g.arc(R + nx, R + ny, 9 * s, 0, Math.PI * 2); g.fill();
+    const [nx, ny] = this.worldToRadar(px, pz - 10000, px, pz, zoom, rot, hw, cy, H - cy);
+    g.fillStyle = 'rgba(8,11,19,.85)'; g.beginPath(); g.arc(hw + nx, cy + ny, 9 * s, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#f6ead2'; g.font = `700 ${10 * s}px "IBM Plex Sans KR", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('N', R + nx, R + ny + 0.5);
-    // vignette ring
-    const grd = g.createRadialGradient(R, R, R * 0.7, R, R, R);
-    grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(1, 'rgba(0,0,0,0.45)');
-    g.fillStyle = grd; g.fillRect(0, 0, W, H);
+    g.fillText('N', hw + nx, cy + ny + 0.5);
+    // edge shade
+    const grd = g.createRadialGradient(hw, hh, Math.min(hw, hh) * 0.75, hw, hh, Math.hypot(hw, hh));
+    grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(1, 'rgba(0,0,0,0.5)');
+    g.fillStyle = grd; g.beginPath(); g.roundRect(0, 0, W, H, rr); g.fill();
   }
 
   drawSpeedo(v) {

@@ -105,8 +105,8 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 @keyframes siren { 0% { fill: var(--siren-r); stroke: #ffd6da; } 50% { fill: var(--siren-b); stroke: #d6e2ff; } }
 @keyframes lost { from { opacity: 1; } to { opacity: .25; } }
 
-#bl { position: absolute; left: max(20px, env(safe-area-inset-left, 0px)); bottom: max(18px, env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 8px; width: 224px; }
-#radar { width: 224px; height: 224px; border-radius: 50%; overflow: hidden; position: relative; box-shadow: 0 0 0 2px rgba(246,234,210,.3), 0 8px 30px rgba(0,0,0,.45); background: #0b1420; }
+#bl { position: absolute; left: max(20px, env(safe-area-inset-left, 0px)); bottom: max(18px, env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 8px; width: 268px; }
+#radar { width: 268px; height: 172px; border-radius: 12px; overflow: hidden; position: relative; box-shadow: 0 0 0 2px rgba(246,234,210,.3), 0 8px 30px rgba(0,0,0,.45); background: #0b1420; }
 #radar canvas { width: 100%; height: 100%; display: block; }
 #vitals { display: grid; grid-template-columns: 1.4fr 1fr; gap: 6px; padding: 0 6px; }
 .vbar { height: 7px; border-radius: 4px; background: rgba(0,0,0,.5); box-shadow: inset 0 0 0 1px rgba(246,234,210,.18); overflow: hidden; }
@@ -274,7 +274,7 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 #fpsMeter { position: absolute; left: 50%; top: 6px; transform: translateX(-50%); font: 600 11px/1 var(--f-ui); color: var(--muted); z-index: 12; pointer-events: none; text-shadow: var(--shadow-txt); }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 @media (max-width: 700px) {
-  #bl { width: 150px; } #radar { width: 150px; height: 150px; }
+  #bl { width: 180px; } #radar { width: 180px; height: 116px; border-radius: 9px; }
   #money { font-size: 30px; }
   #phone { width: calc(100% - 32px); right: 16px; }
 }

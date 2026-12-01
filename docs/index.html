@@ -105,8 +105,8 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 @keyframes siren { 0% { fill: var(--siren-r); stroke: #ffd6da; } 50% { fill: var(--siren-b); stroke: #d6e2ff; } }
 @keyframes lost { from { opacity: 1; } to { opacity: .25; } }
 
-#bl { position: absolute; left: max(20px, env(safe-area-inset-left, 0px)); bottom: max(18px, env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 8px; width: 224px; }
-#radar { width: 224px; height: 224px; border-radius: 50%; overflow: hidden; position: relative; box-shadow: 0 0 0 2px rgba(246,234,210,.3), 0 8px 30px rgba(0,0,0,.45); background: #0b1420; }
+#bl { position: absolute; left: max(20px, env(safe-area-inset-left, 0px)); bottom: max(18px, env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 8px; width: 268px; }
+#radar { width: 268px; height: 172px; border-radius: 12px; overflow: hidden; position: relative; box-shadow: 0 0 0 2px rgba(246,234,210,.3), 0 8px 30px rgba(0,0,0,.45); background: #0b1420; }
 #radar canvas { width: 100%; height: 100%; display: block; }
 #vitals { display: grid; grid-template-columns: 1.4fr 1fr; gap: 6px; padding: 0 6px; }
 .vbar { height: 7px; border-radius: 4px; background: rgba(0,0,0,.5); box-shadow: inset 0 0 0 1px rgba(246,234,210,.18); overflow: hidden; }
@@ -274,7 +274,7 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 #fpsMeter { position: absolute; left: 50%; top: 6px; transform: translateX(-50%); font: 600 11px/1 var(--f-ui); color: var(--muted); z-index: 12; pointer-events: none; text-shadow: var(--shadow-txt); }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 @media (max-width: 700px) {
-  #bl { width: 150px; } #radar { width: 150px; height: 150px; }
+  #bl { width: 180px; } #radar { width: 180px; height: 116px; border-radius: 9px; }
   #money { font-size: 30px; }
   #phone { width: calc(100% - 32px); right: 16px; }
 }
@@ -21445,15 +21445,17 @@ var HUD = class {
     if (this.frameN % 2 === 0) this.drawRadar();
     if (G.uiOpen === "map") this.drawMap();
   }
-  worldToRadar(x, z, px, pz, zoom, rot, R) {
+  // world point -> radar pixels around the player mark (hw to each side, up above it, down below it); points past
+  // the rounded-rectangle edge are pinned to it
+  worldToRadar(x, z, px, pz, zoom, rot, hw, up = hw, down = up) {
     const dx = (x - px) * zoom, dz = (z - pz) * zoom;
     const c = Math.cos(rot), s = Math.sin(rot);
     let rx = dx * c - dz * s, ry = dx * s + dz * c;
-    const d = Math.hypot(rx, ry);
-    const edge = d > R - 8;
+    const k = Math.min((hw - 9) / Math.max(1e-6, Math.abs(rx)), ((ry < 0 ? up : down) - 9) / Math.max(1e-6, Math.abs(ry)));
+    const edge = k < 1;
     if (edge) {
-      rx *= (R - 8) / d;
-      ry *= (R - 8) / d;
+      rx *= k;
+      ry *= k;
     }
     return [rx, ry, edge];
   }
@@ -21461,26 +21463,26 @@ var HUD = class {
     const g = this.rg, W3 = this.radar.width, H = this.radar.height;
     const P2 = G.player, v = P2.vehicle;
     const px = v ? v.x : P2.pos.x, pz = v ? v.z : P2.pos.z;
-    const R = W3 / 2;
+    const hw = W3 / 2, hh = H / 2, cy = H * 0.6, rr = 12 * this.dpr;
     const spd = v ? v.speed : 0;
-    const zoom = W3 / 224 * lerp(1.25, 0.6, clamp(spd / 40, 0, 1)) * (v && v.isHeli ? 0.6 : 1);
+    const zoom = H / 224 * 1.05 * lerp(1.25, 0.6, clamp(spd / 40, 0, 1)) * (v && v.isHeli ? 0.6 : 1);
     const cam = G.camera;
     const fx = -Math.sin(G.cam.yaw), fz = -Math.cos(G.cam.yaw);
     const rot = -Math.PI / 2 - Math.atan2(fz, fx);
     g.save();
     g.clearRect(0, 0, W3, H);
     g.beginPath();
-    g.arc(R, R, R, 0, Math.PI * 2);
+    g.roundRect(0, 0, W3, H, rr);
     g.clip();
     g.fillStyle = "#0c2433";
     g.fillRect(0, 0, W3, H);
-    g.translate(R, R);
+    g.translate(hw, cy);
     g.rotate(rot);
     g.scale(zoom, zoom);
     if (this.mapImg) g.drawImage(this.mapImg, -(px + MAPO), -(pz + MAPO));
     if (this.route && this.route.length > 1) {
       g.strokeStyle = "#c792ff";
-      g.lineWidth = 7 / zoom * (W3 / 224);
+      g.lineWidth = 7 / zoom * (H / 224);
       g.lineJoin = "round";
       g.lineCap = "round";
       g.beginPath();
@@ -21490,9 +21492,9 @@ var HUD = class {
     }
     g.restore();
     g.save();
-    g.translate(R, R);
+    g.translate(hw, cy);
     const blip = (x, z, color, size, shape = "dot", edgeOk = true) => {
-      const [rx, ry, edge] = this.worldToRadar(x, z, px, pz, zoom, rot, R);
+      const [rx, ry, edge] = this.worldToRadar(x, z, px, pz, zoom, rot, hw, cy, H - cy);
       if (edge && !edgeOk) return;
       g.fillStyle = color;
       g.strokeStyle = "rgba(0,0,0,.65)";
@@ -21540,21 +21542,23 @@ var HUD = class {
     g.fill();
     g.stroke();
     g.restore();
-    const [nx, ny] = this.worldToRadar(px, pz - 1e4, px, pz, zoom, rot, R);
+    const [nx, ny] = this.worldToRadar(px, pz - 1e4, px, pz, zoom, rot, hw, cy, H - cy);
     g.fillStyle = "rgba(8,11,19,.85)";
     g.beginPath();
-    g.arc(R + nx, R + ny, 9 * s, 0, Math.PI * 2);
+    g.arc(hw + nx, cy + ny, 9 * s, 0, Math.PI * 2);
     g.fill();
     g.fillStyle = "#f6ead2";
     g.font = `700 ${10 * s}px "IBM Plex Sans KR", sans-serif`;
     g.textAlign = "center";
     g.textBaseline = "middle";
-    g.fillText("N", R + nx, R + ny + 0.5);
-    const grd = g.createRadialGradient(R, R, R * 0.7, R, R, R);
+    g.fillText("N", hw + nx, cy + ny + 0.5);
+    const grd = g.createRadialGradient(hw, hh, Math.min(hw, hh) * 0.75, hw, hh, Math.hypot(hw, hh));
     grd.addColorStop(0, "rgba(0,0,0,0)");
-    grd.addColorStop(1, "rgba(0,0,0,0.45)");
+    grd.addColorStop(1, "rgba(0,0,0,0.5)");
     g.fillStyle = grd;
-    g.fillRect(0, 0, W3, H);
+    g.beginPath();
+    g.roundRect(0, 0, W3, H, rr);
+    g.fill();
   }
   drawSpeedo(v) {
     const kmh = Math.round(v.speed * 3.6);

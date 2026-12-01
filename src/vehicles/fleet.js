@@ -3,7 +3,7 @@
 // decals and blob shadows. Steps physics in fixed substeps with static + vehicle collisions.
 import * as THREE from 'three';
 import { G } from '../core/state.js';
-import { atmoMat, ATMO, GLSL_FOG_FN } from '../engine/shaderlib.js';
+import { atmoMat, ATMO, GLSL_FOG_FN, withLamps } from '../engine/shaderlib.js';
 import { VTYPES, PAINTS, SPORTS_PAINTS } from './specs.js';
 import { buildVehicleModel, wheelGeometries, buildDoorParts, driverBustGeometries } from './models.js';
 import { Vehicle, collideBox, collideCyl, collideVehicles } from './vehicle.js';
@@ -380,6 +380,9 @@ export class Fleet {
       t.trimMatD = dentMat(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.25, roughness: 0.55 }), 'trimD', dim, 'trim');
       t.doorPaintMat = dentMat(new THREE.MeshPhysicalMaterial({ vertexColors: true, metalness: 0.42, roughness: 0.34, clearcoat: 1.0, clearcoatRoughness: 0.06 }), 'paintD', dim, 'paint');
       t.doorGlassMat = dentMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(0.035, 0.045, 0.055), metalness: 0.55, roughness: 0.04, transparent: true, opacity: 0.72 }), 'glassD', dim, 'glass');
+      // night: the bodies pick up the street lamps (they were black shapes on lit roads)
+      withLamps(t.paintMat, 0.32, 0.16); withLamps(t.doorPaintMat, 0.32, 0.16); withLamps(t.trimMatD, 0.25, 0.06);
+      withLamps(t.glassMat, 0.0, 0.12); withLamps(t.doorGlassMat, 0.0, 0.12);
       const paint = mk('paint', model.paint, t.paintMat, true);
       paint.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3).fill(1), 3);
       paint.instanceColor.setUsage(THREE.DynamicDrawUsage);
@@ -435,7 +438,7 @@ export class Fleet {
     const wg = wheelGeometries();
     const WC = CAP * 4 * 6;
     this.tires = new THREE.InstancedMesh(wg.tire, atmoMat(new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.92 })), WC);
-    this.rims = new THREE.InstancedMesh(wg.rim, atmoMat(new THREE.MeshStandardMaterial({ color: 0xb8bcc2, metalness: 1.0, roughness: 0.28 })), WC);
+    this.rims = new THREE.InstancedMesh(wg.rim, withLamps(atmoMat(new THREE.MeshStandardMaterial({ color: 0xb8bcc2, metalness: 1.0, roughness: 0.28 }), 'rim'), 0.2, 0.1), WC);
     for (const m of [this.tires, this.rims]) { m.count = 0; m.frustumCulled = false; m.castShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); }
     // blob shadows + headlight beams
     const MAXV = CAP * 6;

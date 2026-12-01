@@ -145,6 +145,34 @@ vec3 streetLight(vec3 wp){
 }
 `;
 
+// Street lamps on a lit (Standard/Physical) material that may be instanced: a share of its colour lit by the pools
+// (kd) plus a soft sheen on upward faces (ks), the lamps overhead caught in a hood or roof. Wraps whatever
+// onBeforeCompile the material already has.
+export function withLamps(mat, kd, ks) {
+  const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLsWP;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vec4 lsP = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          lsP = instanceMatrix * lsP;
+        #endif
+        vLsWP = (modelMatrix * lsP).xyz;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLsWP;\n' + GLSL_LAMPS)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        {
+          vec3 lsL = streetLight(vLsWP);
+          float lsUp = max(dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)), 0.0);
+          totalEmissiveRadiance += diffuseColor.rgb * lsL * ${kd.toFixed(3)} + lsL * lsUp * lsUp * ${ks.toFixed(3)};
+        }`);
+  };
+  mat.customProgramCacheKey = () => (key ? key() : 'm') + '_L';
+  return mat;
+}
+
 // ---------- traffic signals (mirrors layout.signalState) ----------
 export const GLSL_SIGNAL = /* glsl */`
 uniform float uSigTime;

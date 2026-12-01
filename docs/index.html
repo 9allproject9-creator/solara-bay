@@ -886,7 +886,30 @@ vec3 wetReflect(vec3 wp){
   }
   // rain ripples break the streaks up
   float rip = 0.55 + 0.45 * vnoise(wp.xz * vec2(2.2, 5.0) + vec2(uTime * 1.7, -uTime * 2.3));
-  return uLampColor * s * rip * uLampI * uWet * 0.38;
+  vec3 col = uLampColor * s * uLampI * 0.38;
+  // the lit shop fronts across the street: the shop line stands 12.5 m either side of every road centre; where the
+  // reflected ray meets it at shop-window height, the ground picks up a blurred warm / neon smear
+  vec2 r = mod(wp.xz, ${CELL.toFixed(1)});
+  float tx = 1e5, tz = 1e5;
+  if (abs(dir.x) > 0.05) { float c = dir.x > 0.0 ? (r.x < 12.5 ? 12.5 : r.x < 87.5 ? 87.5 : 112.5) : (r.x > 87.5 ? 87.5 : r.x > 12.5 ? 12.5 : -12.5); tx = (c - r.x) / dir.x; }
+  if (abs(dir.y) > 0.05) { float c = dir.y > 0.0 ? (r.y < 12.5 ? 12.5 : r.y < 87.5 ? 87.5 : 112.5) : (r.y > 87.5 ? 87.5 : r.y > 12.5 ? 12.5 : -12.5); tz = (c - r.y) / dir.y; }
+  float t = min(tx, tz);
+  if (t < 60.0) {
+    vec2 hp = wp.xz + dir * t;
+    float other = tx < tz ? hp.y : hp.x;
+    float om = abs(mod(other + 50.0, ${CELL.toFixed(1)}) - 50.0);
+    float y = t * hc / dc;
+    float band = smoothstep(0.2, 0.9, y) * (1.0 - smoothstep(3.6, 5.0, y)) * smoothstep(12.0, 15.0, om);
+    // shop by shop: dark, warm-lit, or a neon tint, blended softly (it's a blurred reflection)
+    vec2 hq = hp * 0.13 + 3.0;
+    float lit = smoothstep(0.5, 0.78, vnoise(hq)) * (0.5 + 0.5 * vnoise(vec2(dot(wp.xz, vec2(-dir.y, dir.x)) * 2.5, uTime * 0.7)));
+    float neon = vnoise(hq * 0.7 + 11.0);
+    vec3 shop = mix(vec3(1.0, 0.8, 0.56), mix(vec3(1.0, 0.3, 0.72), vec3(0.3, 0.78, 1.0), smoothstep(0.4, 0.6, vnoise(hq + 5.0))), smoothstep(0.6, 0.8, neon)) * lit;
+    col += shop * band * 0.085 * smoothstep(0.18, 0.6, uLampI) / (1.0 + t * 0.06);
+  }
+  // wet asphalt mirrors only at grazing angles (Fresnel), so the road at your feet stays dark
+  float fr = pow(1.0 - clamp(hc / length(v), 0.0, 1.0), 5.0);
+  return col * rip * uWet * (0.06 + 0.94 * fr) * 1.6;
 }
 `
 );

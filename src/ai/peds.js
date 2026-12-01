@@ -8,7 +8,7 @@ import { G } from '../core/state.js';
 import { Actor } from '../actors/actor.js';
 import { Humanoid, randomPalette, randomVariant } from '../actors/humanoid.js';
 import { CELL, N, SIG_CYCLE, sigOffset, blockAt, groundHeight } from '../world/layout.js';
-import { clamp, rand, randInt, dampAngle, pick, wrapAngle, smoothstep } from '../core/math.js';
+import { clamp, rand, randInt, damp, dampAngle, pick, wrapAngle, smoothstep } from '../core/math.js';
 import { voiceProfile } from '../audio/speech.js';
 import { CONVOS } from '../game/dialogue.js';
 
@@ -764,6 +764,15 @@ export class Ped extends Actor {
         const px = P.vehicle ? P.vehicle.x : P.pos.x, pz = P.vehicle ? P.vehicle.z : P.pos.z;
         const dx = px - this.pos.x, dz = pz - this.pos.z;
         if (dx * dx + dz * dz < (P.vehicle ? 140 : 50)) { const a = wrapAngle(Math.atan2(dx, dz) - this.heading); if (Math.abs(a) < 1.8) look = clamp(a, -1.15, 1.15); }
+      }
+      // umbrellas: about two in three people put one up when it rains (walking, waiting, standing about outside);
+      // folded away to run, fight, sit, phone or when inside a shop
+      {
+        if (this.umbSeed === undefined) this.umbSeed = Math.random();
+        const rain = G.atmos && G.atmos.w ? G.atmos.w.rain || 0 : 0;
+        const want = rain > 0.25 && this.umbSeed < 0.65 && !this.isCop && !this.dead && !this.isDown && !seated && !this.swimming
+          && (WALKERS.has(this.state) || this.state === 'idle') && this.speedNow < 2.6 && this.idleStyle !== 1;
+        this.human.umbrella = damp(this.human.umbrella || 0, want ? 1 : 0, want ? 2.5 : 6, dt);
       }
       this.animAcc += dt;
       if (!(d2 > 55 * 55 && ((this.uid + G.frame) & 1))) {

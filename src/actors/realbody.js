@@ -492,7 +492,7 @@ export class RealBody {
     for (const [p, par] of PCHAIN) { const q = pw[p].copy(pb[p].quaternion); if (par) q.premultiply(pw[par]); }
     const n = this.n, T = this.T, F = this.F, Pp = this.P, bones = this.bones, acc = this.acc;
     const fists = (s.fightW || 0) > 0.3;
-    const gripR = this.grip = damp(this.grip, fists || (human.bones.haR && human.bones.haR.children.length) ? 1 : 0, 12, dt);
+    const gripR = this.grip = damp(this.grip, fists || (human.bones.haR && human.bones.haR.children.length) || (human.umbrella || 0) > 0.5 ? 1 : 0, 12, dt);
     const gripL = this.gripL = damp(this.gripL, fists || (human.ikL && human.ikL.w > 0.5) || (s.aimW > 0.5 && s.twoHand > 0.5) || (s.sitW > 0.5 && !Pm.bench) ? 1 : 0, 10, dt);
     const look = this.wUp > 0.01 ? s.look * this.wUp : 0;
     const upright = (1 - s.downW) * (1 - s.cowerW);
@@ -569,6 +569,43 @@ export class RealBody {
       else { this.locks[0].on = false; this.locks[1].on = false; this.locks[0].w = this.locks[1].w = 0; }
     } else this.gOff = damp(this.gOff, 0, 6, dt);
     if ((human.gunPose || human.ikL) && camD2 < 30 * 30) this.solveGun(human);
+    // an umbrella in the rain (peds.js sets human.umbrella 0..1)
+    if ((human.umbrella || 0) > 0.01 && !human.gunPose && !human.ikL) this.solveUmbrella(human, human.umbrella);
+    else if (this.umbMesh) this.umbMesh.visible = false;
+  }
+
+  // the right hand up in front of the chest holding the handle, the umbrella standing straight up from it
+  solveUmbrella(human, w) {
+    const av = this.av, F = this.F, P = this.P, bones = this.bones, ix = av.index;
+    const iRU = ix.Bip01_R_UpperArm, iRE = ix.Bip01_R_Forearm, iRH = ix.Bip01_R_Hand, iLH = ix.Bip01_L_Hand, iHead = ix.Bip01_Head;
+    if ([iRU, iRE, iRH, iLH, iHead].some((i) => i === undefined) || av.parent[iRH] !== iRE || av.parent[iRE] !== iRU) return;
+    if (!this.armIx) {
+      const set = new Set();
+      for (const i0 of [iRH, iLH, iHead]) { let i = i0; while (i > 0) { set.add(i); i = av.parent[i]; } }
+      this.armIx = [...set].sort((a, b) => a - b);
+      const f2 = ix.Bip01_L_Finger2;
+      this.palm = f2 !== undefined ? av.bindP[f2].length() * 0.65 : 0.07 / av.unit;
+    }
+    P[0].copy(bones[0].position);
+    for (const i of this.armIx) { const pi = av.parent[i]; P[i].copy(av.bindP[i]).applyQuaternion(F[pi]).add(P[pi]); }
+    const space = bones[0].parent;
+    const inv = _m.copy(space.matrixWorld).invert(), rmw = human.root.matrixWorld;
+    const fwd = _b1.set(0, 0, 1).transformDirection(rmw).transformDirection(inv);
+    const up = _b2.set(0, 1, 0).transformDirection(rmw).transformDirection(inv);
+    const left = _b3.set(1, 0, 0).transformDirection(rmw).transformDirection(inv);
+    const s = this.proxy.haR.scale.x; // metres -> avatar units
+    const tgt = _g7.copy(P[iRU]).addScaledVector(fwd, 0.25 * s).addScaledVector(left, 0.15 * s).addScaledVector(up, -0.05 * s);
+    const pole = _g10.copy(up).multiplyScalar(-0.8).addScaledVector(left, -0.55);
+    this.solveArm(iRU, iRE, iRH, tgt, pole, Math.min(1, w * 1.2), null);
+    if (!this.umbMesh) { this.umbMesh = makeUmbrella(); space.add(this.umbMesh); }
+    const u = this.umbMesh;
+    u.visible = w > 0.25;
+    u.position.copy(P[iRH]).addScaledVector(fwd, 0.03 * s).addScaledVector(left, 0.02 * s);
+    // straight up, leaning a touch forward into the walk; opens as it comes up
+    u.quaternion.setFromUnitVectors(_g8.set(0, 1, 0), _g9.copy(up).addScaledVector(fwd, -0.2).addScaledVector(left, -0.1).normalize());
+    u.scale.setScalar(s);
+    const open = clamp((w - 0.25) / 0.6, 0.15, 1);
+    u.children[0].scale.set(open, 1, open);
   }
 
   // ---- guns: first where the gun should be, then both hands onto it ----
@@ -762,6 +799,25 @@ export class RealBody {
     F[iF].copy(footF);
     this.bones[iF].quaternion.copy(_q.copy(F[iC]).invert().multiply(F[iF]));
   }
+}
+// umbrellas: canopy (8 panels) + shaft + hooked handle; origin at the hand, metres; a few canopy colours shared
+const UMB_COLS = ['#141518', '#1d2a44', '#7d1d24', '#2f4a32', '#c9b48a', '#3a3a40', '#5c2a5e'];
+let UMB = null;
+function makeUmbrella() {
+  if (!UMB) {
+    const canopy = new THREE.ConeGeometry(0.56, 0.26, 8, 1, true).translate(0, 0.8, 0);
+    const shaft = new THREE.CylinderGeometry(0.009, 0.009, 0.92, 5).translate(0, 0.46, 0);
+    const handle = new THREE.TorusGeometry(0.05, 0.011, 4, 8, Math.PI).rotateY(Math.PI / 2).translate(0, -0.04, 0.05);
+    const shaftMat = atmoMat(new THREE.MeshStandardMaterial({ color: 0x2a2a2c, roughness: 0.5, metalness: 0.6 }), 'umbShaft');
+    UMB = { canopy, shaft, handle, shaftMat, mats: UMB_COLS.map((c) => atmoMat(new THREE.MeshStandardMaterial({ color: c, roughness: 0.45, side: THREE.DoubleSide }), 'umbCanopy')) };
+  }
+  const g = new THREE.Group();
+  const top = new THREE.Mesh(UMB.canopy, UMB.mats[Math.floor(Math.random() * UMB.mats.length)]);
+  top.castShadow = true;
+  g.add(top);
+  g.add(new THREE.Mesh(UMB.shaft, UMB.shaftMat));
+  g.add(new THREE.Mesh(UMB.handle, UMB.shaftMat));
+  return g;
 }
 const _m = new THREE.Matrix4(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3(), _v5 = new THREE.Vector3(), _v6 = new THREE.Vector3(), _v7 = new THREE.Vector3();
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion();

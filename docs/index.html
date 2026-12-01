@@ -1174,7 +1174,8 @@ var GradeShader = {
     uCA: { value: 18e-4 },
     uFlash: { value: 0 },
     uDesat: { value: 0 },
-    uWater: { value: 0 }
+    uWater: { value: 0 },
+    uSpeedBlur: { value: 0 }
   },
   vertexShader: (
     /* glsl */
@@ -1186,7 +1187,7 @@ var GradeShader = {
     /* glsl */
     `
     uniform sampler2D tDiffuse;
-    uniform float uExposure, uSat, uContrast, uVignette, uDamage, uGrain, uTime, uCA, uFlash, uDesat, uWater;
+    uniform float uExposure, uSat, uContrast, uVignette, uDamage, uGrain, uTime, uCA, uFlash, uDesat, uWater, uSpeedBlur;
     uniform vec3 uTint, uShTint, uHiTint;
     varying vec2 vUv;
     float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -1199,6 +1200,14 @@ var GradeShader = {
       if (uCA > 0.0) {
         c.r = texture2D(tDiffuse, uv - dir * uCA * (0.4 + d2 * 4.0)).r;
         c.b = texture2D(tDiffuse, uv + dir * uCA * (0.4 + d2 * 4.0)).b;
+      }
+      // speed blur: at high speed the edges of the frame streak toward the centre (the middle stays sharp);
+      // the fringe-free blur replaces the chromatic split there, so the two don't fight
+      if (uSpeedBlur > 0.001) {
+        float k = uSpeedBlur * smoothstep(0.08, 0.5, length(dir));
+        vec3 acc = c; float wsum = 1.0;
+        for (int i = 1; i <= 8; i++) { float w = 1.0 - float(i) / 10.0; acc += texture2D(tDiffuse, uv - dir * k * 0.022 * float(i)).rgb * w; wsum += w; }
+        c = mix(c, acc / wsum, smoothstep(0.0, 0.15, k));
       }
       c *= uExposure * uTint;
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -2821,8 +2830,10 @@ function facadeMaterial() {
           if (ground) lc = vec3(1.0, 0.88, 0.66);
           float tv = step(0.93, tone) * (0.7 + 0.3 * sin(uTime * 7.0 + rnd * 40.0));
           lc = mix(lc, vec3(0.5, 0.65, 1.0), tv);
-          float dayAmb = (1.0 - uNight) * 0.19 + 0.012;
-          float lightOn = lit * (ground ? max(uNight, 0.22) : uNight);
+          // by day glass mostly shows the street reflected in it; rooms behind are dim (shop fronts used to read as
+          // pale lit panels at noon)
+          float dayAmb = (1.0 - uNight) * (ground ? 0.085 : 0.15) + 0.012;
+          float lightOn = lit * (ground ? max(uNight, 0.1) : uNight);
           vec3 roomLit = vec3(0.0);
           if (win > 0.002 && fade < 0.99) {
             vec3 Nw0 = normalize(vWN);
@@ -11373,7 +11384,7 @@ function surfaceMaterial() {
             c = mix(c, c * 0.55, low); c = mix(c, c * 0.45, panel * low * 0.6); c = mix(c, vec3(0.9, 0.86, 0.78), rail * 0.7);
           }
           diffuseColor.rgb = c;
-        }`).replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nif (patRough >= 0.0) roughnessFactor = patRough;").replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * mix(0.24, 0.22, uNight);");
+        }`).replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nif (patRough >= 0.0) roughnessFactor = patRough;").replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.9, 0.76) * mix(0.17, 0.22, uNight);").replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= 0.4; reflectedLight.indirectSpecular *= 0.6;");
   });
 }
 function signAtlas(kinds) {
@@ -16192,6 +16203,7 @@ var Fleet = class {
         m.count = 0;
         m.frustumCulled = false;
         m.castShadow = mat === this.paintMat || mat === t.doorPaintMat;
+        m.receiveShadow = mat === t.doorPaintMat;
         m.instanceMatrix.setUsage(THREE22.DynamicDrawUsage);
         scene.add(m);
         return m;
@@ -17585,7 +17597,7 @@ var Traffic = class {
   }
   // traffic lives within ~200 m of the player (it used to be spread over 260-330 m, which thinned the streets
   // you can actually see)
-  spawnCar(minD = 55, maxD = 200, typeOverride = null) {
+  spawnCar(minD = 35, maxD = 190, typeOverride = null) {
     const p = G.player.pos;
     const pi = Math.round(p.x / CELL), pj = Math.round(p.z / CELL);
     for (let tries = 0; tries < 14; tries++) {
@@ -17598,7 +17610,7 @@ var Traffic = class {
       const x = lerp(sx, ex, t), z = lerp(sz, ez, t);
       const dist = Math.hypot(x - p.x, z - p.z);
       if (dist < minD || dist > maxD) continue;
-      if (dist < 160 && this.inView(x, 1, z, 4)) continue;
+      if (dist < 110 && this.inView(x, 1, z, 4)) continue;
       let clear = true;
       for (const o of G.vehicles) if ((o.x - x) ** 2 + (o.z - z) ** 2 < 14 * 14) {
         clear = false;
@@ -17655,7 +17667,8 @@ var Traffic = class {
         }
       } else v.abT = 0;
       const far = v.persistent ? 420 : v.ai && v.ai.mode === "police" ? 450 : v.ai && v.ai.mode === "traffic" ? 250 : 330;
-      if (d > far || v.ai && v.ai.lost && d > 120 && !this.inView(v.x, 1, v.z, 4) || v.sinking > 6 && d > 60) {
+      const recycle = v.ai && v.ai.mode === "traffic" && d > 180 && !v.persistent && !this.inView(v.x, 1, v.z, 4);
+      if (d > far || recycle || v.ai && v.ai.lost && d > 120 && !this.inView(v.x, 1, v.z, 4) || v.sinking > 6 && d > 60) {
         if (v.parkedSpot) this.occupied.delete(v.parkedSpot);
         if (G.police) G.police.forget(v);
         G.fleet.remove(v);
@@ -27289,6 +27302,11 @@ function frameInner() {
   if (G.audio) G.audio.update(raw);
   const gu = R.gradeU;
   gu.uExposure.value = G.atmos.exposure;
+  {
+    const v = G.player && G.player.vehicle;
+    const want = v && !G.paused && !G.cam.cockpit ? Math.min(0.75, Math.max(0, (v.speed - 20) / 30)) : 0;
+    gu.uSpeedBlur.value += (want - gu.uSpeedBlur.value) * Math.min(1, raw * 4);
+  }
   const nt = G.atmos.night;
   gu.uShTint.value.setRGB(0.97 - nt * 0.07, 1 - nt * 0.04, 1.03 + nt * 0.11);
   gu.uHiTint.value.setRGB(1.06 + nt * 0.06, 1 - nt * 0.02, 0.92);

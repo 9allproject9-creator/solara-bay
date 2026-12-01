@@ -363,6 +363,8 @@ export class Fleet {
       const dm = (geo, mat) => {
         const m = new THREE.InstancedMesh(geo, mat, CAP);
         m.count = 0; m.frustumCulled = false; m.castShadow = mat === this.paintMat || mat === t.doorPaintMat;
+        // painted door skins take the car's own shadow like the body around them (they used to stand out lighter)
+        m.receiveShadow = mat === t.doorPaintMat;
         m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         scene.add(m);
         return m;

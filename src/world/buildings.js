@@ -222,8 +222,10 @@ function facadeMaterial() {
           if (ground) lc = vec3(1.0, 0.88, 0.66);
           float tv = step(0.93, tone) * (0.7 + 0.3 * sin(uTime * 7.0 + rnd * 40.0));
           lc = mix(lc, vec3(0.5, 0.65, 1.0), tv);
-          float dayAmb = (1.0 - uNight) * 0.19 + 0.012;
-          float lightOn = lit * (ground ? max(uNight, 0.22) : uNight);
+          // by day glass mostly shows the street reflected in it; rooms behind are dim (shop fronts used to read as
+          // pale lit panels at noon)
+          float dayAmb = (1.0 - uNight) * (ground ? 0.085 : 0.15) + 0.012;
+          float lightOn = lit * (ground ? max(uNight, 0.1) : uNight);
           vec3 roomLit = vec3(0.0);
           if (win > 0.002 && fade < 0.99) {
             vec3 Nw0 = normalize(vWN);

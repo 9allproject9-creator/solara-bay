@@ -200,6 +200,12 @@ function frameInner() {
   if (G.audio) G.audio.update(raw);
   const gu = R.gradeU;
   gu.uExposure.value = G.atmos.exposure;
+  // speed blur from the car's speed (none in the cockpit view or when paused)
+  {
+    const v = G.player && G.player.vehicle;
+    const want = v && !G.paused && !G.cam.cockpit ? Math.min(0.75, Math.max(0, (v.speed - 20) / 30)) : 0;
+    gu.uSpeedBlur.value += (want - gu.uSpeedBlur.value) * Math.min(1, raw * 4);
+  }
   // day: teal shade / warm sun; night: blue-violet shadows, sodium-warm lights
   const nt = G.atmos.night;
   gu.uShTint.value.setRGB(0.97 - nt * 0.07, 1.0 - nt * 0.04, 1.03 + nt * 0.11);

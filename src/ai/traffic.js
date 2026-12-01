@@ -327,7 +327,7 @@ export class Traffic {
 
   // traffic lives within ~200 m of the player (it used to be spread over 260-330 m, which thinned the streets
   // you can actually see)
-  spawnCar(minD = 55, maxD = 200, typeOverride = null) {
+  spawnCar(minD = 35, maxD = 190, typeOverride = null) {
     const p = G.player.pos;
     const pi = Math.round(p.x / CELL), pj = Math.round(p.z / CELL);
     for (let tries = 0; tries < 14; tries++) {
@@ -340,7 +340,7 @@ export class Traffic {
       const x = lerp(sx, ex, t), z = lerp(sz, ez, t);
       const dist = Math.hypot(x - p.x, z - p.z);
       if (dist < minD || dist > maxD) continue;
-      if (dist < 160 && this.inView(x, 1, z, 4)) continue;
+      if (dist < 110 && this.inView(x, 1, z, 4)) continue;
       let clear = true;
       for (const o of G.vehicles) if ((o.x - x) ** 2 + (o.z - z) ** 2 < 14 * 14) { clear = false; break; }
       if (!clear) continue;
@@ -396,7 +396,9 @@ export class Traffic {
         }
       } else v.abT = 0;
       const far = v.persistent ? 420 : v.ai && v.ai.mode === 'police' ? 450 : v.ai && v.ai.mode === 'traffic' ? 250 : 330;
-      if (d > far || (v.ai && v.ai.lost && d > 120 && !this.inView(v.x, 1, v.z, 4)) || (v.sinking > 6 && d > 60)) {
+      // traffic that has wandered out of sight past 180 m is recycled so the budget stays around the player
+      const recycle = v.ai && v.ai.mode === 'traffic' && d > 180 && !v.persistent && !this.inView(v.x, 1, v.z, 4);
+      if (d > far || recycle || (v.ai && v.ai.lost && d > 120 && !this.inView(v.x, 1, v.z, 4)) || (v.sinking > 6 && d > 60)) {
         if (v.parkedSpot) this.occupied.delete(v.parkedSpot);
         if (G.police) G.police.forget(v);
         G.fleet.remove(v);

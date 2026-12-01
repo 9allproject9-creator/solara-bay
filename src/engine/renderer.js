@@ -134,13 +134,14 @@ const GradeShader = {
     uFlash: { value: 0 },
     uDesat: { value: 0 },
     uWater: { value: 0 },
+    uSpeedBlur: { value: 0 },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
     void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */`
     uniform sampler2D tDiffuse;
-    uniform float uExposure, uSat, uContrast, uVignette, uDamage, uGrain, uTime, uCA, uFlash, uDesat, uWater;
+    uniform float uExposure, uSat, uContrast, uVignette, uDamage, uGrain, uTime, uCA, uFlash, uDesat, uWater, uSpeedBlur;
     uniform vec3 uTint, uShTint, uHiTint;
     varying vec2 vUv;
     float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -153,6 +154,14 @@ const GradeShader = {
       if (uCA > 0.0) {
         c.r = texture2D(tDiffuse, uv - dir * uCA * (0.4 + d2 * 4.0)).r;
         c.b = texture2D(tDiffuse, uv + dir * uCA * (0.4 + d2 * 4.0)).b;
+      }
+      // speed blur: at high speed the edges of the frame streak toward the centre (the middle stays sharp);
+      // the fringe-free blur replaces the chromatic split there, so the two don't fight
+      if (uSpeedBlur > 0.001) {
+        float k = uSpeedBlur * smoothstep(0.08, 0.5, length(dir));
+        vec3 acc = c; float wsum = 1.0;
+        for (int i = 1; i <= 8; i++) { float w = 1.0 - float(i) / 10.0; acc += texture2D(tDiffuse, uv - dir * k * 0.022 * float(i)).rgb * w; wsum += w; }
+        c = mix(c, acc / wsum, smoothstep(0.0, 0.15, k));
       }
       c *= uExposure * uTint;
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));

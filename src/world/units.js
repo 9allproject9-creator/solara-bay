@@ -595,7 +595,9 @@ function surfaceMaterial() {
           diffuseColor.rgb = c;
         }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (patRough >= 0.0) roughnessFactor = patRough;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * mix(0.24, 0.22, uNight);');
+      // indoors: sky / bounce light is mostly blocked; the shop's own (warm) lighting carries the room
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.9, 0.76) * mix(0.17, 0.22, uNight);')
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= 0.4; reflectedLight.indirectSpecular *= 0.6;');
   });
 }
 

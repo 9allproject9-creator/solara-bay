@@ -219,6 +219,33 @@ class Debris {
 }
 const _Y = new THREE.Vector3(0, 1, 0);
 
+// swap two corners of every triangle whose winding faces against its stored normal
+function fixWinding(g) {
+  if (!g || !g.attributes.position || !g.attributes.normal) return;
+  const p = g.attributes.position, n = g.attributes.normal, idx = g.index;
+  const tri = idx ? idx.count / 3 : p.count / 3;
+  const v = (i) => (idx ? idx.getX(i) : i);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), fn = new THREE.Vector3(), nn = new THREE.Vector3();
+  let flipped = 0;
+  for (let t = 0; t < tri; t++) {
+    const i0 = v(t * 3), i1 = v(t * 3 + 1), i2 = v(t * 3 + 2);
+    a.fromBufferAttribute(p, i0); b.fromBufferAttribute(p, i1); c.fromBufferAttribute(p, i2);
+    fn.subVectors(b, a).cross(c.sub(a));
+    nn.fromBufferAttribute(n, i0).add(_fwTmp.fromBufferAttribute(n, i1)).add(_fwTmp.fromBufferAttribute(n, i2));
+    if (fn.dot(nn) >= 0) continue;
+    flipped++;
+    if (idx) { idx.setX(t * 3 + 1, i2); idx.setX(t * 3 + 2, i1); continue; }
+    for (const k in g.attributes) {
+      const at = g.attributes[k];
+      if (at.isInstancedBufferAttribute) continue;
+      for (let e = 0; e < at.itemSize; e++) { const x = at.array[i1 * at.itemSize + e]; at.array[i1 * at.itemSize + e] = at.array[i2 * at.itemSize + e]; at.array[i2 * at.itemSize + e] = x; }
+      at.needsUpdate = true;
+    }
+  }
+  if (idx && flipped) idx.needsUpdate = true;
+}
+const _fwTmp = new THREE.Vector3();
+
 // paint / glass material that cuts the door aperture out of the body while a door is open, so the real
 // cabin (seats, dash, wheel) shows through the opening
 function apertureMat(base, ap, key, dim, kind) {
@@ -304,7 +331,7 @@ export class Fleet {
   constructor(scene) {
     this.scene = scene;
     this.paintMat = atmoMat(new THREE.MeshPhysicalMaterial({ vertexColors: true, metalness: 0.42, roughness: 0.34, clearcoat: 1.0, clearcoatRoughness: 0.06 }), 'paint');
-    this.glassMat = atmoMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(0.05, 0.065, 0.08), metalness: 0.5, roughness: 0.04, transparent: true, opacity: 0.5 }), 'glass');
+    this.glassMat = atmoMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(0.035, 0.045, 0.055), metalness: 0.55, roughness: 0.04, transparent: true, opacity: 0.72 }), 'glass');
     this.cabinMat = atmoMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04 }), 'cabin', (sh) => {
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float uNight;')
@@ -332,6 +359,9 @@ export class Fleet {
         t.meshes[name] = m;
         return m;
       };
+      // glass faces whose winding disagrees with their normal were culled from outside (pickup cab windows
+      // looked missing): turn those triangles round so front faces point the way the normals do
+      fixWinding(model.glass);
       const dp0 = buildDoorParts(spec);
       const ad = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 2), 2);
       ad.setUsage(THREE.DynamicDrawUsage);
@@ -346,10 +376,10 @@ export class Fleet {
       for (const g of [model.paint, model.glass, model.trim, dp0.door, dp0.doorR, dp0.glass, dp0.glassR, model.turret && model.turret.geo]) giveDmg(g);
       const dim = new THREE.Vector4(spec.W / 2, spec.L / 2, spec.gc || 0.15, 0);
       t.paintMat = apertureMat(new THREE.MeshPhysicalMaterial({ vertexColors: true, metalness: 0.42, roughness: 0.34, clearcoat: 1.0, clearcoatRoughness: 0.06 }), dp0.ap, 'paintAp', dim, 'paint');
-      t.glassMat = apertureMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(0.05, 0.065, 0.08), metalness: 0.5, roughness: 0.04, transparent: true, opacity: 0.5 }), dp0.ap, 'glassAp', dim, 'glass');
+      t.glassMat = apertureMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(0.035, 0.045, 0.055), metalness: 0.55, roughness: 0.04, transparent: true, opacity: 0.72 }), dp0.ap, 'glassAp', dim, 'glass');
       t.trimMatD = dentMat(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.25, roughness: 0.55 }), 'trimD', dim, 'trim');
       t.doorPaintMat = dentMat(new THREE.MeshPhysicalMaterial({ vertexColors: true, metalness: 0.42, roughness: 0.34, clearcoat: 1.0, clearcoatRoughness: 0.06 }), 'paintD', dim, 'paint');
-      t.doorGlassMat = dentMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(0.05, 0.065, 0.08), metalness: 0.5, roughness: 0.04, transparent: true, opacity: 0.5 }), 'glassD', dim, 'glass');
+      t.doorGlassMat = dentMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(0.035, 0.045, 0.055), metalness: 0.55, roughness: 0.04, transparent: true, opacity: 0.72 }), 'glassD', dim, 'glass');
       const paint = mk('paint', model.paint, t.paintMat, true);
       paint.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3).fill(1), 3);
       paint.instanceColor.setUsage(THREE.DynamicDrawUsage);
@@ -357,6 +387,7 @@ export class Fleet {
       mk('trim', model.trim, t.trimMatD, true);
       const dp = dp0;
       t.doorParts = dp;
+      fixWinding(dp.glass); fixWinding(dp.glassR);
       mk('interior', dp.interior, this.interiorMat, false);
       mk('cabin', dp.cabin, this.cabinMat, false);
       mk('glow', dp.glow, this.glowMat, false);

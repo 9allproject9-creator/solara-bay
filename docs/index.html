@@ -16136,6 +16136,41 @@ var Debris = class {
   }
 };
 var _Y3 = new THREE22.Vector3(0, 1, 0);
+function fixWinding(g) {
+  if (!g || !g.attributes.position || !g.attributes.normal) return;
+  const p = g.attributes.position, n = g.attributes.normal, idx = g.index;
+  const tri = idx ? idx.count / 3 : p.count / 3;
+  const v = (i) => idx ? idx.getX(i) : i;
+  const a = new THREE22.Vector3(), b = new THREE22.Vector3(), c = new THREE22.Vector3(), fn = new THREE22.Vector3(), nn = new THREE22.Vector3();
+  let flipped = 0;
+  for (let t = 0; t < tri; t++) {
+    const i0 = v(t * 3), i1 = v(t * 3 + 1), i2 = v(t * 3 + 2);
+    a.fromBufferAttribute(p, i0);
+    b.fromBufferAttribute(p, i1);
+    c.fromBufferAttribute(p, i2);
+    fn.subVectors(b, a).cross(c.sub(a));
+    nn.fromBufferAttribute(n, i0).add(_fwTmp.fromBufferAttribute(n, i1)).add(_fwTmp.fromBufferAttribute(n, i2));
+    if (fn.dot(nn) >= 0) continue;
+    flipped++;
+    if (idx) {
+      idx.setX(t * 3 + 1, i2);
+      idx.setX(t * 3 + 2, i1);
+      continue;
+    }
+    for (const k in g.attributes) {
+      const at = g.attributes[k];
+      if (at.isInstancedBufferAttribute) continue;
+      for (let e = 0; e < at.itemSize; e++) {
+        const x = at.array[i1 * at.itemSize + e];
+        at.array[i1 * at.itemSize + e] = at.array[i2 * at.itemSize + e];
+        at.array[i2 * at.itemSize + e] = x;
+      }
+      at.needsUpdate = true;
+    }
+  }
+  if (idx && flipped) idx.needsUpdate = true;
+}
+var _fwTmp = new THREE22.Vector3();
 function apertureMat(base, ap, key, dim, kind) {
   const u = {
     uAp: { value: new THREE22.Vector4(ap.z0 + 0.02, ap.z1 - 0.02, ap.y0 + 0.01, ap.y1) },
@@ -16224,7 +16259,7 @@ var Fleet = class {
   constructor(scene) {
     this.scene = scene;
     this.paintMat = atmoMat(new THREE22.MeshPhysicalMaterial({ vertexColors: true, metalness: 0.42, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.06 }), "paint");
-    this.glassMat = atmoMat(new THREE22.MeshStandardMaterial({ color: new THREE22.Color(0.05, 0.065, 0.08), metalness: 0.5, roughness: 0.04, transparent: true, opacity: 0.5 }), "glass");
+    this.glassMat = atmoMat(new THREE22.MeshStandardMaterial({ color: new THREE22.Color(0.035, 0.045, 0.055), metalness: 0.55, roughness: 0.04, transparent: true, opacity: 0.72 }), "glass");
     this.cabinMat = atmoMat(new THREE22.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04 }), "cabin", (sh) => {
       sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uNight;").replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * mix(0.5, 0.1, uNight);");
     });
@@ -16251,6 +16286,7 @@ var Fleet = class {
         t.meshes[name] = m;
         return m;
       };
+      fixWinding(model.glass);
       const dp0 = buildDoorParts(spec);
       const ad = new THREE22.InstancedBufferAttribute(new Float32Array(CAP2 * 2), 2);
       ad.setUsage(THREE22.DynamicDrawUsage);
@@ -16272,10 +16308,10 @@ var Fleet = class {
       for (const g of [model.paint, model.glass, model.trim, dp0.door, dp0.doorR, dp0.glass, dp0.glassR, model.turret && model.turret.geo]) giveDmg(g);
       const dim = new THREE22.Vector4(spec.W / 2, spec.L / 2, spec.gc || 0.15, 0);
       t.paintMat = apertureMat(new THREE22.MeshPhysicalMaterial({ vertexColors: true, metalness: 0.42, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.06 }), dp0.ap, "paintAp", dim, "paint");
-      t.glassMat = apertureMat(new THREE22.MeshStandardMaterial({ color: new THREE22.Color(0.05, 0.065, 0.08), metalness: 0.5, roughness: 0.04, transparent: true, opacity: 0.5 }), dp0.ap, "glassAp", dim, "glass");
+      t.glassMat = apertureMat(new THREE22.MeshStandardMaterial({ color: new THREE22.Color(0.035, 0.045, 0.055), metalness: 0.55, roughness: 0.04, transparent: true, opacity: 0.72 }), dp0.ap, "glassAp", dim, "glass");
       t.trimMatD = dentMat(new THREE22.MeshStandardMaterial({ vertexColors: true, metalness: 0.25, roughness: 0.55 }), "trimD", dim, "trim");
       t.doorPaintMat = dentMat(new THREE22.MeshPhysicalMaterial({ vertexColors: true, metalness: 0.42, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.06 }), "paintD", dim, "paint");
-      t.doorGlassMat = dentMat(new THREE22.MeshStandardMaterial({ color: new THREE22.Color(0.05, 0.065, 0.08), metalness: 0.5, roughness: 0.04, transparent: true, opacity: 0.5 }), "glassD", dim, "glass");
+      t.doorGlassMat = dentMat(new THREE22.MeshStandardMaterial({ color: new THREE22.Color(0.035, 0.045, 0.055), metalness: 0.55, roughness: 0.04, transparent: true, opacity: 0.72 }), "glassD", dim, "glass");
       const paint = mk("paint", model.paint, t.paintMat, true);
       paint.instanceColor = new THREE22.InstancedBufferAttribute(new Float32Array(CAP2 * 3).fill(1), 3);
       paint.instanceColor.setUsage(THREE22.DynamicDrawUsage);
@@ -16283,6 +16319,8 @@ var Fleet = class {
       mk("trim", model.trim, t.trimMatD, true);
       const dp = dp0;
       t.doorParts = dp;
+      fixWinding(dp.glass);
+      fixWinding(dp.glassR);
       mk("interior", dp.interior, this.interiorMat, false);
       mk("cabin", dp.cabin, this.cabinMat, false);
       mk("glow", dp.glow, this.glowMat, false);

@@ -120,10 +120,13 @@ const GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
     uExposure: { value: 1 },
-    uSat: { value: 1.08 },
-    uContrast: { value: 1.06 },
+    uSat: { value: 1.16 },
+    uContrast: { value: 1.1 },
     uVignette: { value: 0.32 },
     uTint: { value: new THREE.Color(1, 1, 1) },
+    // split toning (set per time of day in main.js): shadows lean cool, highlights warm
+    uShTint: { value: new THREE.Color(0.95, 1.0, 1.06) },
+    uHiTint: { value: new THREE.Color(1.06, 1.0, 0.92) },
     uDamage: { value: 0 },
     uGrain: { value: 0.022 },
     uTime: { value: 0 },
@@ -138,7 +141,7 @@ const GradeShader = {
   fragmentShader: /* glsl */`
     uniform sampler2D tDiffuse;
     uniform float uExposure, uSat, uContrast, uVignette, uDamage, uGrain, uTime, uCA, uFlash, uDesat, uWater;
-    uniform vec3 uTint;
+    uniform vec3 uTint, uShTint, uHiTint;
     varying vec2 vUv;
     float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
     void main(){
@@ -153,6 +156,8 @@ const GradeShader = {
       }
       c *= uExposure * uTint;
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c *= mix(uShTint, vec3(1.0), smoothstep(0.02, 0.45, l));
+      c *= mix(vec3(1.0), uHiTint, smoothstep(0.35, 2.2, l));
       c = mix(vec3(l), c, uSat * (1.0 - uDesat));
       c = max((c - 0.18) * uContrast + 0.18, 0.0);
       c = mix(c, vec3(0.05, 0.25, 0.32) * (l + 0.05) * 2.2, uWater * 0.65);

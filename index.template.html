@@ -150,6 +150,17 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 #bigmsg.dead .t1 { color: #ff5a5a; }
 #bigmsg.busted .t1 { color: #8fb6ff; }
 /* ---------- incoming call ---------- */
+/* ---------- weapon wheel (hold Tab) ---------- */
+#wheel { position: absolute; inset: 0; display: grid; place-items: center; z-index: 8; pointer-events: none; background: radial-gradient(circle at 50% 50%, rgba(5,7,12,.35) 0%, rgba(5,7,12,.6) 60%); animation: whIn .14s ease-out; }
+@keyframes whIn { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+#wheel svg { width: min(440px, 70vmin); height: min(440px, 70vmin); overflow: visible; filter: drop-shadow(0 10px 30px rgba(0,0,0,.5)); }
+#wheel path { fill: rgba(10,13,22,.72); stroke: rgba(246,234,210,.22); stroke-width: 1.5; transition: fill .12s ease; }
+#wheel path.on { fill: rgba(255,138,92,.82); stroke: #ffe2a8; stroke-width: 2.5; }
+#wheel text { fill: var(--sand); font: 600 14px var(--f-ui); text-anchor: middle; text-shadow: none; }
+#wheel text .k { fill: var(--sun-2); font: 800 13px var(--f-display); }
+#wheel .wh-center { position: absolute; text-align: center; }
+#wheel .wh-center b { display: block; font: 400 26px/1.1 var(--f-ko); color: #fff; }
+#wheel .wh-center span { display: block; margin-top: 6px; font: 800 18px/1 var(--f-display); color: var(--sun-2); font-variant-numeric: tabular-nums; }
 #callCard { position: absolute; left: 50%; top: max(18px, env(safe-area-inset-top, 0px)); transform: translate(-50%, -150%); display: flex; align-items: center; gap: 12px; padding: 10px 16px 10px 12px; border-radius: 16px; z-index: 7;
   background: rgba(10,12,22,.84); border: 1px solid rgba(255,214,170,.28); box-shadow: 0 10px 30px rgba(0,0,0,.45); backdrop-filter: blur(8px); transition: transform .45s cubic-bezier(.2,.9,.25,1.2); pointer-events: none; }
 #callCard.show { transform: translate(-50%, 0); }

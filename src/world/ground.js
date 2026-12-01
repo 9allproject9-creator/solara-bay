@@ -197,7 +197,7 @@ function roadMaterial() {
       .replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nuniform float uWet;\n${GLSL_NOISE}\n${GLSL_LAMPS}\n${ROAD_FN}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\nSurfOut so = roadSurface(vWP);\ndiffuseColor.rgb = so.albedo;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = so.rough;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += so.albedo * streetLight(vWP);');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += so.albedo * streetLight(vWP) + pow(min(streetLight(vWP), vec3(2.0)), vec3(2.0)) * (1.0 - so.rough) * 0.06;');
   });
 }
 
@@ -212,7 +212,7 @@ function blockMaterial() {
       .replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nvarying vec2 vBlock;\nuniform float uWet;\n${GLSL_NOISE}\n${GLSL_LAMPS}\n${ROAD_FN}\n${BLOCK_FN}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\nSurfOut so = blockSurface(vWP, vBlock.x, vBlock.y, vWN.y);\ndiffuseColor.rgb = so.albedo;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = so.rough;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += so.albedo * streetLight(vWP);');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += so.albedo * streetLight(vWP) + pow(min(streetLight(vWP), vec3(2.0)), vec3(2.0)) * (1.0 - so.rough) * 0.05;');
   });
 }
 

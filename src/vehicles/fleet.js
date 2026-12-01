@@ -650,7 +650,7 @@ export class Fleet {
           if (dx * dx + dz * dz < 250 * 250) {
             const [bx, bz] = v.local(0, v.halfL);
             _p.set(bx, groundHeight(bx, bz) + 0.04, bz);
-            _m2.compose(_p, _q, _s.set(7.5, 1, 22));
+            _m2.compose(_p, _q, _s.set(8.5, 1, 26));
             _s.set(1, 1, 1);
             this.beams.setMatrixAt(beam++, _m2);
           }
@@ -683,7 +683,7 @@ export class Fleet {
     this.beams.count = beam; this.beams.instanceMatrix.needsUpdate = true;
     this.beams.material.opacity = 1;
     this.beams.visible = beam > 0;
-    this.beams.material.color.setRGB(1.0 * night * 0.55, 0.86 * night * 0.55, 0.62 * night * 0.55);
+    this.beams.material.color.setRGB(1.0 * night * 1.25, 0.9 * night * 1.25, 0.72 * night * 1.25);
 
     // player headlights
     const on = player && player.lightsOn;

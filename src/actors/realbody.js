@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { atmoMat } from '../engine/shaderlib.js';
+import { atmoMat, GLSL_LAMPS } from '../engine/shaderlib.js';
 import { clamp, damp } from '../core/math.js';
 import { G } from '../core/state.js';
 
@@ -78,7 +78,18 @@ const ADD = {
 };
 
 // ------------------------------------------------------------------ loading ------------------------------------------------------------------
+// people pick up the street lamps at night like the ground does (analytic pools, shaderlib GLSL_LAMPS), so they
+// aren't black silhouettes on lit pavements
+const lampPatch = (sh) => {
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vRbWP;')
+    .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvRbWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vRbWP;\n' + GLSL_LAMPS)
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * streetLight(vec3(vRbWP.x, 0.0, vRbWP.z)) * 0.45;');
+};
 const skinPatch = (sh) => {
+  lampPatch(sh);
   // a little warmth where light would scatter under the skin
   sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vec3(0.035, 0.010, 0.005);');
 };
@@ -91,7 +102,7 @@ function makeMaterials(id, roles, tl) {
     const hard = r === 'equipment' || r === 'helmet' || r === 'pistol' || r === 'combat_knife';
     const m = new THREE.MeshStandardMaterial({ name: r, map: tex, roughness: r === 'head' ? 0.6 : hard ? 0.55 : 0.84, metalness: r === 'pistol' || r === 'combat_knife' ? 0.5 : 0 });
     if (hair) { m.alphaTest = 0.42; m.side = THREE.DoubleSide; m.alphaToCoverage = true; }
-    atmoMat(m, hair ? 'rb_hair' : r === 'head' ? 'rb_skin' : 'rb_cloth', r === 'head' ? skinPatch : null);
+    atmoMat(m, hair ? 'rb_hair' : r === 'head' ? 'rb_skin' : 'rb_cloth', r === 'head' ? skinPatch : lampPatch);
     mats[r] = m;
   }
   return mats;

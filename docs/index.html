@@ -150,6 +150,17 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 #bigmsg.dead .t1 { color: #ff5a5a; }
 #bigmsg.busted .t1 { color: #8fb6ff; }
 /* ---------- incoming call ---------- */
+/* ---------- weapon wheel (hold Tab) ---------- */
+#wheel { position: absolute; inset: 0; display: grid; place-items: center; z-index: 8; pointer-events: none; background: radial-gradient(circle at 50% 50%, rgba(5,7,12,.35) 0%, rgba(5,7,12,.6) 60%); animation: whIn .14s ease-out; }
+@keyframes whIn { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+#wheel svg { width: min(440px, 70vmin); height: min(440px, 70vmin); overflow: visible; filter: drop-shadow(0 10px 30px rgba(0,0,0,.5)); }
+#wheel path { fill: rgba(10,13,22,.72); stroke: rgba(246,234,210,.22); stroke-width: 1.5; transition: fill .12s ease; }
+#wheel path.on { fill: rgba(255,138,92,.82); stroke: #ffe2a8; stroke-width: 2.5; }
+#wheel text { fill: var(--sand); font: 600 14px var(--f-ui); text-anchor: middle; text-shadow: none; }
+#wheel text .k { fill: var(--sun-2); font: 800 13px var(--f-display); }
+#wheel .wh-center { position: absolute; text-align: center; }
+#wheel .wh-center b { display: block; font: 400 26px/1.1 var(--f-ko); color: #fff; }
+#wheel .wh-center span { display: block; margin-top: 6px; font: 800 18px/1 var(--f-display); color: var(--sun-2); font-variant-numeric: tabular-nums; }
 #callCard { position: absolute; left: 50%; top: max(18px, env(safe-area-inset-top, 0px)); transform: translate(-50%, -150%); display: flex; align-items: center; gap: 12px; padding: 10px 16px 10px 12px; border-radius: 16px; z-index: 7;
   background: rgba(10,12,22,.84); border: 1px solid rgba(255,214,170,.28); box-shadow: 0 10px 30px rgba(0,0,0,.45); backdrop-filter: blur(8px); transition: transform .45s cubic-bezier(.2,.9,.25,1.2); pointer-events: none; }
 #callCard.show { transform: translate(-50%, 0); }
@@ -811,7 +822,8 @@ uniform float uLampI;
 uniform vec3 uLampColor;
 float lampTerm(vec2 d, float hh){
   float r2 = dot(d, d) + hh * hh;
-  return 1.0 / (1.0 + r2 * 0.05) + exp(-dot(d, d) * 0.045) * 0.55;
+  // bright pool under each lamp, falling off to dusk between them (night streets read as pools of light)
+  return 2.2 / (1.0 + r2 * 0.055) + exp(-dot(d, d) * 0.034) * 1.5;
 }
 vec3 streetLight(vec3 wp){
   if (uLampI <= 0.001) return vec3(0.0);
@@ -941,9 +953,9 @@ var QUALITY = {
     bloom: true,
     fxaa: true,
     ao: true,
-    traffic: 30,
-    peds: 36,
-    parked: 14,
+    traffic: 36,
+    peds: 44,
+    parked: 16,
     particles: 0.8,
     rain: 4500,
     env: 128
@@ -958,9 +970,9 @@ var QUALITY = {
     bloom: true,
     fxaa: false,
     ao: true,
-    traffic: 42,
-    peds: 54,
-    parked: 18,
+    traffic: 52,
+    peds: 66,
+    parked: 22,
     particles: 1,
     rain: 6500,
     env: 256
@@ -975,9 +987,9 @@ var QUALITY = {
     bloom: true,
     fxaa: false,
     ao: true,
-    traffic: 50,
-    peds: 66,
-    parked: 22,
+    traffic: 64,
+    peds: 84,
+    parked: 26,
     particles: 1,
     rain: 8e3,
     env: 256
@@ -993,6 +1005,7 @@ var CONTROLS = [
   [["E"], "가게 메뉴 · 엘리베이터(스카이 타워 · 화물선) · 시체 주머니 뒤지기"],
   [["우클릭"], "가게 직원에게 총 겨누면 강도 · 행인은 손들고 도망"],
   [["마우스"], "시점 · 좌클릭 공격 · 우클릭 조준"],
+  [["Tab"], "누르고 있으면 무기 휠 (마우스로 고르고 떼면 선택)"],
   [["1", "–", "0"], "무기 선택 (휠도 가능) · 9 경기관총 · 0 미니건"],
   [["R"], "재장전 · 차 안에서 라디오 변경 · 스토리 임무 다시 시도"],
   [["H"], "경적"],
@@ -1148,10 +1161,13 @@ var GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
     uExposure: { value: 1 },
-    uSat: { value: 1.08 },
-    uContrast: { value: 1.06 },
+    uSat: { value: 1.16 },
+    uContrast: { value: 1.1 },
     uVignette: { value: 0.32 },
     uTint: { value: new THREE3.Color(1, 1, 1) },
+    // split toning (set per time of day in main.js): shadows lean cool, highlights warm
+    uShTint: { value: new THREE3.Color(0.95, 1, 1.06) },
+    uHiTint: { value: new THREE3.Color(1.06, 1, 0.92) },
     uDamage: { value: 0 },
     uGrain: { value: 0.022 },
     uTime: { value: 0 },
@@ -1171,7 +1187,7 @@ var GradeShader = {
     `
     uniform sampler2D tDiffuse;
     uniform float uExposure, uSat, uContrast, uVignette, uDamage, uGrain, uTime, uCA, uFlash, uDesat, uWater;
-    uniform vec3 uTint;
+    uniform vec3 uTint, uShTint, uHiTint;
     varying vec2 vUv;
     float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
     void main(){
@@ -1186,6 +1202,8 @@ var GradeShader = {
       }
       c *= uExposure * uTint;
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c *= mix(uShTint, vec3(1.0), smoothstep(0.02, 0.45, l));
+      c *= mix(vec3(1.0), uHiTint, smoothstep(0.35, 2.2, l));
       c = mix(vec3(l), c, uSat * (1.0 - uDesat));
       c = max((c - 0.18) * uContrast + 0.18, 0.0);
       c = mix(c, vec3(0.05, 0.25, 0.32) * (l + 0.05) * 2.2, uWater * 0.65);
@@ -1303,18 +1321,18 @@ var Renderer = class {
 import * as THREE4 from "three";
 var K = [
   // hour, zenith, horizon, sun/moon light, light I, hemi sky, hemi ground, hemi I, exposure, night, cloud lit, cloud dark, sky glow
-  [0, "#02040b", "#0b1324", "#9fb4ff", 0.32, "#1c2744", "#07080b", 0.85, 1.12, 1, "#2a3550", "#0a0e18", "#000000"],
-  [4.6, "#03061a", "#121a34", "#9fb4ff", 0.26, "#1c2744", "#07080b", 0.85, 1.12, 1, "#2c3655", "#0a0e18", "#000000"],
+  [0, "#02040b", "#0d1528", "#a8bcff", 0.46, "#28305a", "#1e1512", 1.15, 1.32, 1, "#2a3550", "#0a0e18", "#000000"],
+  [4.6, "#03061a", "#141c38", "#a8bcff", 0.4, "#28305a", "#1e1512", 1.1, 1.3, 1, "#2c3655", "#0a0e18", "#000000"],
   [5.6, "#0f1a3e", "#4a3f63", "#ff7a4a", 0.12, "#3a3f66", "#100c10", 0.5, 1.08, 0.72, "#7a5d78", "#1c1828", "#7a3a2a"],
   [6.4, "#2c4f8e", "#f2a06e", "#ff9a5c", 1.35, "#7d8fb8", "#3a2a22", 0.65, 1.08, 0.22, "#ffc6a0", "#6a5068", "#ff8a50"],
-  [7.6, "#3a72c6", "#c7d7ec", "#ffd9b0", 2.8, "#9fbbe8", "#4d4234", 0.72, 1, 0, "#fff4e6", "#8a96aa", "#ffd2a0"],
-  [12, "#2766cf", "#b4cfef", "#fff3e2", 3.5, "#a9c6f0", "#55493b", 0.78, 0.95, 0, "#ffffff", "#9aa6b8", "#fff0dc"],
-  [16.6, "#3264bd", "#d2d1cd", "#ffe1b2", 3.1, "#a8bde0", "#5a4c3c", 0.74, 0.98, 0, "#fff1dc", "#9a9aa8", "#ffdcac"],
+  [7.6, "#2f6cd0", "#d6dcea", "#ffd6a8", 3, "#adbcd6", "#725a42", 0.7, 1, 0, "#fff4e6", "#8a96aa", "#ffd2a0"],
+  [12, "#1d61da", "#c4d8ee", "#fff0d6", 3.8, "#b2c2d8", "#7a6248", 0.74, 0.95, 0, "#ffffff", "#9aa6b8", "#fff0dc"],
+  [16.6, "#2a5fc4", "#e0d6c8", "#ffdcaa", 3.4, "#b6bfd2", "#7a6246", 0.72, 0.98, 0, "#fff1dc", "#9a9aa8", "#ffdcac"],
   [17.9, "#38498e", "#ffa266", "#ff8239", 1.9, "#9a90b0", "#4d3a2c", 0.66, 1.03, 0.06, "#ffc08a", "#7a5a6a", "#ff8a40"],
   [18.7, "#28296a", "#e9644f", "#ff5022", 0.55, "#6c5a88", "#2c2028", 0.56, 1.05, 0.35, "#ff8a6a", "#4a3048", "#ff5a2a"],
-  [19.6, "#0d1238", "#4a2f58", "#9fb4ff", 0.16, "#2c2c50", "#0c0a10", 0.5, 1.08, 0.82, "#5a3f66", "#141226", "#40203a"],
-  [21, "#03061a", "#151c38", "#9fb4ff", 0.28, "#1d2846", "#07080b", 0.85, 1.12, 1, "#2c3655", "#0a0e18", "#000000"],
-  [24, "#02040b", "#0b1324", "#9fb4ff", 0.32, "#1c2744", "#07080b", 0.85, 1.12, 1, "#2a3550", "#0a0e18", "#000000"]
+  [19.6, "#0d1238", "#4a2f58", "#a8bcff", 0.24, "#33305a", "#1a1214", 0.8, 1.2, 0.82, "#5a3f66", "#141226", "#40203a"],
+  [21, "#03061a", "#171e3c", "#a8bcff", 0.42, "#2a3160", "#221813", 1.15, 1.32, 1, "#2c3655", "#0a0e18", "#000000"],
+  [24, "#02040b", "#0d1528", "#a8bcff", 0.46, "#28305a", "#1e1512", 1.15, 1.32, 1, "#2a3550", "#0a0e18", "#000000"]
 ].map((k) => ({
   h: k[0],
   zen: new THREE4.Color(k[1]),
@@ -1630,7 +1648,7 @@ var Atmosphere = class {
     this.hemi.color.copy(c.hs);
     this.hemi.groundColor.copy(c.hg);
     this.hemi.intensity = s.hi * (1 - dk * 0.15) + flash * 1.5;
-    this.scene.environmentIntensity = lerp(1, 0.55, s.night) * (1 - dk * 0.25);
+    this.scene.environmentIntensity = lerp(0.72, 0.55, s.night) * (1 - dk * 0.25);
     const U = this.skyU;
     U.uSunDir.value.copy(this.sunDir);
     U.uMoonDir.value.copy(this.moonDir);
@@ -1658,7 +1676,7 @@ var Atmosphere = class {
     ATMO.uTime.value = G.time;
     ATMO.uSigTime.value = G.simTime;
     ATMO.uWet.value = w.wet;
-    ATMO.uLampI.value = 0.72 * smoothstep(0.18, 0.5, nightF);
+    ATMO.uLampI.value = 0.95 * smoothstep(0.18, 0.5, nightF);
     const hr = this.hour;
     ATMO.uLitRatio.value = hr > 17 || hr < 1 ? 0.42 : hr < 5 ? 0.16 : hr < 8 ? 0.3 : 0.25;
     this.exposure = s.exp;
@@ -2255,7 +2273,7 @@ varying vec3 vWN;
 uniform float uWet;
 ${GLSL_NOISE}
 ${GLSL_LAMPS}
-${ROAD_FN}`).replace("#include <color_fragment>", "#include <color_fragment>\nSurfOut so = roadSurface(vWP);\ndiffuseColor.rgb = so.albedo;").replace("#include <roughnessmap_fragment>", "float roughnessFactor = so.rough;").replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += so.albedo * streetLight(vWP);");
+${ROAD_FN}`).replace("#include <color_fragment>", "#include <color_fragment>\nSurfOut so = roadSurface(vWP);\ndiffuseColor.rgb = so.albedo;").replace("#include <roughnessmap_fragment>", "float roughnessFactor = so.rough;").replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += so.albedo * streetLight(vWP) + pow(min(streetLight(vWP), vec3(2.0)), vec3(2.0)) * (1.0 - so.rough) * 0.06;");
   });
 }
 function blockMaterial() {
@@ -2271,7 +2289,7 @@ uniform float uWet;
 ${GLSL_NOISE}
 ${GLSL_LAMPS}
 ${ROAD_FN}
-${BLOCK_FN}`).replace("#include <color_fragment>", "#include <color_fragment>\nSurfOut so = blockSurface(vWP, vBlock.x, vBlock.y, vWN.y);\ndiffuseColor.rgb = so.albedo;").replace("#include <roughnessmap_fragment>", "float roughnessFactor = so.rough;").replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += so.albedo * streetLight(vWP);");
+${BLOCK_FN}`).replace("#include <color_fragment>", "#include <color_fragment>\nSurfOut so = blockSurface(vWP, vBlock.x, vBlock.y, vWN.y);\ndiffuseColor.rgb = so.albedo;").replace("#include <roughnessmap_fragment>", "float roughnessFactor = so.rough;").replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += so.albedo * streetLight(vWP) + pow(min(streetLight(vWP), vec3(2.0)), vec3(2.0)) * (1.0 - so.rough) * 0.05;");
   });
 }
 function sandMaterial() {
@@ -5951,7 +5969,12 @@ var ADD = {
   Bip01_Neck: { leg: 0, look: 0.36, hy: 0.3, hp: 0.3 },
   Bip01_Head: { leg: 0, look: 0.36, hy: 0.45, hp: 0.5 }
 };
+var lampPatch = (sh) => {
+  sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRbWP;").replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvRbWP = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+  sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRbWP;\n" + GLSL_LAMPS).replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * streetLight(vec3(vRbWP.x, 0.0, vRbWP.z)) * 0.45;");
+};
 var skinPatch = (sh) => {
+  lampPatch(sh);
   sh.fragmentShader = sh.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vec3(0.035, 0.010, 0.005);");
 };
 function makeMaterials(id, roles, tl) {
@@ -5968,7 +5991,7 @@ function makeMaterials(id, roles, tl) {
       m.side = THREE12.DoubleSide;
       m.alphaToCoverage = true;
     }
-    atmoMat(m, hair ? "rb_hair" : r === "head" ? "rb_skin" : "rb_cloth", r === "head" ? skinPatch : null);
+    atmoMat(m, hair ? "rb_hair" : r === "head" ? "rb_skin" : "rb_cloth", r === "head" ? skinPatch : lampPatch);
     mats[r] = m;
   }
   return mats;
@@ -16473,7 +16496,7 @@ var Fleet = class {
           if (dx * dx + dz * dz < 250 * 250) {
             const [bx, bz] = v.local(0, v.halfL);
             _p3.set(bx, groundHeight(bx, bz) + 0.04, bz);
-            _m23.compose(_p3, _q5, _s3.set(7.5, 1, 22));
+            _m23.compose(_p3, _q5, _s3.set(8.5, 1, 26));
             _s3.set(1, 1, 1);
             this.beams.setMatrixAt(beam++, _m23);
           }
@@ -16524,7 +16547,7 @@ var Fleet = class {
     this.beams.instanceMatrix.needsUpdate = true;
     this.beams.material.opacity = 1;
     this.beams.visible = beam > 0;
-    this.beams.material.color.setRGB(1 * night * 0.55, 0.86 * night * 0.55, 0.62 * night * 0.55);
+    this.beams.material.color.setRGB(1 * night * 1.25, 0.9 * night * 1.25, 0.72 * night * 1.25);
     const on = player && player.lightsOn;
     for (let k = 0; k < 2; k++) {
       const l = this.head[k];
@@ -19698,7 +19721,7 @@ var Player = class extends Actor {
         G.hud.actionPrompt = '<span class="kc">E</span> 주머니 뒤지기';
         if (!ui && I.hit("KeyE")) this.startLoot(body);
       }
-      if (!ui) {
+      if (!ui && !G.wheelOpen) {
         for (const ww of WEAPONS) if (I.hit("Digit" + ww.key) && this.inv.has(ww.id)) this.equip(ww.id);
         if (I.wheel) this.cycleWeapon(I.wheel > 0 ? 1 : -1);
         if (I.hit("KeyR")) this.reload();
@@ -26946,6 +26969,100 @@ var Theme = class {
   }
 };
 
+// src/ui/wheel.js
+var R_OUT = 190;
+var R_IN = 78;
+var WeaponWheel = class {
+  constructor() {
+    this.open = false;
+    this.sel = -1;
+    this.vx = 0;
+    this.vy = 0;
+    this.items = [];
+    const el = document.createElement("div");
+    el.id = "wheel";
+    el.hidden = true;
+    el.innerHTML = '<svg viewBox="-220 -220 440 440" aria-hidden="true"></svg><div class="wh-center"><b></b><span></span></div>';
+    document.getElementById("hud").appendChild(el);
+    this.el = el;
+    this.svg = el.querySelector("svg");
+    this.cName = el.querySelector(".wh-center b");
+    this.cAmmo = el.querySelector(".wh-center span");
+  }
+  show() {
+    const P2 = G.player;
+    this.items = WEAPONS.filter((w) => P2.inv.has(w.id));
+    const n = this.items.length;
+    if (n < 2) return;
+    this.open = true;
+    G.wheelOpen = true;
+    this.vx = 0;
+    this.vy = 0;
+    this.sel = this.items.findIndex((w) => w.id === P2.inv.current);
+    const seg = Math.PI * 2 / n;
+    let html = "";
+    this.items.forEach((w, i) => {
+      const a0 = i * seg - seg / 2 - Math.PI / 2 + 0.012, a1 = a0 + seg - 0.024;
+      const p = (r, a) => `${(Math.cos(a) * r).toFixed(1)} ${(Math.sin(a) * r).toFixed(1)}`;
+      const large = seg > Math.PI ? 1 : 0;
+      html += `<path data-i="${i}" d="M ${p(R_IN, a0)} L ${p(R_OUT, a0)} A ${R_OUT} ${R_OUT} 0 ${large} 1 ${p(R_OUT, a1)} L ${p(R_IN, a1)} A ${R_IN} ${R_IN} 0 ${large} 0 ${p(R_IN, a0)} Z"/>`;
+      const am = (a0 + a1) / 2, tr = (R_IN + R_OUT) / 2;
+      const key = w.key === null ? "" : `<tspan class="k" x="${(Math.cos(am) * tr).toFixed(1)}" dy="-0.9em">${w.key}</tspan>`;
+      html += `<text x="${(Math.cos(am) * tr).toFixed(1)}" y="${(Math.sin(am) * tr + 5).toFixed(1)}">${key}<tspan x="${(Math.cos(am) * tr).toFixed(1)}" dy="${w.key === null ? 0 : "1.25em"}">${w.name}</tspan></text>`;
+    });
+    this.svg.innerHTML = html;
+    this.paths = [...this.svg.querySelectorAll("path")];
+    this.el.hidden = false;
+    this.mark();
+  }
+  hide(equip) {
+    if (!this.open) return;
+    this.open = false;
+    G.wheelOpen = false;
+    G.wheelSlow = 1;
+    this.el.hidden = true;
+    const w = this.items[this.sel];
+    if (equip && w && w.id !== G.player.inv.current) G.player.equip(w.id);
+  }
+  mark() {
+    this.paths.forEach((p, i) => p.classList.toggle("on", i === this.sel));
+    const w = this.items[this.sel];
+    const inv = G.player.inv;
+    this.cName.textContent = w ? w.name : "";
+    this.cAmmo.textContent = w && !w.melee ? `${inv.clip[w.id] || 0} / ${inv.ammo[w.id] || 0}` : "";
+  }
+  // per frame, before the camera reads the mouse
+  update(dt) {
+    const I = G.input, P2 = G.player;
+    const can = G.mode === "play" && !G.uiOpen && P2 && !P2.dead && !P2.vehicle;
+    if (!this.open && can && I.pressed.has("Tab")) this.show();
+    if (!this.open) return;
+    if (!can || !I.down.has("Tab")) {
+      this.hide(can);
+      return;
+    }
+    G.wheelSlow = 0.25;
+    this.vx = (this.vx + I.mdx) * 0.92;
+    this.vy = (this.vy + I.mdy) * 0.92;
+    I.mdx = 0;
+    I.mdy = 0;
+    if (Math.hypot(this.vx, this.vy) > 18) {
+      const n = this.items.length, seg = Math.PI * 2 / n;
+      const a = Math.atan2(this.vy, this.vx) + Math.PI / 2;
+      const s = (Math.round(a / seg) % n + n) % n;
+      if (s !== this.sel) {
+        this.sel = s;
+        this.mark();
+        if (G.audio && G.audio.tick) G.audio.tick();
+      }
+    }
+    for (let i = 0; i < this.items.length; i++) if (this.items[i].key !== null && I.pressed.has("Digit" + this.items[i].key)) {
+      this.sel = i;
+      this.mark();
+    }
+  }
+};
+
 // src/main.js
 var $2 = (id) => document.getElementById(id);
 var nextFrame = () => new Promise((r) => {
@@ -27113,13 +27230,14 @@ function frameInner() {
   const R = G.renderer;
   R.r.info.reset();
   handleUIKeys();
+  if (G.wheel) G.wheel.update(raw);
   const sim = !G.paused;
   let hs = 1;
   if (G.hitStop > 0) {
     G.hitStop -= raw;
     hs = 0.12;
   }
-  const dt = sim ? Math.min(raw, 0.05) * G.timeScale * G.slowmo * hs * (G.mcSlow || 1) : 0;
+  const dt = sim ? Math.min(raw, 0.05) * G.timeScale * G.slowmo * hs * (G.mcSlow || 1) * (G.wheelSlow || 1) : 0;
   G.dt = dt;
   G.simTime += dt;
   if (sim) {
@@ -27165,6 +27283,9 @@ function frameInner() {
   if (G.audio) G.audio.update(raw);
   const gu = R.gradeU;
   gu.uExposure.value = G.atmos.exposure;
+  const nt = G.atmos.night;
+  gu.uShTint.value.setRGB(0.95 - nt * 0.05, 1 - nt * 0.04, 1.06 + nt * 0.08);
+  gu.uHiTint.value.setRGB(1.06 + nt * 0.06, 1 - nt * 0.02, 0.92);
   gu.uWater.value = G.cam.underwater ? 1 : 0;
   R.render();
   G.input.endFrame();
@@ -27330,6 +27451,7 @@ async function boot() {
   G.scenes = new Scenes(scene);
   G.police = new Police(scene);
   G.hud = new HUD();
+  G.wheel = new WeaponWheel();
   G.hud.init(world);
   G.phone = new Phone();
   G.speech = new Speech();

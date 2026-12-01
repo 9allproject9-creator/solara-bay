@@ -28,6 +28,7 @@ import { Loader } from './ui/loader.js';
 import { Theme } from './audio/theme.js';
 import { loadPeople, PEOPLE, RealBody, AVATARS } from './actors/realbody.js';
 import { loadPropModels, PropModels } from './world/propmodels.js';
+import { WeaponWheel } from './ui/wheel.js';
 
 const $ = (id) => document.getElementById(id);
 const nextFrame = () => new Promise((r) => { let done = false; const f = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(f); setTimeout(f, 60); });
@@ -158,11 +159,12 @@ function frameInner() {
   const R = G.renderer;
   R.r.info.reset();
   handleUIKeys();
+  if (G.wheel) G.wheel.update(raw);
   const sim = !G.paused;
   // hit-stop: a punch that connects freezes the action for a few frames
   let hs = 1;
   if (G.hitStop > 0) { G.hitStop -= raw; hs = 0.12; }
-  const dt = sim ? Math.min(raw, 0.05) * G.timeScale * G.slowmo * hs * (G.mcSlow || 1) : 0;
+  const dt = sim ? Math.min(raw, 0.05) * G.timeScale * G.slowmo * hs * (G.mcSlow || 1) * (G.wheelSlow || 1) : 0;
   G.dt = dt;
   G.simTime += dt;
 
@@ -198,6 +200,10 @@ function frameInner() {
   if (G.audio) G.audio.update(raw);
   const gu = R.gradeU;
   gu.uExposure.value = G.atmos.exposure;
+  // day: teal shade / warm sun; night: blue-violet shadows, sodium-warm lights
+  const nt = G.atmos.night;
+  gu.uShTint.value.setRGB(0.95 - nt * 0.05, 1.0 - nt * 0.04, 1.06 + nt * 0.08);
+  gu.uHiTint.value.setRGB(1.06 + nt * 0.06, 1.0 - nt * 0.02, 0.92);
   gu.uWater.value = G.cam.underwater ? 1 : 0;
   R.render();
   G.input.endFrame();
@@ -347,6 +353,7 @@ async function boot() {
   G.scenes = new Scenes(scene);
   G.police = new Police(scene);
   G.hud = new HUD();
+  G.wheel = new WeaponWheel();
   G.hud.init(world);
   G.phone = new Phone();
   G.speech = new Speech();

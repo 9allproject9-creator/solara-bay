@@ -402,7 +402,7 @@ export class Player extends Actor {
         if (!ui && I.hit('KeyE')) this.startLoot(body);
       }
       // weapons
-      if (!ui) {
+      if (!ui && !G.wheelOpen) {
         for (const ww of WEAPONS) if (I.hit('Digit' + ww.key) && this.inv.has(ww.id)) this.equip(ww.id);
         if (I.wheel) this.cycleWeapon(I.wheel > 0 ? 1 : -1);
         if (I.hit('KeyR')) this.reload();

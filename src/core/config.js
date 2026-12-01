@@ -6,15 +6,15 @@ export const QUALITY = {
   },
   medium: {
     id: 'medium', label: '중간', pr: 0.9, shadow: 2048, shadowRange: 75, msaa: 0, bloom: true, fxaa: true, ao: true,
-    traffic: 30, peds: 36, parked: 14, particles: 0.8, rain: 4500, env: 128,
+    traffic: 36, peds: 44, parked: 16, particles: 0.8, rain: 4500, env: 128,
   },
   high: {
     id: 'high', label: '높음', pr: 1.0, shadow: 4096, shadowRange: 95, msaa: 4, bloom: true, fxaa: false, ao: true,
-    traffic: 42, peds: 54, parked: 18, particles: 1, rain: 6500, env: 256,
+    traffic: 52, peds: 66, parked: 22, particles: 1, rain: 6500, env: 256,
   },
   ultra: {
     id: 'ultra', label: '최상', pr: 1.6, shadow: 4096, shadowRange: 130, msaa: 4, bloom: true, fxaa: false, ao: true,
-    traffic: 50, peds: 66, parked: 22, particles: 1, rain: 8000, env: 256,
+    traffic: 64, peds: 84, parked: 26, particles: 1, rain: 8000, env: 256,
   },
 };
 
@@ -29,6 +29,7 @@ export const CONTROLS = [
   [['E'], '가게 메뉴 · 엘리베이터(스카이 타워 · 화물선) · 시체 주머니 뒤지기'],
   [['우클릭'], '가게 직원에게 총 겨누면 강도 · 행인은 손들고 도망'],
   [['마우스'], '시점 · 좌클릭 공격 · 우클릭 조준'],
+  [['Tab'], '누르고 있으면 무기 휠 (마우스로 고르고 떼면 선택)'],
   [['1', '–', '0'], '무기 선택 (휠도 가능) · 9 경기관총 · 0 미니건'],
   [['R'], '재장전 · 차 안에서 라디오 변경 · 스토리 임무 다시 시도'],
   [['H'], '경적'],

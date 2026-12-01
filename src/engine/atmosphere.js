@@ -7,18 +7,18 @@ import { ATMO, GLSL_NOISE } from './shaderlib.js';
 
 const K = [
   // hour, zenith, horizon, sun/moon light, light I, hemi sky, hemi ground, hemi I, exposure, night, cloud lit, cloud dark, sky glow
-  [0.0, '#02040b', '#0b1324', '#9fb4ff', 0.32, '#1c2744', '#07080b', 0.85, 1.12, 1.0, '#2a3550', '#0a0e18', '#000000'],
-  [4.6, '#03061a', '#121a34', '#9fb4ff', 0.26, '#1c2744', '#07080b', 0.85, 1.12, 1.0, '#2c3655', '#0a0e18', '#000000'],
+  [0.0, '#02040b', '#0d1528', '#a8bcff', 0.46, '#28305a', '#1e1512', 1.15, 1.32, 1.0, '#2a3550', '#0a0e18', '#000000'],
+  [4.6, '#03061a', '#141c38', '#a8bcff', 0.4, '#28305a', '#1e1512', 1.1, 1.3, 1.0, '#2c3655', '#0a0e18', '#000000'],
   [5.6, '#0f1a3e', '#4a3f63', '#ff7a4a', 0.12, '#3a3f66', '#100c10', 0.5, 1.08, 0.72, '#7a5d78', '#1c1828', '#7a3a2a'],
   [6.4, '#2c4f8e', '#f2a06e', '#ff9a5c', 1.35, '#7d8fb8', '#3a2a22', 0.65, 1.08, 0.22, '#ffc6a0', '#6a5068', '#ff8a50'],
-  [7.6, '#3a72c6', '#c7d7ec', '#ffd9b0', 2.8, '#9fbbe8', '#4d4234', 0.72, 1.0, 0.0, '#fff4e6', '#8a96aa', '#ffd2a0'],
-  [12.0, '#2766cf', '#b4cfef', '#fff3e2', 3.5, '#a9c6f0', '#55493b', 0.78, 0.95, 0.0, '#ffffff', '#9aa6b8', '#fff0dc'],
-  [16.6, '#3264bd', '#d2d1cd', '#ffe1b2', 3.1, '#a8bde0', '#5a4c3c', 0.74, 0.98, 0.0, '#fff1dc', '#9a9aa8', '#ffdcac'],
+  [7.6, '#2f6cd0', '#d6dcea', '#ffd6a8', 3.0, '#adbcd6', '#725a42', 0.7, 1.0, 0.0, '#fff4e6', '#8a96aa', '#ffd2a0'],
+  [12.0, '#1d61da', '#c4d8ee', '#fff0d6', 3.8, '#b2c2d8', '#7a6248', 0.74, 0.95, 0.0, '#ffffff', '#9aa6b8', '#fff0dc'],
+  [16.6, '#2a5fc4', '#e0d6c8', '#ffdcaa', 3.4, '#b6bfd2', '#7a6246', 0.72, 0.98, 0.0, '#fff1dc', '#9a9aa8', '#ffdcac'],
   [17.9, '#38498e', '#ffa266', '#ff8239', 1.9, '#9a90b0', '#4d3a2c', 0.66, 1.03, 0.06, '#ffc08a', '#7a5a6a', '#ff8a40'],
   [18.7, '#28296a', '#e9644f', '#ff5022', 0.55, '#6c5a88', '#2c2028', 0.56, 1.05, 0.35, '#ff8a6a', '#4a3048', '#ff5a2a'],
-  [19.6, '#0d1238', '#4a2f58', '#9fb4ff', 0.16, '#2c2c50', '#0c0a10', 0.5, 1.08, 0.82, '#5a3f66', '#141226', '#40203a'],
-  [21.0, '#03061a', '#151c38', '#9fb4ff', 0.28, '#1d2846', '#07080b', 0.85, 1.12, 1.0, '#2c3655', '#0a0e18', '#000000'],
-  [24.0, '#02040b', '#0b1324', '#9fb4ff', 0.32, '#1c2744', '#07080b', 0.85, 1.12, 1.0, '#2a3550', '#0a0e18', '#000000'],
+  [19.6, '#0d1238', '#4a2f58', '#a8bcff', 0.24, '#33305a', '#1a1214', 0.8, 1.2, 0.82, '#5a3f66', '#141226', '#40203a'],
+  [21.0, '#03061a', '#171e3c', '#a8bcff', 0.42, '#2a3160', '#221813', 1.15, 1.32, 1.0, '#2c3655', '#0a0e18', '#000000'],
+  [24.0, '#02040b', '#0d1528', '#a8bcff', 0.46, '#28305a', '#1e1512', 1.15, 1.32, 1.0, '#2a3550', '#0a0e18', '#000000'],
 ].map((k) => ({
   h: k[0], zen: new THREE.Color(k[1]), hor: new THREE.Color(k[2]), light: new THREE.Color(k[3]), li: k[4],
   hs: new THREE.Color(k[5]), hg: new THREE.Color(k[6]), hi: k[7], exp: k[8], night: k[9],
@@ -304,7 +304,8 @@ export class Atmosphere {
     this.hemi.color.copy(c.hs);
     this.hemi.groundColor.copy(c.hg);
     this.hemi.intensity = s.hi * (1 - dk * 0.15) + flash * 1.5;
-    this.scene.environmentIntensity = lerp(1.0, 0.55, s.night) * (1 - dk * 0.25);
+    // the sky probe lights the shade bluish: keep it lower by day so shaded streets stay neutral-warm
+    this.scene.environmentIntensity = lerp(0.72, 0.55, s.night) * (1 - dk * 0.25);
 
     // sky uniforms
     const U = this.skyU;
@@ -338,7 +339,7 @@ export class Atmosphere {
     ATMO.uTime.value = G.time;
     ATMO.uSigTime.value = G.simTime;
     ATMO.uWet.value = w.wet;
-    ATMO.uLampI.value = 0.72 * smoothstep(0.18, 0.5, nightF);
+    ATMO.uLampI.value = 0.95 * smoothstep(0.18, 0.5, nightF);
     const hr = this.hour;
     ATMO.uLitRatio.value = hr > 17 || hr < 1 ? 0.42 : hr < 5 ? 0.16 : hr < 8 ? 0.3 : 0.25;
     this.exposure = s.exp;

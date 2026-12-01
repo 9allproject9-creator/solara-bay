@@ -122,7 +122,8 @@ uniform float uLampI;
 uniform vec3 uLampColor;
 float lampTerm(vec2 d, float hh){
   float r2 = dot(d, d) + hh * hh;
-  return 1.0 / (1.0 + r2 * 0.05) + exp(-dot(d, d) * 0.045) * 0.55;
+  // bright pool under each lamp, falling off to dusk between them (night streets read as pools of light)
+  return 2.2 / (1.0 + r2 * 0.055) + exp(-dot(d, d) * 0.034) * 1.5;
 }
 vec3 streetLight(vec3 wp){
   if (uLampI <= 0.001) return vec3(0.0);

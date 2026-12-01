@@ -293,3 +293,25 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
   moving ripples; headlight beams 60% longer when wet; tail lights cast thin red streaks aimed at the camera
   (brighter when braking). Beams carry per-instance colour now.
 - Frame time at a downtown street, day, 1440x860: ~12 ms; no errors / NaN in a 1200-frame drive.
+
+## Round 11 (user request 2026-12-01): "finish what's left, then keep making it more GTA6 on your own"
+- Car glass: double-sided, opacity 0.87 (pickup / SUV side windows looked open: the far pane was culled and the
+  cabin glowed at 0.5 by day; cabin emissive now 0.2 day / 0.08 night). tools/lab.js carLab() renders cars from
+  set angles for checks like this.
+- Shop interiors (units.js surfaceMaterial) emissive 0.085 by day (was 0.17).
+- Race / job markers (missions.js markerMaterial): see-through column, bright at the rim, faint through the middle,
+  ground ring, slow rising bands, 0.75x by day / 1.7x at night (by day it bloomed into a solid glowing box).
+- Sun shafts (renderer.js SunShaftPass): quarter-res, 24 depth-tested samples toward the sun's screen spot, added
+  in sun colour by the grade pass; strength from main.js (low sun in front, clear weather, not underwater). Placed
+  right after the RenderPass with needsSwap = false so the AO pass still gets the depth. AO qualities only.
+- Birds (fx/birds.js): 36 gulls circling over the nearest shore (re-anchored near the camera), pigeon flocks on 96
+  spots (park lawns + one pavement spot on ~45% of building blocks) that peck about and take off from the player,
+  fast cars or peds.alarm() (shots, explosions); wings flap in the vertex shader (aFlap = phase, amount).
+- Shore water: surf as thin crests parallel to the shore with lace noise plus a narrow swash line; sky reflection
+  cut to 30% in shallow water so the sand shows (the shallows were a white glare at noon).
+- People get a night rim light (cool from above, warm from below) in realbody lampPatch.
+- Grass (world/grass.js): crossed-quad tufts with a canvas blade texture on park lawns within 46 m (6 m cells,
+  rebuilt on crossing a cell, ~3 ms), skipping paths / lake / colliders, swaying, shrinking toward the edge.
+  High / ultra only (~2.5 ms GPU in a park).
+- Road wear (ground.js roadSurface): repair patches per 14 m lane segment, tar-sealed cracks, manhole covers, oil
+  drips in lane centres before the stop lines.

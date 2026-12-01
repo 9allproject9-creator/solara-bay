@@ -331,11 +331,11 @@ export class Fleet {
   constructor(scene) {
     this.scene = scene;
     this.paintMat = atmoMat(new THREE.MeshPhysicalMaterial({ vertexColors: true, metalness: 0.42, roughness: 0.34, clearcoat: 1.0, clearcoatRoughness: 0.06 }), 'paint');
-    this.glassMat = atmoMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(0.035, 0.045, 0.055), metalness: 0.55, roughness: 0.04, transparent: true, opacity: 0.72 }), 'glass');
+    this.glassMat = atmoMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(0.035, 0.045, 0.055), metalness: 0.5, roughness: 0.04, transparent: true, opacity: 0.87, side: THREE.DoubleSide }), 'glass');
     this.cabinMat = atmoMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04 }), 'cabin', (sh) => {
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float uNight;')
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * mix(0.5, 0.1, uNight);');
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * mix(0.2, 0.08, uNight);');
     });
     this.glowMat = atmoMat(new THREE.MeshBasicMaterial({ vertexColors: true }), 'glow');
     this.drivers = new DriverPool(scene);
@@ -376,10 +376,10 @@ export class Fleet {
       for (const g of [model.paint, model.glass, model.trim, dp0.door, dp0.doorR, dp0.glass, dp0.glassR, model.turret && model.turret.geo]) giveDmg(g);
       const dim = new THREE.Vector4(spec.W / 2, spec.L / 2, spec.gc || 0.15, 0);
       t.paintMat = apertureMat(new THREE.MeshPhysicalMaterial({ vertexColors: true, metalness: 0.42, roughness: 0.34, clearcoat: 1.0, clearcoatRoughness: 0.06 }), dp0.ap, 'paintAp', dim, 'paint');
-      t.glassMat = apertureMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(0.035, 0.045, 0.055), metalness: 0.55, roughness: 0.04, transparent: true, opacity: 0.72 }), dp0.ap, 'glassAp', dim, 'glass');
+      t.glassMat = apertureMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(0.035, 0.045, 0.055), metalness: 0.5, roughness: 0.04, transparent: true, opacity: 0.87, side: THREE.DoubleSide }), dp0.ap, 'glassAp', dim, 'glass');
       t.trimMatD = dentMat(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.25, roughness: 0.55 }), 'trimD', dim, 'trim');
       t.doorPaintMat = dentMat(new THREE.MeshPhysicalMaterial({ vertexColors: true, metalness: 0.42, roughness: 0.34, clearcoat: 1.0, clearcoatRoughness: 0.06 }), 'paintD', dim, 'paint');
-      t.doorGlassMat = dentMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(0.035, 0.045, 0.055), metalness: 0.55, roughness: 0.04, transparent: true, opacity: 0.72 }), 'glassD', dim, 'glass');
+      t.doorGlassMat = dentMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(0.035, 0.045, 0.055), metalness: 0.5, roughness: 0.04, transparent: true, opacity: 0.87, side: THREE.DoubleSide }), 'glassD', dim, 'glass');
       // night: the bodies pick up the street lamps (they were black shapes on lit roads)
       withLamps(t.paintMat, 0.32, 0.16); withLamps(t.doorPaintMat, 0.32, 0.16); withLamps(t.trimMatD, 0.25, 0.06);
       withLamps(t.glassMat, 0.0, 0.12); withLamps(t.doorGlassMat, 0.0, 0.12);

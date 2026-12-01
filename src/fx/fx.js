@@ -229,6 +229,9 @@ export class FX {
   tireSmoke(x, y, z) {
     this.alphaP.emit(x, y, z, rand(-0.5, 0.5), rand(0.4, 1.0), rand(-0.5, 0.5), rand(1.2, 2.2), 0.8, 3.2, 0.75, 0.75, 0.75, 0.35, 0, 0.8, -0.1, 0);
   }
+  spray(x, y, z, vx, vz) {
+    this.alphaP.emit(x, y, z, vx + rand(-0.6, 0.6), rand(0.5, 1.3), vz + rand(-0.6, 0.6), rand(0.5, 0.9), 0.5, 2.0, 0.8, 0.84, 0.88, 0.22, 0, 1.6, 0.6, 0);
+  }
   dust(x, y, z) {
     this.alphaP.emit(x, y, z, rand(-1, 1), rand(0.5, 1.5), rand(-1, 1), rand(1, 1.8), 0.7, 2.6, 0.75, 0.64, 0.48, 0.45, 0, 0.9, 0.3, 0);
   }

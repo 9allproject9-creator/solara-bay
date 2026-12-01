@@ -16895,6 +16895,13 @@ var Fleet = class {
           if (v.slip > 0.8 && Math.random() < dt * 25) G.fx.tireSmoke(wx, v.y + 0.2, wz);
         }
       } else if (G.fx) G.fx.skidBreak(v);
+      if (G.fx && ATMO.uWet.value > 0.3 && !v.airborne && !v.onSand && Math.abs(v.speed) > 8 && Math.random() < dt * Math.abs(v.speed) * 0.9 * ATMO.uWet.value) {
+        const cp = G.camera.position;
+        if ((v.x - cp.x) ** 2 + (v.z - cp.z) ** 2 < 70 * 70) {
+          const [wx, wz] = v.local((Math.random() < 0.5 ? -1 : 1) * (v.halfW - 0.25), -v.b - 0.3);
+          G.fx.spray(wx, v.y + 0.25, wz, -Math.sin(v.heading) * v.speed * 0.15, -Math.cos(v.heading) * v.speed * 0.15);
+        }
+      }
       if (G.fx && v.onSand && v.speed > 6 && Math.random() < dt * 20) {
         const [wx, wz] = v.local(0, -v.b);
         G.fx.dust(wx, v.y + 0.3, wz);
@@ -19566,6 +19573,9 @@ var FX = class {
   }
   tireSmoke(x, y, z) {
     this.alphaP.emit(x, y, z, rand(-0.5, 0.5), rand(0.4, 1), rand(-0.5, 0.5), rand(1.2, 2.2), 0.8, 3.2, 0.75, 0.75, 0.75, 0.35, 0, 0.8, -0.1, 0);
+  }
+  spray(x, y, z, vx, vz) {
+    this.alphaP.emit(x, y, z, vx + rand(-0.6, 0.6), rand(0.5, 1.3), vz + rand(-0.6, 0.6), rand(0.5, 0.9), 0.5, 2, 0.8, 0.84, 0.88, 0.22, 0, 1.6, 0.6, 0);
   }
   dust(x, y, z) {
     this.alphaP.emit(x, y, z, rand(-1, 1), rand(0.5, 1.5), rand(-1, 1), rand(1, 1.8), 0.7, 2.6, 0.75, 0.64, 0.48, 0.45, 0, 0.9, 0.3, 0);

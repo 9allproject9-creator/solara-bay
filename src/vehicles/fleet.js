@@ -587,6 +587,14 @@ export class Fleet {
           if (v.slip > 0.8 && Math.random() < dt * 25) G.fx.tireSmoke(wx, v.y + 0.2, wz);
         }
       } else if (G.fx) G.fx.skidBreak(v);
+      // wet roads: a mist of spray kicked up behind the wheels (cars near the camera)
+      if (G.fx && ATMO.uWet.value > 0.3 && !v.airborne && !v.onSand && Math.abs(v.speed) > 8 && Math.random() < dt * Math.abs(v.speed) * 0.9 * ATMO.uWet.value) {
+        const cp = G.camera.position;
+        if ((v.x - cp.x) ** 2 + (v.z - cp.z) ** 2 < 70 * 70) {
+          const [wx, wz] = v.local((Math.random() < 0.5 ? -1 : 1) * (v.halfW - 0.25), -v.b - 0.3);
+          G.fx.spray(wx, v.y + 0.25, wz, -Math.sin(v.heading) * v.speed * 0.15, -Math.cos(v.heading) * v.speed * 0.15);
+        }
+      }
       if (G.fx && v.onSand && v.speed > 6 && Math.random() < dt * 20) {
         const [wx, wz] = v.local(0, -v.b);
         G.fx.dust(wx, v.y + 0.3, wz);

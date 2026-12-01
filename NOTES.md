@@ -315,3 +315,9 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
   High / ultra only (~2.5 ms GPU in a park).
 - Road wear (ground.js roadSurface): repair patches per 14 m lane segment, tar-sealed cracks, manhole covers, oil
   drips in lane centres before the stop lines.
+- Invincible (G.cheats.god): Player.knock ignores shots / rockets / blasts (a 6-star gunship kept the player
+  flying and helpless); jumping out of a moving car still tumbles (this.bailing). Explosions only nudge the
+  player's own car under god mode (no damage, 15% push, no lift).
+- Cloud shadows (shaderlib): lights_pars_begin gains cloudShade() (2-octave noise at 1/250 m on vFogWorldPos,
+  drifting by ATMO.uCloudOff), lights_fragment_begin multiplies each directional light by it. Coverage =
+  weather cloud x sun height (atmosphere.js). Only fogged lit materials inside atmoMat get the uniform.

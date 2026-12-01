@@ -6335,7 +6335,16 @@ var ADD = {
 };
 var lampPatch = (sh) => {
   sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRbWP;").replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvRbWP = (modelMatrix * vec4(transformed, 1.0)).xyz;");
-  sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRbWP;\n" + GLSL_LAMPS).replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * streetLight(vec3(vRbWP.x, 0.0, vRbWP.z)) * 0.45;");
+  sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRbWP;\nuniform float uNight;\n" + GLSL_LAMPS).replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+      totalEmissiveRadiance += diffuseColor.rgb * streetLight(vec3(vRbWP.x, 0.0, vRbWP.z)) * 0.45;
+      {
+        // a rim of city glow along the silhouette, so people read against bright streets at night (cool sky above,
+        // warm street below), barely there by day
+        float rimF = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+        float upF = 0.5 + 0.5 * normal.y;
+        vec3 rimC = mix(vec3(1.0, 0.62, 0.38), vec3(0.45, 0.55, 0.9), upF);
+        totalEmissiveRadiance += (diffuseColor.rgb * 0.6 + 0.04) * rimC * rimF * mix(0.04, 0.55, uNight);
+      }`);
 };
 var skinPatch = (sh) => {
   lampPatch(sh);

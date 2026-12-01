@@ -328,3 +328,8 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
 - Turn signals: traffic waypoints carry `side` (+1 left, -1 right; local +x is the car's left); TrafficAI.signal
   = side of a turn within 35 m, 2 (hazards) while stunned after a crash; lights shader reads aLight.z (now vec3)
   and blinks the outer ends (|x| > 0.62) of the lamps amber, phase offset per car.
+- Umbrellas: peds.js sets human.umbrella (0..1, damped) for ~65% of people (umbSeed) while rain > 0.25 and they
+  walk / wait / idle below 2.6 m/s (folded to run, sit, phone, when down or a cop). realbody.solveUmbrella: FK of
+  the arm chain, right arm IK to a point 0.25 m in front of / 0.15 m inside the shoulder, fingers gripped; a shared
+  umbrella (8-panel cone canopy in 7 colours, shaft, hook) parented to the avatar space at the hand, tilted back
+  over the head, canopy scaling open with the weight.

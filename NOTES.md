@@ -321,3 +321,10 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
 - Cloud shadows (shaderlib): lights_pars_begin gains cloudShade() (2-octave noise at 1/250 m on vFogWorldPos,
   drifting by ATMO.uCloudOff), lights_fragment_begin multiplies each directional light by it. Coverage =
   weather cloud x sun height (atmosphere.js). Only fogged lit materials inside atmoMat get the uniform.
+- Rain: lens raindrops in the grade pass (renderer.js lensDrops: two cell layers, a drop per ~quarter of cells that
+  beads up, slides and dries, flipped / magnified inside; no chromatic split inside drops), strength from
+  main.js = rain x 1.2, off indoors / underwater / cockpit. Rocketbox people darken 26% and lose 58% roughness
+  with uWet (realbody lampPatch). Cars on wet roads kick up spray behind the rear wheels (fx.spray, < 70 m).
+- Turn signals: traffic waypoints carry `side` (+1 left, -1 right; local +x is the car's left); TrafficAI.signal
+  = side of a turn within 35 m, 2 (hazards) while stunned after a crash; lights shader reads aLight.z (now vec3)
+  and blinks the outer ends (|x| > 0.62) of the lamps amber, phase offset per car.

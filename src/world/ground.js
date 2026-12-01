@@ -280,13 +280,19 @@ function oceanMaterial() {
         vec3 deep = vec3(0.006, 0.04, 0.07);
         vec3 wcol = mix(shallow, deep, smoothstep(0.0, 16.0, depth));
         wcol = mix(vec3(0.42, 0.4, 0.3), wcol, smoothstep(0.0, 1.1, depth));
-        float foamBand = smoothstep(0.75, 0.0, depth) * (0.55 + 0.45 * sin(idist * 0.75 - t * 1.7 + vnoise(op * 0.15) * 6.0));
-        float foamN = smoothstep(0.45, 0.75, vnoise(op * 1.3 + t * 0.2));
-        float foam = clamp(foamBand * (0.4 + foamN), 0.0, 1.0) * step(0.02, depth);
+        // surf: thin crests rolling in parallel to the shore, laced (not blotches), and a swash line where the water
+        // runs out on the sand
+        float crest = pow(0.5 + 0.5 * sin(idist * 0.75 - t * 1.7 + vnoise(op * 0.15) * 6.0), 6.0);
+        float lace = smoothstep(0.45, 0.8, vnoise(op * 2.2 + t * 0.15) * 0.6 + vnoise(op * 5.5 - t * 0.3) * 0.4);
+        float zone = smoothstep(1.3, 0.15, depth);
+        float edge = 1.0 - smoothstep(0.0, 0.025, depth);
+        float foam = clamp(zone * crest * (0.25 + 0.75 * lace) + edge * lace * 0.8, 0.0, 1.0) * step(0.004, depth);
         wcol = mix(wcol, vec3(0.85, 0.88, 0.9), foam);
         diffuseColor.rgb = wcol;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(0.035, 0.12, smoothstep(200.0, 2500.0, camDist)), 0.7, foam);')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(wN, 0.0)).xyz);');
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(wN, 0.0)).xyz);')
+      // shallow water near the beach lets the sand show through instead of mirroring the white sky
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectSpecular *= mix(0.3, 1.0, smoothstep(0.2, 3.5, depth));');
   });
 }
 

@@ -325,7 +325,9 @@ export class Traffic {
     return this.frustum.intersectsSphere(new THREE.Sphere(new THREE.Vector3(x, y, z), r));
   }
 
-  spawnCar(minD = 70, maxD = 260, typeOverride = null) {
+  // traffic lives within ~200 m of the player (it used to be spread over 260-330 m, which thinned the streets
+  // you can actually see)
+  spawnCar(minD = 55, maxD = 200, typeOverride = null) {
     const p = G.player.pos;
     const pi = Math.round(p.x / CELL), pj = Math.round(p.z / CELL);
     for (let tries = 0; tries < 14; tries++) {
@@ -393,7 +395,7 @@ export class Traffic {
           continue;
         }
       } else v.abT = 0;
-      const far = v.persistent ? 420 : v.ai && v.ai.mode === 'police' ? 450 : 330;
+      const far = v.persistent ? 420 : v.ai && v.ai.mode === 'police' ? 450 : v.ai && v.ai.mode === 'traffic' ? 250 : 330;
       if (d > far || (v.ai && v.ai.lost && d > 120 && !this.inView(v.x, 1, v.z, 4)) || (v.sinking > 6 && d > 60)) {
         if (v.parkedSpot) this.occupied.delete(v.parkedSpot);
         if (G.police) G.police.forget(v);
@@ -414,7 +416,7 @@ export class Traffic {
 
   // initial fill
   populate() {
-    for (let k = 0; k < G.q.traffic * 2 && this.count() < G.q.traffic; k++) this.spawnCar(25, 230);
+    for (let k = 0; k < G.q.traffic * 2 && this.count() < G.q.traffic; k++) this.spawnCar(25, 190);
     for (let k = 0; k < G.q.parked * 3; k++) this.spawnParked();
   }
   count() { let n = 0; for (const v of G.vehicles) if (v.ai && v.ai.mode === 'traffic') n++; return n; }

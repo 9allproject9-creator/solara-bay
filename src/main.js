@@ -202,7 +202,7 @@ function frameInner() {
   gu.uExposure.value = G.atmos.exposure;
   // day: teal shade / warm sun; night: blue-violet shadows, sodium-warm lights
   const nt = G.atmos.night;
-  gu.uShTint.value.setRGB(0.95 - nt * 0.05, 1.0 - nt * 0.04, 1.06 + nt * 0.08);
+  gu.uShTint.value.setRGB(0.97 - nt * 0.07, 1.0 - nt * 0.04, 1.03 + nt * 0.11);
   gu.uHiTint.value.setRGB(1.06 + nt * 0.06, 1.0 - nt * 0.02, 0.92);
   gu.uWater.value = G.cam.underwater ? 1 : 0;
   R.render();

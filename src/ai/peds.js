@@ -1216,8 +1216,10 @@ export class Peds {
     // spawn
     this.spawnT -= dt;
     let alive = 0;
-    for (const p of L) if (!p.isCop && !p.keep && p.state !== 'riding') alive++;
-    if (this.spawnT <= 0 && alive < G.q.peds) { this.spawnT = 0.1; this.spawnOne(); }
+    // shop staff and customers don't use up the street budget (they used to, which left pavements empty
+    // downtown, where nearly every block has a shop); the hard cap keeps the total in check
+    for (const p of L) if (!p.isCop && !p.keep && p.state !== 'riding' && p.state !== 'clerk' && p.state !== 'patron') alive++;
+    if (this.spawnT <= 0 && alive < G.q.peds && L.length < G.q.peds * 1.3) { this.spawnT = 0.1; this.spawnOne(); }
   }
 
   populate() {

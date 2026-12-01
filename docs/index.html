@@ -970,8 +970,8 @@ var QUALITY = {
     bloom: true,
     fxaa: false,
     ao: true,
-    traffic: 52,
-    peds: 66,
+    traffic: 48,
+    peds: 60,
     parked: 22,
     particles: 1,
     rain: 6500,
@@ -987,8 +987,8 @@ var QUALITY = {
     bloom: true,
     fxaa: false,
     ao: true,
-    traffic: 64,
-    peds: 84,
+    traffic: 60,
+    peds: 76,
     parked: 26,
     particles: 1,
     rain: 8e3,
@@ -1489,6 +1489,8 @@ var Atmosphere = class {
     this.sun = sun;
     this.hemi = new THREE4.HemisphereLight(11193599, 5588019, 0.7);
     scene.add(this.hemi);
+    this.bounce = new THREE4.AmbientLight(16765600, 0);
+    scene.add(this.bounce);
     scene.fog = new THREE4.FogExp2(11849711, 6e-4);
     const U = {
       uSunDir: { value: new THREE4.Vector3(0, 1, 0) },
@@ -1648,7 +1650,9 @@ var Atmosphere = class {
     this.hemi.color.copy(c.hs);
     this.hemi.groundColor.copy(c.hg);
     this.hemi.intensity = s.hi * (1 - dk * 0.15) + flash * 1.5;
-    this.scene.environmentIntensity = lerp(0.72, 0.55, s.night) * (1 - dk * 0.25);
+    this.scene.environmentIntensity = lerp(0.6, 0.55, s.night) * (1 - dk * 0.25);
+    this.bounce.color.copy(c.light).lerp(new THREE4.Color(1, 0.8, 0.6), 0.4);
+    this.bounce.intensity = (sunUp ? 0.42 * smoothstep(-0.02, 0.25, this.sunDir.y) : 0) * (1 - dk * 0.7);
     const U = this.skyU;
     U.uSunDir.value.copy(this.sunDir);
     U.uMoonDir.value.copy(this.moonDir);
@@ -10714,8 +10718,8 @@ var Peds = class {
     }
     this.spawnT -= dt;
     let alive2 = 0;
-    for (const p of L4) if (!p.isCop && !p.keep && p.state !== "riding") alive2++;
-    if (this.spawnT <= 0 && alive2 < G.q.peds) {
+    for (const p of L4) if (!p.isCop && !p.keep && p.state !== "riding" && p.state !== "clerk" && p.state !== "patron") alive2++;
+    if (this.spawnT <= 0 && alive2 < G.q.peds && L4.length < G.q.peds * 1.3) {
       this.spawnT = 0.1;
       this.spawnOne();
     }
@@ -17579,7 +17583,9 @@ var Traffic = class {
   inView(x, y, z, r = 3) {
     return this.frustum.intersectsSphere(new THREE24.Sphere(new THREE24.Vector3(x, y, z), r));
   }
-  spawnCar(minD = 70, maxD = 260, typeOverride = null) {
+  // traffic lives within ~200 m of the player (it used to be spread over 260-330 m, which thinned the streets
+  // you can actually see)
+  spawnCar(minD = 55, maxD = 200, typeOverride = null) {
     const p = G.player.pos;
     const pi = Math.round(p.x / CELL), pj = Math.round(p.z / CELL);
     for (let tries = 0; tries < 14; tries++) {
@@ -17648,7 +17654,7 @@ var Traffic = class {
           continue;
         }
       } else v.abT = 0;
-      const far = v.persistent ? 420 : v.ai && v.ai.mode === "police" ? 450 : 330;
+      const far = v.persistent ? 420 : v.ai && v.ai.mode === "police" ? 450 : v.ai && v.ai.mode === "traffic" ? 250 : 330;
       if (d > far || v.ai && v.ai.lost && d > 120 && !this.inView(v.x, 1, v.z, 4) || v.sinking > 6 && d > 60) {
         if (v.parkedSpot) this.occupied.delete(v.parkedSpot);
         if (G.police) G.police.forget(v);
@@ -17670,7 +17676,7 @@ var Traffic = class {
   }
   // initial fill
   populate() {
-    for (let k = 0; k < G.q.traffic * 2 && this.count() < G.q.traffic; k++) this.spawnCar(25, 230);
+    for (let k = 0; k < G.q.traffic * 2 && this.count() < G.q.traffic; k++) this.spawnCar(25, 190);
     for (let k = 0; k < G.q.parked * 3; k++) this.spawnParked();
   }
   count() {
@@ -27284,7 +27290,7 @@ function frameInner() {
   const gu = R.gradeU;
   gu.uExposure.value = G.atmos.exposure;
   const nt = G.atmos.night;
-  gu.uShTint.value.setRGB(0.95 - nt * 0.05, 1 - nt * 0.04, 1.06 + nt * 0.08);
+  gu.uShTint.value.setRGB(0.97 - nt * 0.07, 1 - nt * 0.04, 1.03 + nt * 0.11);
   gu.uHiTint.value.setRGB(1.06 + nt * 0.06, 1 - nt * 0.02, 0.92);
   gu.uWater.value = G.cam.underwater ? 1 : 0;
   R.render();

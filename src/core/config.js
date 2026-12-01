@@ -10,11 +10,11 @@ export const QUALITY = {
   },
   high: {
     id: 'high', label: '높음', pr: 1.0, shadow: 4096, shadowRange: 95, msaa: 4, bloom: true, fxaa: false, ao: true,
-    traffic: 52, peds: 66, parked: 22, particles: 1, rain: 6500, env: 256,
+    traffic: 48, peds: 60, parked: 22, particles: 1, rain: 6500, env: 256,
   },
   ultra: {
     id: 'ultra', label: '최상', pr: 1.6, shadow: 4096, shadowRange: 130, msaa: 4, bloom: true, fxaa: false, ao: true,
-    traffic: 64, peds: 84, parked: 26, particles: 1, rain: 8000, env: 256,
+    traffic: 60, peds: 76, parked: 26, particles: 1, rain: 8000, env: 256,
   },
 };
 

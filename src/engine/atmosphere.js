@@ -161,6 +161,9 @@ export class Atmosphere {
     this.sun = sun;
     this.hemi = new THREE.HemisphereLight(0xaaccff, 0x554433, 0.7);
     scene.add(this.hemi);
+    // sunlight bounced off the lit facades and pavement fills the shade warm (only while the sun is up)
+    this.bounce = new THREE.AmbientLight(0xffd2a0, 0);
+    scene.add(this.bounce);
 
     scene.fog = new THREE.FogExp2(0xb4cfef, 0.0006);
 
@@ -305,7 +308,9 @@ export class Atmosphere {
     this.hemi.groundColor.copy(c.hg);
     this.hemi.intensity = s.hi * (1 - dk * 0.15) + flash * 1.5;
     // the sky probe lights the shade bluish: keep it lower by day so shaded streets stay neutral-warm
-    this.scene.environmentIntensity = lerp(0.72, 0.55, s.night) * (1 - dk * 0.25);
+    this.scene.environmentIntensity = lerp(0.6, 0.55, s.night) * (1 - dk * 0.25);
+    this.bounce.color.copy(c.light).lerp(new THREE.Color(1, 0.8, 0.6), 0.4);
+    this.bounce.intensity = (sunUp ? 0.42 * smoothstep(-0.02, 0.25, this.sunDir.y) : 0) * (1 - dk * 0.7);
 
     // sky uniforms
     const U = this.skyU;

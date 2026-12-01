@@ -257,3 +257,19 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
   198 vending, 120 payphones, 192 newspaper boxes.
   Frame time with / without the props at the densest block: same within noise.
 - server.mjs now refuses cross-site POSTs to /__shot and /__save and listens on loopback only.
+
+## Round 10 (user request 2026-12-01): "make it more GTA6, on your own, for 3 hours"
+- Look: K table (atmosphere.js) warmer day sun / deeper sky / warmer ground bounce, night moon + city-glow
+  hemisphere + exposure 1.3 (night was nearly black); scene.environmentIntensity 0.6 by day (the sky probe tinted
+  shade blue); warm AmbientLight `bounce` while the sun is up. GradeShader split toning (uShTint / uHiTint, set per
+  night factor in main.js), sat 1.16, contrast 1.1.
+- Night streets: lampTerm (shaderlib GLSL_LAMPS) = bright pool under each lamp + dark between; road / pavement sheen
+  = min(streetLight, 2)^2 * (1 - rough) * 0.06 (a linear or unclamped term washed wet roads orange); Rocketbox
+  people get streetLight too (realbody lampPatch); headlight ground beams brighter / longer.
+- Streets fuller: quality presets traffic/peds (high 48/60, ultra 60/76, medium 36/44); shop clerks / patrons no
+  longer count against the ped budget (hard cap 1.3x); traffic spawns 55-200 m and despawns past 250 m.
+  Frame cost at a dense downtown block ~22 ms (was ~18) on the dev machine; dynamic resolution absorbs it.
+- Weapon wheel (ui/wheel.js): hold Tab, mouse picks a segment (time x0.25, camera frozen), release equips;
+  G.wheelOpen blocks player weapon input. CSS #wheel in index.template.html.
+- tools/tour.js: fixed photo tour through the real camera (window.TOUR stops) for before/after sheets.
+- Known: car door panels shade a little lighter than the body side; storefront unit interiors read flat white by day.

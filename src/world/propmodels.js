@@ -1,6 +1,6 @@
 // Street props made with Rodin (AI 3D) from GPT reference pictures: benches and hydrants take the place of the
 // procedural ones, vending machines, payphones and newspaper boxes are set along the pavements, and the street-food
-// vendors (ai/scenes.js) push the Rodin hot dog cart. Each model is loaded once and drawn as instances in 200 m chunks; chunks far from the camera are
+// vendors (ai/scenes.js) push the Rodin hot dog cart. Each model is loaded once and drawn as instances in 100 m chunks; chunks far from the camera are
 // skipped (the props are small) and only nearby ones cast shadows. Until a model arrives (or if it can't be loaded)
 // the procedural stand-ins stay and the new kinds are simply absent.
 import * as THREE from 'three';
@@ -20,7 +20,8 @@ export const PROP_SPEC = {
   newsbox: { file: 'newspaper_box.glb', h: 0.98, yaw: 0, r: 0.38 },
   hotdog: { file: 'hotdog_cart.glb', h: 2.35, yaw: 0, r: 0.9 },
 };
-const CHUNK = 200, DRAW_D = 190, SHADOW_D = 75;
+// 100 m chunks, drawn to ~110 m (the props are small; past that they were a million triangles of specks)
+const CHUNK = 100, DRAW_D = 110, SHADOW_D = 45;
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
 

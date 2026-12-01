@@ -22,7 +22,8 @@ SurfOut roadSurface(vec3 wp){
   bool ew = az < 8.0;
   float n = fbm3(p * 0.33);
   float n2 = vnoise(p * 3.3);
-  vec3 asph = vec3(0.05, 0.052, 0.056) * (0.78 + 0.38 * n) * (0.9 + 0.2 * n2);
+  // sun-bleached asphalt: a touch lighter and warmer than fresh tar, so shaded streets aren't black-navy
+  vec3 asph = vec3(0.078, 0.076, 0.074) * (0.78 + 0.38 * n) * (0.9 + 0.2 * n2);
   float patchN = vnoise(p * 0.05 + 3.0);
   asph *= mix(1.0, 0.78, smoothstep(0.72, 0.74, patchN));
   float mark = 0.0, yellow = 0.0, track = 0.0;

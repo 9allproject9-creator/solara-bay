@@ -336,6 +336,18 @@ function facadeMaterial() {
           rough = mix(wallRough, mix(0.045, 0.06, cwall) + 0.04 * hash12(ci + 3.1), win);
           metal = mix(wallMetal, cwall * 0.62, win);
           emis = roomLit * win * (cwall > 0.5 ? 0.55 : 1.0);
+          // night neon: about two buildings in five run a neon tube along the shop-front canopy line and up one
+          // corner (pink / cyan / violet), the coastal-city night look
+          float neonSel = hash12(vec2(seed * 7.3, 1.7));
+          if (!isHouse && neonSel < 0.42 && uNight > 0.02) {
+            vec3 nc = neonSel < 0.14 ? vec3(1.0, 0.18, 0.62) : (neonSel < 0.28 ? vec3(0.15, 0.85, 1.0) : vec3(0.72, 0.28, 1.0));
+            float band = aaband(hgt, 4.64, 4.76);
+            float edge = aaband(vFac.x, 0.06, 0.15) * step(4.6, hgt) * (1.0 - step(36.0 + 30.0 * hash12(vec2(seed, 9.1)), hgt));
+            float flick = 0.92 + 0.08 * sin(uTime * 2.3 + seed * 20.0);
+            float on = (band + edge * 0.8) * smoothstep(0.02, 0.4, uNight) * flick;
+            emis += nc * on * 3.2;
+            albedo = mix(albedo, nc * 0.5, clamp(band + edge, 0.0, 1.0) * 0.6);
+          }
           // wet
           albedo *= mix(1.0, 0.7, uWet * (1.0 - win));
           rough = mix(rough, rough * 0.45, uWet);

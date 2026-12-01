@@ -1029,9 +1029,11 @@ export class Humanoid {
       thL = lerp(thL, 0.1 + q * 0.3, w); thR = lerp(thR, -0.2 - q * 0.6, w);
       thLz = lerp(thLz, 0.15, w); thRz = lerp(thRz, -0.2, w);
       knL = lerp(knL, 0.25 + q * 0.4, w); knR = lerp(knR, 0.15 + (1 - q) * 1.1, w);
-      uaLx = lerp(uaLx, -0.3 - q, w); uaRx = lerp(uaRx, 0.25, w);
-      uaLz = lerp(uaLz, 1.25 + q * 0.4, w); uaRz = lerp(uaRz, -0.9 - (1 - q) * 0.5, w);
-      faLx = lerp(faLx, -0.3 - q * 0.8, w); faRx = lerp(faRx, -0.5, w);
+      // arms land loose and uneven (one flung up and bent by the head, the other near the body) - both straight
+      // out to the sides read as a T-pose "airplane"
+      uaLx = lerp(uaLx, -0.2 - q * 0.9, w); uaRx = lerp(uaRx, 0.15 + (1 - q) * 0.35, w);
+      uaLz = lerp(uaLz, 0.3 + q * 0.95, w); uaRz = lerp(uaRz, -0.2 - (1 - q) * 0.75, w);
+      faLx = lerp(faLx, -0.5 - q * 1.0, w); faRx = lerp(faRx, -0.25 - (1 - q) * 0.9, w);
       spineX = lerp(spineX, 0, w); headY = lerp(headY, (q - 0.5) * 1.2, w); headX = lerp(headX, 0, w);
       hipYr = lerp(hipYr, 0, w); hipZ = lerp(hipZ, 0, w);
     }

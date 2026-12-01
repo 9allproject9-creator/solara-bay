@@ -826,17 +826,21 @@ export class Peds {
     ped.human.dispose();
   }
 
-  spawnOne(minD = 35, maxD = 120) {
+  // a walker on a pavement ring near the player, mostly in the blocks ahead of the camera (that's where the
+  // street should look busy), kept out of view when close
+  spawnOne(minD = 28, maxD = 100) {
     const p = G.player.pos;
-    for (let t = 0; t < 8; t++) {
-      const bx = Math.floor(p.x / CELL) + randInt(-2, 2), bz = Math.floor(p.z / CELL) + randInt(-2, 2);
+    const ahead = G.cam && Math.random() < 0.7 ? 40 : 0;
+    const ox = p.x - Math.sin(G.cam ? G.cam.yaw : 0) * ahead, oz = p.z - Math.cos(G.cam ? G.cam.yaw : 0) * ahead;
+    for (let t = 0; t < 10; t++) {
+      const bx = Math.floor(ox / CELL) + randInt(-1, 1), bz = Math.floor(oz / CELL) + randInt(-1, 1);
       if (bx < -N || bx >= N || bz < -N || bz >= N) continue;
       const b = G.world.blocks[(bx + N) * 2 * N + (bz + N)];
       const s = rand(0, 8 * LANE_C);
       const [x, z] = ringPoint(b.cx, b.cz, LANE_C, s);
       const d = Math.hypot(x - p.x, z - p.z);
       if (d < minD || d > maxD) continue;
-      if (d < 70 && G.traffic && G.traffic.inView(x, 1, z, 1.5)) continue;
+      if (d < 62 && G.traffic && G.traffic.inView(x, 1, z, 1.5)) continue;
       return this.spawnAt(b, x, z);
     }
     return null;
@@ -1110,7 +1114,7 @@ export class Peds {
       const d = Math.hypot(p.pos.x - P.x, p.pos.z - P.z);
       if (p.keep && !p.dead) continue;
       if (p.state === 'riding' && d < 400) continue;
-      if (d > 165 || (p.dead && (p.age > 60 || d > 80) && (p.timer -= dt) < 0) || p.pos.y < -20) {
+      if (d > 150 || (d > 115 && !p.dead && G.traffic && !G.traffic.inView(p.pos.x, 1, p.pos.z, 1.5)) || (p.dead && (p.age > 60 || d > 80) && (p.timer -= dt) < 0) || p.pos.y < -20) {
         if (!p.isCop || !G.police || !G.police.active(p)) this.remove(p);
       }
     }

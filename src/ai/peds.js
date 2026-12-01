@@ -956,6 +956,7 @@ export class Peds {
   }
 
   alarm(x, z, radius, source, cat = 'panic') {
+    if (G.birds) G.birds.scare(x, z, Math.max(radius, 25));
     let spk = null, sd = 1e9;
     const cam = G.camera.position;
     for (const p of this.list) {

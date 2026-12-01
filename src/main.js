@@ -29,6 +29,7 @@ import { Loader } from './ui/loader.js';
 import { Theme } from './audio/theme.js';
 import { loadPeople, PEOPLE, RealBody, AVATARS } from './actors/realbody.js';
 import { loadPropModels, PropModels } from './world/propmodels.js';
+import { Birds } from './fx/birds.js';
 import { WeaponWheel } from './ui/wheel.js';
 
 const $ = (id) => document.getElementById(id);
@@ -196,6 +197,7 @@ function frameInner() {
   G.atmos.follow(G.camera, focus);
   G.fleet.sync(G.camera, dt);
   G.fx.update(dt, G.camera);
+  if (G.birds) G.birds.update(dt, G.camera.position);
   if (G.propModels) G.propModels.update(G.camera.position);
   if (G.mode === 'play') { G.hud.update(raw); if (G.calls) G.calls.update(raw); }
   if (G.audio) G.audio.update(raw);
@@ -360,6 +362,7 @@ async function boot() {
   setLoad(0.73, '차와 사람들을 불러오는 중');
   await nextFrame();
   G.fx = new FX(scene); G.fx.setQuality(G.q);
+  G.birds = new Birds(scene, world.blocks, world.statics);
   G.fleet = new Fleet(scene);
   G.helis = new Helis(scene);
   G.weapons = new Weapons(scene);

@@ -252,6 +252,15 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 .ph-item .tog.on::after { transform: translateX(16px); }
 .ph-section { margin: 14px 4px 6px; font: 600 11px/1 var(--f-ui); letter-spacing: .18em; color: var(--muted); text-transform: uppercase; }
 .ph-range { width: 100%; accent-color: var(--sun); }
+.ph-feed { display: flex; flex-direction: column; gap: 8px; }
+.ph-post { display: flex; gap: 10px; padding: 10px 12px; border-radius: 14px; background: rgba(246,234,210,.07); }
+.ph-post.hot { background: rgba(255,95,143,.12); box-shadow: inset 0 0 0 1px rgba(255,95,143,.25); }
+.ph-post .av { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font: 700 14px/1 var(--f-ui); color: #fff; }
+.ph-post .pb { min-width: 0; flex: 1; }
+.ph-ph { display: flex; justify-content: space-between; gap: 8px; font: 600 12px/1.3 var(--f-ui); color: var(--sand); }
+.ph-ph small { color: var(--muted); font-weight: 400; }
+.ph-pt { margin-top: 3px; font: 400 13px/1.45 var(--f-ui); color: var(--sand); word-break: keep-all; }
+.ph-pl { display: block; margin-top: 4px; font: 500 11px/1 var(--f-ui); color: #ff8fb4; }
 .ph-hint { padding: 8px 20px 14px; font: 400 11px/1.4 var(--f-ui); color: var(--muted); text-align: center; }
 
 /* ---------- shop ---------- */

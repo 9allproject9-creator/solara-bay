@@ -33,6 +33,7 @@ import { Birds } from './fx/birds.js';
 import { Grass } from './world/grass.js';
 import { ReflectionProbe } from './engine/probe.js';
 import { PhotoMode } from './ui/photo.js';
+import { Feed } from './game/feed.js';
 import { WeaponWheel } from './ui/wheel.js';
 
 const $ = (id) => document.getElementById(id);
@@ -184,6 +185,7 @@ function frameInner() {
     if (G.scenes) G.scenes.update(dt);
     G.police.update(dt);
     G.weapons.update(dt);
+    if (G.mode === 'play' && G.feed) G.feed.update(dt);
     if (G.mode === 'play') { G.missions.update(dt); if (G.story) G.story.update(dt); if (G.units) G.units.update(dt); if (G.interiors) G.interiors.update(dt); }
     G.world.update(dt);
   }
@@ -405,6 +407,7 @@ async function boot() {
   G.hud = new HUD();
   G.wheel = new WeaponWheel();
   G.photo = new PhotoMode();
+  G.feed = new Feed();
   G.hud.init(world);
   G.phone = new Phone();
   G.speech = new Speech();

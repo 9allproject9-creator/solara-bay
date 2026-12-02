@@ -17,6 +17,7 @@ const ICONS = {
   flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
   map: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z M9 4v14 M15 6v14"/>',
   radio: '<rect x="3" y="8" width="18" height="12" rx="2"/><circle cx="15" cy="14" r="3"/><path d="M6 12h4M6 16h4M7 8l10-5"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
 };
 const svg = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg>`;
@@ -30,6 +31,7 @@ const APPS = [
   ['jobs', '일자리', 'flag', 'linear-gradient(135deg,#59c27e,#2f6b4f)'],
   ['map', '지도', 'map', 'linear-gradient(135deg,#74aaff,#2b4c9a)'],
   ['radio', '라디오', 'radio', 'linear-gradient(135deg,#b26bff,#5b2a9a)'],
+  ['feed', '라이브', 'chat', 'linear-gradient(135deg,#ff5f8f,#7a2ad6)'],
   ['settings', '설정', 'gear', 'linear-gradient(135deg,#8a8f96,#4b4f55)'],
 ];
 
@@ -117,6 +119,11 @@ export class Phone {
         <div class="ph-section">음악 볼륨</div>
         <input class="ph-range" type="range" min="0" max="1" step="0.05" id="volMusic" value="${G.settings.music}">
       </div></div>`;
+    } else if (p === 'feed') {
+      const F = G.feed;
+      if (F) F.unread = 0;
+      const posts = F && F.posts.length ? F.posts.map((q) => `<div class="ph-post${q.hot ? ' hot' : ''}"><span class="av" style="background:${q.color}">${q.handle[0]}</span><div class="pb"><div class="ph-ph"><b>@${q.handle}</b><small>${q.time}</small></div><div class="ph-pt">${q.text}</div><small class="ph-pl">♥ ${q.likes.toLocaleString('en-US')}</small></div></div>`).join('') : '<div class="ph-hint">아직 올라온 글이 없어요. 도시를 돌아다녀 보세요.</div>';
+      html = this.header('솔라라 라이브') + `<div class="ph-body"><div class="ph-feed">${posts}</div></div>`;
     } else if (p === 'settings') {
       html = this.header('설정') + `<div class="ph-body"><div class="ph-list">
         <div class="ph-section">그래픽 품질</div>

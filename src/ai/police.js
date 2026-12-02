@@ -342,6 +342,7 @@ export class Police {
     this.lostT = 0;
     this.lastSeen.copy(G.player.pos);
     if (G.hud) G.hud.heatUp(this.heat);
+    if (G.feed && this.heat >= 2 && this.heat > prev) G.feed.post('wanted', G.player.pos.x, G.player.pos.z, true);
     if (prev === 0 && G.audio) G.audio.stinger('wanted');
     if (this.heat >= 2 && G.speech) {
       const spk = this.heat >= 6 ? COMMAND : RADIO;

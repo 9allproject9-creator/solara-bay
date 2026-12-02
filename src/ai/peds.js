@@ -991,6 +991,11 @@ export class Peds {
 
   alarm(x, z, radius, source, cat = 'panic') {
     if (G.birds) G.birds.scare(x, z, Math.max(radius, 25));
+    if (G.feed) {
+      const P = G.player.pos, near = Math.hypot(x - P.x, z - P.z) < 120;
+      if (cat === 'explosion') G.feed.post('explosion', x, z, near);
+      else if (cat === 'panic' && source === G.player) G.feed.post('gunfire', x, z, true);
+    }
     let spk = null, sd = 1e9;
     const cam = G.camera.position;
     for (const p of this.list) {
@@ -1014,7 +1019,7 @@ export class Peds {
       // onlookers far enough away (and a few braver ones inside the radius) film it on their phones instead
       const filmer = filmers < 5 && !p.keep && !p.isDown && p.state !== 'flee' && p.state !== 'fight' && p.state !== 'film' && (WALKERS.has(p.state) || p.state === 'idle' || p.state === 'stare')
         && d > 12 && d < radius * 1.3 && Math.random() < (d < radius ? 0.3 : 0.45);
-      if (filmer) { filmers++; p.beginFilm(x, z); continue; }
+      if (filmer) { filmers++; p.beginFilm(x, z); if (filmers === 1 && G.feed) setTimeout(() => G.feed.post('video', x, z, true), 6000 + Math.random() * 5000); continue; }
       if (d < radius && p.state !== 'flee' && p.state !== 'fight') p.flee(x, z, rand(8, 14));
     }
   }

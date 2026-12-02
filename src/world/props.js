@@ -78,6 +78,36 @@ function lampGeo() {
   return merge(parts);
 }
 function bulbGeo() { return new THREE.BoxGeometry(0.62, 0.05, 0.26).translate(1.85, 7.215, 0); }
+// the lamp's light seen in the night air: a soft cone from the lamp head to the ground (brighter in rain or fog)
+function lampConeGeo() { return new THREE.ConeGeometry(2.4, 7.0, 18, 1, true).translate(1.85, 7.2 - 3.5, 0); }
+function lampConeMaterial() {
+  const m = new THREE.ShaderMaterial({
+    uniforms: { uLampI: ATMO.uLampI, uWet: ATMO.uWet, uLampColor: ATMO.uLampColor },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */`
+      varying float vT; varying vec3 vN; varying vec3 vWP;
+      void main(){
+        vT = clamp((7.2 - position.y) / 7.0, 0.0, 1.0);
+        mat4 mm = modelMatrix * instanceMatrix;
+        vec4 wp = mm * vec4(position, 1.0);
+        vWP = wp.xyz; vN = normalize(mat3(mm) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float uLampI, uWet; uniform vec3 uLampColor;
+      varying float vT; varying vec3 vN; varying vec3 vWP;
+      void main(){
+        vec3 V = normalize(cameraPosition - vWP);
+        float edge = abs(dot(normalize(vN), V));
+        float d = length(cameraPosition - vWP);
+        // (clamped before pow: a hair below zero gave infinity on some GPUs and whited out the screen)
+        float a = pow(edge, 1.5) * pow(clamp(1.0 - vT, 0.0, 1.0), 1.2) * (1.0 - smoothstep(55.0, 110.0, d)) * smoothstep(0.5, 2.5, d);
+        float haze = 0.075 + 0.3 * uWet;
+        gl_FragColor = vec4(uLampColor * (a * haze * uLampI), 1.0);
+      }`,
+  });
+  return m;
+}
 
 function signalGeo() {
   const parts = [
@@ -365,6 +395,7 @@ export class Props {
 
     const lamps = new InstGroup(lampGeo(), metal, { cast: true });
     const bulbs = new InstGroup(bulbGeo(), this.bulbMat);
+    const cones = this.cones = new InstGroup(lampConeGeo(), lampConeMaterial());
     const signals = new InstGroup(signalGeo(), painted, { cast: true });
     const sigLamps = new InstGroup(new THREE.CircleGeometry(0.12, 12).rotateY(Math.PI), signalLampMaterial(), { attr: { name: 'aSig', size: 3 } });
     const trunks = new InstGroup(trunkGeo(), bark, { cast: true });
@@ -395,11 +426,11 @@ export class Props {
         for (const k of [-1, 0, 1]) {
           const along = mid + k * 30;
           // N-S road at x = i*CELL
-          addBreakable('lamp', i * CELL + LAMP_POLE, along, 0.18, 7.6, Math.PI, [lamps, bulbs]);
-          addBreakable('lamp', i * CELL - LAMP_POLE, along, 0.18, 7.6, 0, [lamps, bulbs]);
+          addBreakable('lamp', i * CELL + LAMP_POLE, along, 0.18, 7.6, Math.PI, [lamps, bulbs, cones]);
+          addBreakable('lamp', i * CELL - LAMP_POLE, along, 0.18, 7.6, 0, [lamps, bulbs, cones]);
           // E-W road at z = i*CELL
-          addBreakable('lamp', along, i * CELL + LAMP_POLE, 0.18, 7.6, Math.PI / 2, [lamps, bulbs]);
-          addBreakable('lamp', along, i * CELL - LAMP_POLE, 0.18, 7.6, -Math.PI / 2, [lamps, bulbs]);
+          addBreakable('lamp', along, i * CELL + LAMP_POLE, 0.18, 7.6, Math.PI / 2, [lamps, bulbs, cones]);
+          addBreakable('lamp', along, i * CELL - LAMP_POLE, 0.18, 7.6, -Math.PI / 2, [lamps, bulbs, cones]);
         }
       }
     }
@@ -515,7 +546,7 @@ export class Props {
       }
     }
 
-    for (const g of [lamps, bulbs, signals, sigLamps, trunks, crowns, cards, palmT, palmC, benches, hydrants, bins]) g.build(scene);
+    for (const g of [lamps, bulbs, cones, signals, sigLamps, trunks, crowns, cards, palmT, palmC, benches, hydrants, bins]) g.build(scene);
 
     this.buildSigns(scene, bdata.signs, blocks);
     this.buildBillboards(scene, bdata.billboards);
@@ -666,6 +697,7 @@ export class Props {
     const night = ATMO.uLampI.value / 0.72;
     const on = night > 0.1;
     this.bulbMat.color.setRGB(on ? 7 * night + 0.6 : 0.55, on ? 4.6 * night + 0.55 : 0.55, on ? 2.4 * night + 0.5 : 0.52);
+    if (this.cones) for (const m of this.cones.meshes) m.visible = on;
     const ni = ATMO.uNight.value;
     if (this.signMat) this.signMat.color.setScalar(0.85 + ni * 4.2);
     if (this.adMat) this.adMat.emissiveIntensity = ni * 1.4;

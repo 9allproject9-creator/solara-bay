@@ -303,7 +303,7 @@ function oceanMaterial() {
         wcol = mix(vec3(0.42, 0.4, 0.3), wcol, smoothstep(0.0, 1.1, depth));
         // surf: thin crests rolling in parallel to the shore, laced (not blotches), and a swash line where the water
         // runs out on the sand
-        float crest = pow(0.5 + 0.5 * sin(idist * 0.75 - t * 1.7 + vnoise(op * 0.15) * 6.0), 6.0);
+        float crest = pow(max(0.5 + 0.5 * sin(idist * 0.75 - t * 1.7 + vnoise(op * 0.15) * 6.0), 0.0), 6.0);
         float lace = smoothstep(0.45, 0.8, vnoise(op * 2.2 + t * 0.15) * 0.6 + vnoise(op * 5.5 - t * 0.3) * 0.4);
         float zone = smoothstep(1.3, 0.15, depth);
         float edge = 1.0 - smoothstep(0.0, 0.025, depth);

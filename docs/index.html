@@ -2636,7 +2636,7 @@ ${GLSL_NOISE}
         wcol = mix(vec3(0.42, 0.4, 0.3), wcol, smoothstep(0.0, 1.1, depth));
         // surf: thin crests rolling in parallel to the shore, laced (not blotches), and a swash line where the water
         // runs out on the sand
-        float crest = pow(0.5 + 0.5 * sin(idist * 0.75 - t * 1.7 + vnoise(op * 0.15) * 6.0), 6.0);
+        float crest = pow(max(0.5 + 0.5 * sin(idist * 0.75 - t * 1.7 + vnoise(op * 0.15) * 6.0), 0.0), 6.0);
         float lace = smoothstep(0.45, 0.8, vnoise(op * 2.2 + t * 0.15) * 0.6 + vnoise(op * 5.5 - t * 0.3) * 0.4);
         float zone = smoothstep(1.3, 0.15, depth);
         float edge = 1.0 - smoothstep(0.0, 0.025, depth);
@@ -4627,6 +4627,45 @@ function lampGeo() {
 function bulbGeo() {
   return new THREE8.BoxGeometry(0.62, 0.05, 0.26).translate(1.85, 7.215, 0);
 }
+function lampConeGeo() {
+  return new THREE8.ConeGeometry(2.4, 7, 18, 1, true).translate(1.85, 7.2 - 3.5, 0);
+}
+function lampConeMaterial() {
+  const m = new THREE8.ShaderMaterial({
+    uniforms: { uLampI: ATMO.uLampI, uWet: ATMO.uWet, uLampColor: ATMO.uLampColor },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE8.AdditiveBlending,
+    vertexShader: (
+      /* glsl */
+      `
+      varying float vT; varying vec3 vN; varying vec3 vWP;
+      void main(){
+        vT = clamp((7.2 - position.y) / 7.0, 0.0, 1.0);
+        mat4 mm = modelMatrix * instanceMatrix;
+        vec4 wp = mm * vec4(position, 1.0);
+        vWP = wp.xyz; vN = normalize(mat3(mm) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`
+    ),
+    fragmentShader: (
+      /* glsl */
+      `
+      uniform float uLampI, uWet; uniform vec3 uLampColor;
+      varying float vT; varying vec3 vN; varying vec3 vWP;
+      void main(){
+        vec3 V = normalize(cameraPosition - vWP);
+        float edge = abs(dot(normalize(vN), V));
+        float d = length(cameraPosition - vWP);
+        // (clamped before pow: a hair below zero gave infinity on some GPUs and whited out the screen)
+        float a = pow(edge, 1.5) * pow(clamp(1.0 - vT, 0.0, 1.0), 1.2) * (1.0 - smoothstep(55.0, 110.0, d)) * smoothstep(0.5, 2.5, d);
+        float haze = 0.075 + 0.3 * uWet;
+        gl_FragColor = vec4(uLampColor * (a * haze * uLampI), 1.0);
+      }`
+    )
+  });
+  return m;
+}
 function signalGeo() {
   const parts = [
     colorize(new THREE8.CylinderGeometry(0.12, 0.15, 6.1, 8).translate(0, 3.05, 0), "#3b3f36"),
@@ -4909,6 +4948,7 @@ var Props = class {
     const fronds = swayMat(new THREE8.MeshStandardMaterial({ map: frondTex, alphaTest: 0.45, side: THREE8.DoubleSide, roughness: 0.75, color: 14215352 }), "fronds", 0.05, 8);
     const lamps = new InstGroup(lampGeo(), metal, { cast: true });
     const bulbs = new InstGroup(bulbGeo(), this.bulbMat);
+    const cones = this.cones = new InstGroup(lampConeGeo(), lampConeMaterial());
     const signals = new InstGroup(signalGeo(), painted, { cast: true });
     const sigLamps = new InstGroup(new THREE8.CircleGeometry(0.12, 12).rotateY(Math.PI), signalLampMaterial(), { attr: { name: "aSig", size: 3 } });
     const trunks = new InstGroup(trunkGeo(), bark, { cast: true });
@@ -4936,10 +4976,10 @@ var Props = class {
         const mid = j * CELL + CELL / 2;
         for (const k of [-1, 0, 1]) {
           const along = mid + k * 30;
-          addBreakable("lamp", i * CELL + LAMP_POLE, along, 0.18, 7.6, Math.PI, [lamps, bulbs]);
-          addBreakable("lamp", i * CELL - LAMP_POLE, along, 0.18, 7.6, 0, [lamps, bulbs]);
-          addBreakable("lamp", along, i * CELL + LAMP_POLE, 0.18, 7.6, Math.PI / 2, [lamps, bulbs]);
-          addBreakable("lamp", along, i * CELL - LAMP_POLE, 0.18, 7.6, -Math.PI / 2, [lamps, bulbs]);
+          addBreakable("lamp", i * CELL + LAMP_POLE, along, 0.18, 7.6, Math.PI, [lamps, bulbs, cones]);
+          addBreakable("lamp", i * CELL - LAMP_POLE, along, 0.18, 7.6, 0, [lamps, bulbs, cones]);
+          addBreakable("lamp", along, i * CELL + LAMP_POLE, 0.18, 7.6, Math.PI / 2, [lamps, bulbs, cones]);
+          addBreakable("lamp", along, i * CELL - LAMP_POLE, 0.18, 7.6, -Math.PI / 2, [lamps, bulbs, cones]);
         }
       }
     }
@@ -5056,7 +5096,7 @@ var Props = class {
         }
       }
     }
-    for (const g of [lamps, bulbs, signals, sigLamps, trunks, crowns, cards, palmT, palmC, benches, hydrants, bins]) g.build(scene);
+    for (const g of [lamps, bulbs, cones, signals, sigLamps, trunks, crowns, cards, palmT, palmC, benches, hydrants, bins]) g.build(scene);
     this.buildSigns(scene, bdata.signs, blocks);
     this.buildBillboards(scene, bdata.billboards);
     if (bdata.antennas.length) {
@@ -5216,6 +5256,7 @@ var Props = class {
     const night = ATMO.uLampI.value / 0.72;
     const on = night > 0.1;
     this.bulbMat.color.setRGB(on ? 7 * night + 0.6 : 0.55, on ? 4.6 * night + 0.55 : 0.55, on ? 2.4 * night + 0.5 : 0.52);
+    if (this.cones) for (const m of this.cones.meshes) m.visible = on;
     const ni = ATMO.uNight.value;
     if (this.signMat) this.signMat.color.setScalar(0.85 + ni * 4.2);
     if (this.adMat) this.adMat.emissiveIntensity = ni * 1.4;

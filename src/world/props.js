@@ -407,6 +407,7 @@ export class Props {
     const hydrants = new InstGroup(hydrantGeo(), painted, { cast: true });
     const bins = new InstGroup(binGeo(), painted, { cast: true });
     this.groups = { lamps, bulbs };
+    this.treeKit = [trunks, crowns, cards];
     this.benchGroup = benches; this.hydrantGroup = hydrants; // (Rodin models take their place once loaded: propmodels.js)
 
     const addBreakable = (kind, x, z, r, h, ry, groups) => {
@@ -690,6 +691,20 @@ export class Props {
       if (d < bd) { bd = d; best = b; }
     }
     return best;
+  }
+
+  // more broadleaf trees after the props are built (house front yards): same geometry and materials as the
+  // street trees, with a trunk collider each
+  addTrees(list) {
+    if (!list || !list.length || !this.treeKit) return;
+    const rnd = mulberry32(777);
+    const groups = this.treeKit.map((g) => new InstGroup(g.geo, g.mat, g.opts));
+    for (const [x, z, y] of list) {
+      const m = mat4(x, y, z, rnd() * Math.PI * 2, 0.8 + rnd() * 0.25);
+      for (const g of groups) g.add(m);
+      this.world.add({ kind: 'cyl', x, z, r: 0.28, minY: -1, maxY: 4 });
+    }
+    for (const g of groups) g.build(this.scene);
   }
 
   update(dt) {

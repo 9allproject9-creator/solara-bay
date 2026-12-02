@@ -77,6 +77,7 @@ export class Landmarks {
     this.statics = statics;
     this.spots = [];
     this.anim = [];
+    this.yardTrees = [];
     const S = new Acc(), GL = new Acc(), WATER = new Acc(), METAL = new Acc();
     this.walls = new GeoAcc();
     for (const b of blocks) {
@@ -167,9 +168,8 @@ export class Landmarks {
       const ta = garLeft ? ha + hw / 2 + 2.5 : ha - hw / 2 - 2.5;
       if (Math.abs(ta) < front / 2 - 1.5) {
         const [tx, tz] = P(ta, sb * 0.5);
-        S.cyl(tx, tz, 0.16, y0, y0 + 2.4, '#5a4030', 6);
-        S.cyl(tx, tz, 1.3, y0 + 2.0, y0 + 3.4, '#2f6b3f', 8);
-        S.cyl(tx, tz, 0.9, y0 + 3.4, y0 + 4.2, '#3c8a50', 8);
+        // (a real tree from the street-tree kit: props.addTrees, after the landmarks are built)
+        this.yardTrees.push([tx, tz, y0]);
       }
       // backyard pool with coping
       if (rnd() < 0.55 && 17 - (sb + hd) > 5) {

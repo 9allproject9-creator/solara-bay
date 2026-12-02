@@ -29,7 +29,7 @@ export class World {
       ['빌딩을 올리는 중', () => { this.bdata = buildBuildings(this.scene, this.blocks, this.statics); }],
       ['가로등과 야자수를 심는 중', () => { this.props = new Props(this.scene, this.blocks, this.statics, this.bdata); this.propPlan = planNewProps(this.blocks, this.statics); }],
       ['상점 인테리어를 꾸미는 중', () => { this.interiors = new Interiors(this.scene, this.blocks, this.statics); this.units = new Units(this.scene, this.bdata.units, this.statics); }],
-      ['주택가와 랜드마크를 짓는 중', () => { this.landmarks = new Landmarks(this.scene, this.blocks, this.statics, this.bdata); }],
+      ['주택가와 랜드마크를 짓는 중', () => { this.landmarks = new Landmarks(this.scene, this.blocks, this.statics, this.bdata); this.props.addTrees(this.landmarks.yardTrees); }],
       ['항구와 마리나, 스카이 타워를 짓는 중', () => { this.harbor = new Harbor(this.scene, this.blocks, this.statics, this.bdata); }],
       ['버스 정류장과 거리 소품을 놓는 중', () => { this.street = new StreetDetail(this.scene, this.blocks, this.statics, this.bdata); }],
       ['점프대를 설치하는 중', () => { this.buildRamps(); this.buildPOI(); }],

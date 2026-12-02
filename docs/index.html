@@ -15289,8 +15289,8 @@ function loftBody(s) {
     for (let i = 0; i < M; i++) {
       const j = (i + 1) % M;
       const a = [ra[i][0], ra[i][1], za], b = [ra[j][0], ra[j][1], za], c = [rb[j][0], rb[j][1], zb], d = [rb[i][0], rb[i][1], zb];
-      tri(a, c, b);
-      tri(a, d, c);
+      tri(a, b, c);
+      tri(a, c, d);
     }
   }
   for (const [k, sgn] of [[0, -1], [zs.length - 1, 1]]) {
@@ -16028,7 +16028,7 @@ var Vehicle = class {
       reverse = brake;
       brake = 0;
     }
-    this.braking = brake > 0.05 || throttle > 0.05 && vF < -0.5;
+    this.braking = !!(this.driver || this.ai) && (brake > 0.05 || throttle > 0.05 && vF < -0.5);
     if (throttle > 0 && vF < -0.5) {
       brake = Math.max(brake, throttle);
       throttle = 0;
@@ -17227,7 +17227,7 @@ var Fleet = class {
         }
         v.lightsOn = lightsOnBase && !v.destroyed && (v.driver || v.ai);
         const front = v.destroyed || v.lightsBrokenF ? 0 : v.lightsOn ? 9 : 0.6;
-        const rear = v.destroyed || v.lightsBrokenR ? 0 : v.braking ? 9 : v.lightsOn ? 3.2 : 0.55;
+        const rear = v.destroyed || v.lightsBrokenR ? 0 : v.braking ? 3.6 + 5.4 * night : v.lightsOn ? 3.2 : 0.4;
         t.lightAttr.setXYZ(i, front, rear, v.destroyed ? 0 : v.ai && v.ai.signal || 0);
         if (t.barAttr) t.barAttr.setXY(i, v.siren ? 1 : 0, 0);
         const spec = v.spec;

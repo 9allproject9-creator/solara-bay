@@ -669,7 +669,7 @@ export class Fleet {
         // lights
         v.lightsOn = lightsOnBase && !v.destroyed && (v.driver || v.ai);
         const front = v.destroyed || v.lightsBrokenF ? 0 : v.lightsOn ? 9 : 0.6;
-        const rear = v.destroyed || v.lightsBrokenR ? 0 : (v.braking ? 9 : v.lightsOn ? 3.2 : 0.55);
+        const rear = v.destroyed || v.lightsBrokenR ? 0 : (v.braking ? 3.6 + 5.4 * night : v.lightsOn ? 3.2 : 0.4);
         // (signal from the traffic AI: +1 left, -1 right, 2 hazards)
         t.lightAttr.setXYZ(i, front, rear, v.destroyed ? 0 : (v.ai && v.ai.signal) || 0);
         if (t.barAttr) t.barAttr.setXY(i, v.siren ? 1 : 0, 0);

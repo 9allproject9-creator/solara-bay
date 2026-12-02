@@ -147,7 +147,7 @@ function loftBody(s) {
     for (let i = 0; i < M; i++) {
       const j = (i + 1) % M;
       const a = [ra[i][0], ra[i][1], za], b = [ra[j][0], ra[j][1], za], c = [rb[j][0], rb[j][1], zb], d = [rb[i][0], rb[i][1], zb];
-      tri(a, c, b); tri(a, d, c);
+      tri(a, b, c); tri(a, c, d);
     }
   }
   // end caps (fans)

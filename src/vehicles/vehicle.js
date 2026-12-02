@@ -117,7 +117,8 @@ export class Vehicle {
     // reverse logic: brake while (almost) stopped or rolling backward => reverse throttle
     let reverse = 0;
     if (!parked && brake > 0 && vF < 1.2 && throttle < 0.05) { reverse = brake; brake = 0; }
-    this.braking = brake > 0.05 || (throttle > 0.05 && vF < -0.5);
+    // (brake lights need someone at the wheel: parked cars used to glow red all day)
+    this.braking = !!(this.driver || this.ai) && (brake > 0.05 || (throttle > 0.05 && vF < -0.5));
     if (throttle > 0 && vF < -0.5) { brake = Math.max(brake, throttle); throttle = 0; }
 
     // ---- forces ----

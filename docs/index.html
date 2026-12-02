@@ -2960,14 +2960,22 @@ vec3 shopPalette(float h){
 vec3 shopWall(vec2 uv, float kind, float r1, vec2 cell, out float glow){
   glow = 0.0;
   vec3 wall = mix(vec3(0.82, 0.8, 0.76), vec3(0.62, 0.55, 0.48), step(0.5, r1));
-  if (kind < 1.0) { // grocery / convenience: shelf rows of packed products
-    float rows = 5.0; float ry = fract(uv.y * rows); float row = floor(uv.y * rows);
-    float bar = step(ry, 0.09);
-    float px = floor(uv.x * 26.0);
-    vec3 prod = shopPalette(hash12(vec2(px, row) + cell * 3.1)) * (0.75 + 0.3 * hash12(vec2(px * 1.7, row)));
-    float gap = step(0.86, fract(uv.x * 26.0));
-    vec3 c = mix(prod, vec3(0.12), gap * 0.7);
-    c = mix(c, vec3(0.28, 0.29, 0.31), bar);
+  if (kind < 1.0) { // grocery / convenience: shelves of packs at their real size (about 15 x 25 cm), each its own
+    // height, a price strip on every shelf edge, the top shelf only half stocked
+    float rows = 8.0; float ry = fract(uv.y * rows); float row = floor(uv.y * rows);
+    float bar = step(ry, 0.07);
+    float strip = step(0.07, ry) * step(ry, 0.1);
+    float px = floor(uv.x * 58.0), fx = fract(uv.x * 58.0);
+    float hp = hash12(vec2(px, row) + cell * 3.1);
+    float ph = 0.45 + 0.45 * hash12(vec2(px * 1.3, row + 7.0));
+    float filled = step(ry, 0.1 + ph * 0.85) * step(0.1, ry) * step(row < 6.5 ? 0.0 : 0.5, hash12(vec2(px, row * 3.0)));
+    vec3 prod = mix(shopPalette(hp), vec3(0.85, 0.82, 0.76), 0.25) * (0.62 + 0.3 * hash12(vec2(px * 1.7, row)));
+    prod *= 0.85 + 0.15 * step(0.5, fract(ry * 6.0 + hp));
+    float gap = step(0.84, fx) + step(fx, 0.04);
+    vec3 shelfBack = vec3(0.3, 0.31, 0.33);
+    vec3 c = mix(shelfBack, prod, filled * (1.0 - clamp(gap, 0.0, 1.0) * 0.8));
+    c = mix(c, vec3(0.86, 0.86, 0.84), strip);
+    c = mix(c, vec3(0.42, 0.43, 0.45), bar);
     return uv.y < 0.86 ? c : wall;
   } else if (kind < 2.0) { // clothes: a rail of hanging garments + a poster above
     float hang = step(0.18, uv.y) * step(uv.y, 0.6);

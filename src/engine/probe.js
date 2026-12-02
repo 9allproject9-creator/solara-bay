@@ -1,0 +1,48 @@
+// Reflection probe: a small cube map of the street around the player (sky, ground, building facades, water),
+// so car paint and glass mirror the city instead of only the sky. One cube face is rendered per frame (six
+// frames for a full refresh, then the blurred PMREM is rebuilt), only objects on PROBE_LAYER take part, and the
+// shadow map from the main render is reused, so it costs a few dozen draw calls per frame.
+import * as THREE from 'three';
+
+export const PROBE_LAYER = 3;
+
+export class ReflectionProbe {
+  constructor(renderer, scene, size = 128) {
+    this.r = renderer;
+    this.scene = scene;
+    this.rt = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false });
+    this.rt.texture.name = 'reflectionProbe';
+    this.cam = new THREE.CubeCamera(0.5, 1200, this.rt);
+    this.cam.coordinateSystem = renderer.coordinateSystem;
+    this.cam.updateCoordinateSystem();
+    for (const c of this.cam.children) c.layers.set(PROBE_LAYER);
+    this.face = 0;
+    this.ready = false;
+    this.users = [];
+  }
+
+  // objects that show up in reflections
+  include(obj) { if (obj) obj.layers.enable(PROBE_LAYER); }
+
+  // materials that reflect the probe (switched over once the first full cube exists)
+  use(mat, intensity = 1) { this.users.push([mat, intensity]); if (this.ready) this.apply(mat, intensity); }
+  apply(mat, intensity) { mat.envMap = this.rt.texture; mat.envMapIntensity = intensity; mat.needsUpdate = true; }
+
+  update(center) {
+    const r = this.r, scene = this.scene;
+    if (this.face === 0) { this.cam.position.copy(center); this.cam.updateMatrixWorld(true); }
+    const prevRT = r.getRenderTarget(), prevAuto = r.shadowMap.autoUpdate, prevMat = scene.matrixWorldAutoUpdate;
+    r.shadowMap.autoUpdate = false;
+    scene.matrixWorldAutoUpdate = false;
+    r.setRenderTarget(this.rt, this.face);
+    r.render(scene, this.cam.children[this.face]);
+    r.setRenderTarget(prevRT);
+    r.shadowMap.autoUpdate = prevAuto;
+    scene.matrixWorldAutoUpdate = prevMat;
+    this.face = (this.face + 1) % 6;
+    if (this.face === 0) {
+      this.rt.texture.needsPMREMUpdate = true;
+      if (!this.ready) { this.ready = true; for (const [m, k] of this.users) this.apply(m, k); }
+    }
+  }
+}

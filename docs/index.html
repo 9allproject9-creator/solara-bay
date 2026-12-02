@@ -456,7 +456,7 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
 // src/main.js
-import * as THREE35 from "three";
+import * as THREE36 from "three";
 
 // src/engine/shaderlib.js
 import * as THREE2 from "three";
@@ -2444,9 +2444,9 @@ SurfOut blockSurface(vec3 wp, float type, float seed, float ny){
     float rr = length(bl);
     vec2 tl = fract(p / 2.0); vec2 ti = floor(p / 2.0);
     float j = max(aaband(tl.x, 0.0, 0.02), aaband(tl.y, 0.0, 0.02));
-    vec3 c = mix(vec3(0.6, 0.58, 0.55), vec3(0.4, 0.39, 0.38), aaband(fract(rr / 6.0), 0.0, 0.5)) * (0.92 + 0.1 * hash12(ti));
+    vec3 c = mix(vec3(0.43, 0.41, 0.38), vec3(0.29, 0.285, 0.28), aaband(fract(rr / 6.0), 0.0, 0.5)) * (0.88 + 0.16 * hash12(ti)) * (0.9 + 0.15 * fbm3(p * 0.2));
     c *= 1.0 - j * 0.25;
-    return SurfOut(c * wetDark, mix(0.55, 0.12, uWet));
+    return SurfOut(c * wetDark, mix(0.8, 0.12, uWet));
   }
   if (type > 8.5) { // container yard: concrete slabs, oil, yellow lane lines between the rows
     vec2 tl = fract(p / 6.0);
@@ -28159,6 +28159,62 @@ var Grass = class {
   }
 };
 
+// src/engine/probe.js
+import * as THREE35 from "three";
+var PROBE_LAYER = 3;
+var ReflectionProbe = class {
+  constructor(renderer, scene, size = 128) {
+    this.r = renderer;
+    this.scene = scene;
+    this.rt = new THREE35.WebGLCubeRenderTarget(size, { type: THREE35.HalfFloatType, generateMipmaps: false });
+    this.rt.texture.name = "reflectionProbe";
+    this.cam = new THREE35.CubeCamera(0.5, 1200, this.rt);
+    this.cam.coordinateSystem = renderer.coordinateSystem;
+    this.cam.updateCoordinateSystem();
+    for (const c of this.cam.children) c.layers.set(PROBE_LAYER);
+    this.face = 0;
+    this.ready = false;
+    this.users = [];
+  }
+  // objects that show up in reflections
+  include(obj) {
+    if (obj) obj.layers.enable(PROBE_LAYER);
+  }
+  // materials that reflect the probe (switched over once the first full cube exists)
+  use(mat, intensity = 1) {
+    this.users.push([mat, intensity]);
+    if (this.ready) this.apply(mat, intensity);
+  }
+  apply(mat, intensity) {
+    mat.envMap = this.rt.texture;
+    mat.envMapIntensity = intensity;
+    mat.needsUpdate = true;
+  }
+  update(center) {
+    const r = this.r, scene = this.scene;
+    if (this.face === 0) {
+      this.cam.position.copy(center);
+      this.cam.updateMatrixWorld(true);
+    }
+    const prevRT = r.getRenderTarget(), prevAuto = r.shadowMap.autoUpdate, prevMat = scene.matrixWorldAutoUpdate;
+    r.shadowMap.autoUpdate = false;
+    scene.matrixWorldAutoUpdate = false;
+    r.setRenderTarget(this.rt, this.face);
+    r.render(scene, this.cam.children[this.face]);
+    r.setRenderTarget(prevRT);
+    r.shadowMap.autoUpdate = prevAuto;
+    scene.matrixWorldAutoUpdate = prevMat;
+    this.face = (this.face + 1) % 6;
+    if (this.face === 0) {
+      this.rt.texture.needsPMREMUpdate = true;
+      if (!this.ready) {
+        this.ready = true;
+        for (const [m, k] of this.users) this.apply(m, k);
+      }
+    }
+  }
+};
+
 // src/ui/wheel.js
 var R_OUT = 190;
 var R_IN = 78;
@@ -28369,11 +28425,12 @@ function updateTitleCamera(dt) {
 var fpsAcc = 0;
 var fpsN = 0;
 var fpsT = 0;
-var clock = new THREE35.Clock();
-var focus = new THREE35.Vector3();
+var clock = new THREE36.Clock();
+var focus = new THREE36.Vector3();
 var frameErrors = 0;
-var _cutV = new THREE35.Vector3();
-var _sunV = new THREE35.Vector3();
+var _cutV = new THREE36.Vector3();
+var _sunV = new THREE36.Vector3();
+var _probeC = new THREE36.Vector3();
 function updateCutCam(dt) {
   const c = G.cutCam, cam = G.camera;
   _cutV.set(c.pos[0], c.pos[1], c.pos[2]);
@@ -28503,6 +28560,11 @@ function frameInner() {
     gu.uRayCol.value.copy(G.atmos.sun.color).multiplyScalar(0.6);
   }
   R2.render();
+  if (G.probe && G.player) {
+    const P3 = G.player, v = P3.vehicle;
+    _probeC.set(v ? v.x : P3.pos.x, (v ? v.y : P3.pos.y) + 1.4, v ? v.z : P3.pos.z);
+    G.probe.update(_probeC);
+  }
   G.input.endFrame();
   fpsAcc += raw;
   fpsN++;
@@ -28528,7 +28590,7 @@ function warmUp(R2, scene, camera) {
       o.visible = true;
     }
   });
-  const rt = new THREE35.WebGLRenderTarget(320, 180, { type: THREE35.HalfFloatType });
+  const rt = new THREE36.WebGLRenderTarget(320, 180, { type: THREE36.HalfFloatType });
   R2.r.shadowMap.needsUpdate = true;
   R2.r.setRenderTarget(rt);
   R2.r.render(scene, camera);
@@ -28592,8 +28654,8 @@ async function boot() {
   const app = $2("app");
   const R2 = new Renderer(app);
   R2.r.info.autoReset = false;
-  const scene = new THREE35.Scene();
-  const camera = new THREE35.PerspectiveCamera(G.settings.fov, window.innerWidth / window.innerHeight, 0.3, 24e3);
+  const scene = new THREE36.Scene();
+  const camera = new THREE36.PerspectiveCamera(G.settings.fov, window.innerWidth / window.innerHeight, 0.3, 24e3);
   G.renderer = R2;
   G.scene = scene;
   G.camera = camera;
@@ -28657,6 +28719,13 @@ async function boot() {
   G.birds = new Birds(scene, world.blocks, world.statics);
   G.grass = G.q.msaa ? new Grass(scene, world.blocks, world.statics) : null;
   G.fleet = new Fleet(scene);
+  if (G.q.ao) {
+    const pr = G.probe = new ReflectionProbe(R2.r, scene, 128);
+    for (const m of world.bdata.meshes) pr.include(m);
+    if (world.ground) for (const k of ["road", "slabs", "beach", "ocean"]) pr.include(world.ground[k]);
+    pr.include(G.atmos.sky);
+    for (const t of Object.values(G.fleet.types)) for (const [m, k] of [[t.paintMat, 0.85], [t.doorPaintMat, 0.85], [t.glassMat, 1], [t.doorGlassMat, 1], [t.trimMatD, 0.5]]) if (m) pr.use(m, k);
+  }
   G.helis = new Helis(scene);
   G.weapons = new Weapons(scene);
   G.player = new Player(scene, START.x, START.z);
@@ -28701,9 +28770,9 @@ async function boot() {
         if (i >= 0) G.helis.list.splice(i, 1);
       }
     });
-    const box2 = new THREE35.BoxGeometry(0.1, 0.1, 0.1);
-    const dummies = [new THREE35.MeshStandardMaterial(), new THREE35.MeshStandardMaterial({ emissive: 3355443, emissiveIntensity: 0.4 }), new THREE35.MeshBasicMaterial({ transparent: true, opacity: 0.2, depthWrite: false }), new THREE35.MeshBasicMaterial()].map((m) => {
-      const d = new THREE35.Mesh(box2, m);
+    const box2 = new THREE36.BoxGeometry(0.1, 0.1, 0.1);
+    const dummies = [new THREE36.MeshStandardMaterial(), new THREE36.MeshStandardMaterial({ emissive: 3355443, emissiveIntensity: 0.4 }), new THREE36.MeshBasicMaterial({ transparent: true, opacity: 0.2, depthWrite: false }), new THREE36.MeshBasicMaterial()].map((m) => {
+      const d = new THREE36.Mesh(box2, m);
       d.position.set(0, -50, 0);
       scene.add(d);
       return d;

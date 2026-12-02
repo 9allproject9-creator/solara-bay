@@ -31,6 +31,7 @@ import { loadPeople, PEOPLE, RealBody, AVATARS } from './actors/realbody.js';
 import { loadPropModels, PropModels } from './world/propmodels.js';
 import { Birds } from './fx/birds.js';
 import { Grass } from './world/grass.js';
+import { ReflectionProbe } from './engine/probe.js';
 import { WeaponWheel } from './ui/wheel.js';
 
 const $ = (id) => document.getElementById(id);
@@ -120,7 +121,7 @@ const clock = new THREE.Clock();
 const focus = new THREE.Vector3();
 let frameErrors = 0;
 // cutscene camera: glide to the shot and hold it
-const _cutV = new THREE.Vector3(), _sunV = new THREE.Vector3();
+const _cutV = new THREE.Vector3(), _sunV = new THREE.Vector3(), _probeC = new THREE.Vector3();
 function updateCutCam(dt) {
   const c = G.cutCam, cam = G.camera;
   _cutV.set(c.pos[0], c.pos[1], c.pos[2]);
@@ -236,6 +237,11 @@ function frameInner() {
     gu.uRayCol.value.copy(G.atmos.sun.color).multiplyScalar(0.6);
   }
   R.render();
+  if (G.probe && G.player) {
+    const P = G.player, v = P.vehicle;
+    _probeC.set(v ? v.x : P.pos.x, (v ? v.y : P.pos.y) + 1.4, v ? v.z : P.pos.z);
+    G.probe.update(_probeC);
+  }
   G.input.endFrame();
 
   fpsAcc += raw; fpsN++; fpsT += raw;
@@ -374,6 +380,14 @@ async function boot() {
   G.birds = new Birds(scene, world.blocks, world.statics);
   G.grass = G.q.msaa ? new Grass(scene, world.blocks, world.statics) : null; // (high / ultra)
   G.fleet = new Fleet(scene);
+  // street reflections in car paint and glass (medium quality and up)
+  if (G.q.ao) {
+    const pr = G.probe = new ReflectionProbe(R.r, scene, 128);
+    for (const m of world.bdata.meshes) pr.include(m);
+    if (world.ground) for (const k of ['road', 'slabs', 'beach', 'ocean']) pr.include(world.ground[k]);
+    pr.include(G.atmos.sky);
+    for (const t of Object.values(G.fleet.types)) for (const [m, k] of [[t.paintMat, 0.85], [t.doorPaintMat, 0.85], [t.glassMat, 1.0], [t.doorGlassMat, 1.0], [t.trimMatD, 0.5]]) if (m) pr.use(m, k);
+  }
   G.helis = new Helis(scene);
   G.weapons = new Weapons(scene);
   G.player = new Player(scene, START.x, START.z);

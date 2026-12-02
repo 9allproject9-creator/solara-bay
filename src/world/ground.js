@@ -139,9 +139,9 @@ SurfOut blockSurface(vec3 wp, float type, float seed, float ny){
     float rr = length(bl);
     vec2 tl = fract(p / 2.0); vec2 ti = floor(p / 2.0);
     float j = max(aaband(tl.x, 0.0, 0.02), aaband(tl.y, 0.0, 0.02));
-    vec3 c = mix(vec3(0.6, 0.58, 0.55), vec3(0.4, 0.39, 0.38), aaband(fract(rr / 6.0), 0.0, 0.5)) * (0.92 + 0.1 * hash12(ti));
+    vec3 c = mix(vec3(0.43, 0.41, 0.38), vec3(0.29, 0.285, 0.28), aaband(fract(rr / 6.0), 0.0, 0.5)) * (0.88 + 0.16 * hash12(ti)) * (0.9 + 0.15 * fbm3(p * 0.2));
     c *= 1.0 - j * 0.25;
-    return SurfOut(c * wetDark, mix(0.55, 0.12, uWet));
+    return SurfOut(c * wetDark, mix(0.8, 0.12, uWet));
   }
   if (type > 8.5) { // container yard: concrete slabs, oil, yellow lane lines between the rows
     vec2 tl = fract(p / 6.0);

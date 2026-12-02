@@ -161,6 +161,17 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 #wheel .wh-center { position: absolute; text-align: center; }
 #wheel .wh-center b { display: block; font: 400 26px/1.1 var(--f-ko); color: #fff; }
 #wheel .wh-center span { display: block; margin-top: 6px; font: 800 18px/1 var(--f-display); color: var(--sun-2); font-variant-numeric: tabular-nums; }
+/* ---------- photo mode ---------- */
+#hud.photo > * { opacity: 0 !important; transition: opacity .25s ease; }
+#photoUI { position: absolute; left: 50%; bottom: max(22px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 9; pointer-events: none;
+  padding: 10px 18px 12px; border-radius: 14px; background: rgba(8,10,18,.62); backdrop-filter: blur(6px); border: 1px solid rgba(246,234,210,.16); text-align: center; color: var(--sand); }
+#photoUI .pm-title { font: 800 14px/1 var(--f-display); letter-spacing: .32em; text-transform: uppercase; color: var(--sun-2); }
+#photoUI .pm-filter { margin-top: 6px; font: 600 15px/1.2 var(--f-ui); }
+#photoUI .pm-help { margin-top: 6px; font: 400 12px/1.6 var(--f-ui); color: var(--muted); }
+#photoUI .pm-help b { color: var(--sand); font-weight: 600; }
+#photoFlash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 29; }
+#photoFlash.on { animation: pmFlash .45s ease-out; }
+@keyframes pmFlash { from { opacity: .85; } to { opacity: 0; } }
 #callCard { position: absolute; left: 50%; top: max(18px, env(safe-area-inset-top, 0px)); transform: translate(-50%, -150%); display: flex; align-items: center; gap: 12px; padding: 10px 16px 10px 12px; border-radius: 16px; z-index: 7;
   background: rgba(10,12,22,.84); border: 1px solid rgba(255,214,170,.28); box-shadow: 0 10px 30px rgba(0,0,0,.45); backdrop-filter: blur(8px); transition: transform .45s cubic-bezier(.2,.9,.25,1.2); pointer-events: none; }
 #callCard.show { transform: translate(-50%, 0); }
@@ -456,7 +467,7 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
 // src/main.js
-import * as THREE36 from "three";
+import * as THREE37 from "three";
 
 // src/engine/shaderlib.js
 import * as THREE2 from "three";
@@ -1125,6 +1136,7 @@ var CONTROLS = [
   [["V"], "카메라 전환 (차 안에서는 운전석 시점)"],
   [["T"], "폰 (차량 소환 · 치트 · 날씨 · 설정)"],
   [["M"], "전체 지도 · 목적지 지정"],
+  [["P"], "포토 모드 (시간 정지 · 자유 카메라 · 필터 · Enter 로 사진 저장)"],
   [["Esc"], "일시정지"]
 ];
 
@@ -28350,6 +28362,145 @@ var ReflectionProbe = class {
   }
 };
 
+// src/ui/photo.js
+import * as THREE36 from "three";
+var FILTERS = [
+  { name: "기본" },
+  { name: "따뜻한 필름", sat: 1.24, contrast: 1.12, tint: [1.06, 1, 0.9], vig: 0.48, grain: 0.035 },
+  { name: "누아르", desat: 1, contrast: 1.34, vig: 0.62, grain: 0.05 },
+  { name: "선명하게", sat: 1.45, contrast: 1.2, vig: 0.3 },
+  { name: "빈티지", sat: 0.78, contrast: 0.94, tint: [1.1, 0.98, 0.8], vig: 0.58, grain: 0.07 }
+];
+var KEYS = ["uSat", "uContrast", "uVignette", "uDesat", "uGrain"];
+var PhotoMode = class {
+  constructor() {
+    this.on = false;
+    this.wantShot = false;
+    const el = this.el = document.createElement("div");
+    el.id = "photoUI";
+    el.hidden = true;
+    el.innerHTML = `<div class="pm-title">포토 모드</div><div class="pm-filter"></div>
+      <div class="pm-help">마우스 시점 · <b>WASD</b> 이동 · <b>Q / E</b> 높이 · <b>Shift</b> 빠르게 · 휠 화각 · <b>Z / C</b> 기울기 (<b>X</b> 수평)<br>
+      <b>1–5</b> 필터 · <b>[ / ]</b> 시간 · <b>Enter</b> 사진 저장 · <b>P</b> 또는 <b>Esc</b> 나가기</div>`;
+    (document.getElementById("app") || document.body).appendChild(el);
+    this.flash = document.createElement("div");
+    this.flash.id = "photoFlash";
+    (document.getElementById("app") || document.body).appendChild(this.flash);
+  }
+  toggle() {
+    if (this.on) this.exit();
+    else this.enter();
+  }
+  enter() {
+    if (G.uiOpen || G.mode !== "play" || G.cutCam) return;
+    const cam = G.camera, gu = G.renderer.gradeU;
+    this.on = true;
+    G.photoMode = true;
+    this.wasPaused = G.paused;
+    G.paused = true;
+    this.frozen = G.atmos.timeFrozen;
+    G.atmos.timeFrozen = true;
+    this.saved = { fov: cam.fov, grade: KEYS.map((k) => gu[k].value), tint: gu.uTint.value.clone() };
+    this.pos = cam.position.clone();
+    const e = new THREE36.Euler().setFromQuaternion(cam.quaternion, "YXZ");
+    this.yaw = e.y;
+    this.pitch = e.x;
+    this.roll = 0;
+    this.fov = cam.fov;
+    const P2 = G.player, v = P2.vehicle;
+    this.anchor = new THREE36.Vector3(v ? v.x : P2.pos.x, v ? v.y : P2.pos.y, v ? v.z : P2.pos.z);
+    this.setFilter(0);
+    document.getElementById("hud").classList.add("photo");
+    this.el.hidden = false;
+  }
+  exit() {
+    if (!this.on) return;
+    const gu = G.renderer.gradeU;
+    KEYS.forEach((k, i) => {
+      gu[k].value = this.saved.grade[i];
+    });
+    gu.uTint.value.copy(this.saved.tint);
+    G.camera.fov = this.saved.fov;
+    G.camera.rotation.z = 0;
+    G.camera.updateProjectionMatrix();
+    G.paused = this.wasPaused;
+    G.atmos.timeFrozen = this.frozen;
+    this.on = false;
+    G.photoMode = false;
+    document.getElementById("hud").classList.remove("photo");
+    this.el.hidden = true;
+  }
+  setFilter(i) {
+    this.filter = i;
+    const f = FILTERS[i], gu = G.renderer.gradeU, s = this.saved;
+    gu.uSat.value = f.sat !== void 0 ? f.sat : s.grade[0];
+    gu.uContrast.value = f.contrast !== void 0 ? f.contrast : s.grade[1];
+    gu.uVignette.value = f.vig !== void 0 ? f.vig : s.grade[2];
+    gu.uDesat.value = f.desat !== void 0 ? f.desat : s.grade[3];
+    gu.uGrain.value = f.grain !== void 0 ? f.grain : s.grade[4];
+    if (f.tint) gu.uTint.value.setRGB(f.tint[0], f.tint[1], f.tint[2]);
+    else gu.uTint.value.copy(s.tint);
+    this.el.querySelector(".pm-filter").textContent = `필터 ${i + 1} · ${f.name}`;
+  }
+  update(raw) {
+    const I = G.input, cam = G.camera;
+    const k = 22e-4 * (this.fov / 60);
+    this.yaw -= I.mdx * k;
+    this.pitch = clamp(this.pitch - I.mdy * k, -1.5, 1.5);
+    if (I.wheel) this.fov = clamp(this.fov + I.wheel * 3, 12, 100);
+    const sp = (I.down.has("ShiftLeft") || I.down.has("ShiftRight") ? 9 : 2.6) * raw;
+    const fx = -Math.sin(this.yaw) * Math.cos(this.pitch), fy = Math.sin(this.pitch), fz = -Math.cos(this.yaw) * Math.cos(this.pitch);
+    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+    const d = (c) => I.down.has(c) ? 1 : 0;
+    const f = d("KeyW") - d("KeyS"), r = d("KeyD") - d("KeyA"), u = d("KeyE") - d("KeyQ");
+    this.pos.x += (fx * f + rx * r) * sp;
+    this.pos.y += (fy * f + u) * sp;
+    this.pos.z += (fz * f + rz * r) * sp;
+    const ox = this.pos.x - this.anchor.x, oz = this.pos.z - this.anchor.z, od = Math.hypot(ox, oz);
+    if (od > 30) {
+      this.pos.x = this.anchor.x + ox / od * 30;
+      this.pos.z = this.anchor.z + oz / od * 30;
+    }
+    const gy = G.world.groundHeight(this.pos.x, this.pos.z);
+    this.pos.y = clamp(this.pos.y, gy + 0.25, this.anchor.y + 30);
+    if (I.down.has("KeyZ")) this.roll += raw * 0.7;
+    if (I.down.has("KeyC")) this.roll -= raw * 0.7;
+    if (I.hit("KeyX")) this.roll = 0;
+    for (let i = 0; i < FILTERS.length; i++) if (I.hit("Digit" + (i + 1))) this.setFilter(i);
+    if (I.hit("BracketLeft") || I.hit("BracketRight")) {
+      const h = (G.atmos.hour + (I.hit("BracketRight") ? 0.5 : -0.5) + 24) % 24;
+      G.atmos.setHour(h);
+      G.atmos.update(0, true);
+    }
+    if (I.hit("Enter") || I.hit("NumpadEnter")) this.wantShot = true;
+    cam.position.copy(this.pos);
+    cam.rotation.set(this.pitch, this.yaw, this.roll, "YXZ");
+    if (cam.fov !== this.fov) {
+      cam.fov = this.fov;
+      cam.updateProjectionMatrix();
+    }
+    cam.updateMatrixWorld();
+  }
+  // called right after the frame is drawn (the canvas still holds it)
+  saveShot(canvas2) {
+    this.wantShot = false;
+    try {
+      const url = canvas2.toDataURL("image/png");
+      const a = document.createElement("a");
+      const t = /* @__PURE__ */ new Date();
+      a.download = `solara-bay-${t.getFullYear()}${String(t.getMonth() + 1).padStart(2, "0")}${String(t.getDate()).padStart(2, "0")}-${String(t.getHours()).padStart(2, "0")}${String(t.getMinutes()).padStart(2, "0")}${String(t.getSeconds()).padStart(2, "0")}.png`;
+      a.href = url;
+      a.click();
+      this.flash.classList.remove("on");
+      void this.flash.offsetWidth;
+      this.flash.classList.add("on");
+      if (G.hud) G.hud.toast("사진을 <b>저장</b>했어요.");
+    } catch (e) {
+      if (G.hud) G.hud.toast("사진을 저장하지 못했어요.");
+    }
+  }
+};
+
 // src/ui/wheel.js
 var R_OUT = 190;
 var R_IN = 78;
@@ -28536,8 +28687,10 @@ function handleUIKeys() {
     G.closeUI();
     I.pressed.delete("KeyE");
   }
+  if (I.hit("KeyP") && !G.uiOpen && G.photo) G.photo.toggle();
   if (I.hit("Escape")) {
-    if (G.uiOpen) G.closeUI();
+    if (G.photo && G.photo.on) G.photo.exit();
+    else if (G.uiOpen) G.closeUI();
     else G.openUI("pause");
   }
   if (I.hit("Backspace") && G.uiOpen === "phone") {
@@ -28560,12 +28713,12 @@ function updateTitleCamera(dt) {
 var fpsAcc = 0;
 var fpsN = 0;
 var fpsT = 0;
-var clock = new THREE36.Clock();
-var focus = new THREE36.Vector3();
+var clock = new THREE37.Clock();
+var focus = new THREE37.Vector3();
 var frameErrors = 0;
-var _cutV = new THREE36.Vector3();
-var _sunV = new THREE36.Vector3();
-var _probeC = new THREE36.Vector3();
+var _cutV = new THREE37.Vector3();
+var _sunV = new THREE37.Vector3();
+var _probeC = new THREE37.Vector3();
 function updateCutCam(dt) {
   const c = G.cutCam, cam = G.camera;
   _cutV.set(c.pos[0], c.pos[1], c.pos[2]);
@@ -28643,6 +28796,7 @@ function frameInner() {
   }
   if (G.mode === "title") updateTitleCamera(raw);
   else if (G.cutCam) updateCutCam(raw);
+  else if (G.photo && G.photo.on) G.photo.update(raw);
   else {
     if (G.camera.fov === 48 && G.settings.fov) {
       G.camera.fov = G.settings.fov;
@@ -28695,6 +28849,7 @@ function frameInner() {
     gu.uRayCol.value.copy(G.atmos.sun.color).multiplyScalar(0.6);
   }
   R2.render();
+  if (G.photo && G.photo.wantShot) G.photo.saveShot(R2.r.domElement);
   if (G.probe && G.player) {
     const P3 = G.player, v = P3.vehicle;
     _probeC.set(v ? v.x : P3.pos.x, (v ? v.y : P3.pos.y) + 1.4, v ? v.z : P3.pos.z);
@@ -28725,7 +28880,7 @@ function warmUp(R2, scene, camera) {
       o.visible = true;
     }
   });
-  const rt = new THREE36.WebGLRenderTarget(320, 180, { type: THREE36.HalfFloatType });
+  const rt = new THREE37.WebGLRenderTarget(320, 180, { type: THREE37.HalfFloatType });
   R2.r.shadowMap.needsUpdate = true;
   R2.r.setRenderTarget(rt);
   R2.r.render(scene, camera);
@@ -28789,8 +28944,8 @@ async function boot() {
   const app = $2("app");
   const R2 = new Renderer(app);
   R2.r.info.autoReset = false;
-  const scene = new THREE36.Scene();
-  const camera = new THREE36.PerspectiveCamera(G.settings.fov, window.innerWidth / window.innerHeight, 0.3, 24e3);
+  const scene = new THREE37.Scene();
+  const camera = new THREE37.PerspectiveCamera(G.settings.fov, window.innerWidth / window.innerHeight, 0.3, 24e3);
   G.renderer = R2;
   G.scene = scene;
   G.camera = camera;
@@ -28873,6 +29028,7 @@ async function boot() {
   G.police = new Police(scene);
   G.hud = new HUD();
   G.wheel = new WeaponWheel();
+  G.photo = new PhotoMode();
   G.hud.init(world);
   G.phone = new Phone();
   G.speech = new Speech();
@@ -28905,9 +29061,9 @@ async function boot() {
         if (i >= 0) G.helis.list.splice(i, 1);
       }
     });
-    const box2 = new THREE36.BoxGeometry(0.1, 0.1, 0.1);
-    const dummies = [new THREE36.MeshStandardMaterial(), new THREE36.MeshStandardMaterial({ emissive: 3355443, emissiveIntensity: 0.4 }), new THREE36.MeshBasicMaterial({ transparent: true, opacity: 0.2, depthWrite: false }), new THREE36.MeshBasicMaterial()].map((m) => {
-      const d = new THREE36.Mesh(box2, m);
+    const box2 = new THREE37.BoxGeometry(0.1, 0.1, 0.1);
+    const dummies = [new THREE37.MeshStandardMaterial(), new THREE37.MeshStandardMaterial({ emissive: 3355443, emissiveIntensity: 0.4 }), new THREE37.MeshBasicMaterial({ transparent: true, opacity: 0.2, depthWrite: false }), new THREE37.MeshBasicMaterial()].map((m) => {
+      const d = new THREE37.Mesh(box2, m);
       d.position.set(0, -50, 0);
       scene.add(d);
       return d;

@@ -161,6 +161,17 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 #wheel .wh-center { position: absolute; text-align: center; }
 #wheel .wh-center b { display: block; font: 400 26px/1.1 var(--f-ko); color: #fff; }
 #wheel .wh-center span { display: block; margin-top: 6px; font: 800 18px/1 var(--f-display); color: var(--sun-2); font-variant-numeric: tabular-nums; }
+/* ---------- photo mode ---------- */
+#hud.photo > * { opacity: 0 !important; transition: opacity .25s ease; }
+#photoUI { position: absolute; left: 50%; bottom: max(22px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 9; pointer-events: none;
+  padding: 10px 18px 12px; border-radius: 14px; background: rgba(8,10,18,.62); backdrop-filter: blur(6px); border: 1px solid rgba(246,234,210,.16); text-align: center; color: var(--sand); }
+#photoUI .pm-title { font: 800 14px/1 var(--f-display); letter-spacing: .32em; text-transform: uppercase; color: var(--sun-2); }
+#photoUI .pm-filter { margin-top: 6px; font: 600 15px/1.2 var(--f-ui); }
+#photoUI .pm-help { margin-top: 6px; font: 400 12px/1.6 var(--f-ui); color: var(--muted); }
+#photoUI .pm-help b { color: var(--sand); font-weight: 600; }
+#photoFlash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 29; }
+#photoFlash.on { animation: pmFlash .45s ease-out; }
+@keyframes pmFlash { from { opacity: .85; } to { opacity: 0; } }
 #callCard { position: absolute; left: 50%; top: max(18px, env(safe-area-inset-top, 0px)); transform: translate(-50%, -150%); display: flex; align-items: center; gap: 12px; padding: 10px 16px 10px 12px; border-radius: 16px; z-index: 7;
   background: rgba(10,12,22,.84); border: 1px solid rgba(255,214,170,.28); box-shadow: 0 10px 30px rgba(0,0,0,.45); backdrop-filter: blur(8px); transition: transform .45s cubic-bezier(.2,.9,.25,1.2); pointer-events: none; }
 #callCard.show { transform: translate(-50%, 0); }

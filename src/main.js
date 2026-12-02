@@ -32,6 +32,7 @@ import { loadPropModels, PropModels } from './world/propmodels.js';
 import { Birds } from './fx/birds.js';
 import { Grass } from './world/grass.js';
 import { ReflectionProbe } from './engine/probe.js';
+import { PhotoMode } from './ui/photo.js';
 import { WeaponWheel } from './ui/wheel.js';
 
 const $ = (id) => document.getElementById(id);
@@ -99,7 +100,8 @@ function handleUIKeys() {
   if (I.hit('KeyT')) { if (G.calls && G.calls.ringing && !G.uiOpen) G.calls.answer(); else if (G.uiOpen === 'phone') G.closeUI(); else G.openUI('phone'); }
   if (I.hit('KeyM')) { if (G.uiOpen === 'map') G.closeUI(); else if (!G.uiOpen) G.openUI('map'); }
   if (I.hit('KeyE') && G.uiOpen === 'shop') { G.closeUI(); I.pressed.delete('KeyE'); }
-  if (I.hit('Escape')) { if (G.uiOpen) G.closeUI(); else G.openUI('pause'); }
+  if (I.hit('KeyP') && !G.uiOpen && G.photo) G.photo.toggle();
+  if (I.hit('Escape')) { if (G.photo && G.photo.on) G.photo.exit(); else if (G.uiOpen) G.closeUI(); else G.openUI('pause'); }
   if (I.hit('Backspace') && G.uiOpen === 'phone') { if (G.phone.page !== 'home') { G.phone.page = 'home'; G.phone.render(); } else G.closeUI(); }
 }
 
@@ -187,6 +189,7 @@ function frameInner() {
   }
   if (G.mode === 'title') updateTitleCamera(raw);
   else if (G.cutCam) updateCutCam(raw);
+  else if (G.photo && G.photo.on) G.photo.update(raw);
   else {
     if (G.camera.fov === 48 && G.settings.fov) { G.camera.fov = G.settings.fov; G.camera.updateProjectionMatrix(); }
     G.cam.update(raw);
@@ -237,6 +240,7 @@ function frameInner() {
     gu.uRayCol.value.copy(G.atmos.sun.color).multiplyScalar(0.6);
   }
   R.render();
+  if (G.photo && G.photo.wantShot) G.photo.saveShot(R.r.domElement);
   if (G.probe && G.player) {
     const P = G.player, v = P.vehicle;
     _probeC.set(v ? v.x : P.pos.x, (v ? v.y : P.pos.y) + 1.4, v ? v.z : P.pos.z);
@@ -400,6 +404,7 @@ async function boot() {
   G.police = new Police(scene);
   G.hud = new HUD();
   G.wheel = new WeaponWheel();
+  G.photo = new PhotoMode();
   G.hud.init(world);
   G.phone = new Phone();
   G.speech = new Speech();

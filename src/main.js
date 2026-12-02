@@ -9,6 +9,7 @@ import { World } from './world/world.js';
 import { Input } from './engine/input.js';
 import { CameraRig } from './engine/camera.js';
 import { Fleet } from './vehicles/fleet.js';
+import { loadCarModels } from './vehicles/carmodels.js';
 import { Helis } from './vehicles/heli.js';
 import { FX } from './fx/fx.js';
 import { Weapons } from './combat/weapons.js';
@@ -211,7 +212,13 @@ function frameInner() {
   if (G.mode === 'play') { G.hud.update(raw); if (G.calls) G.calls.update(raw); }
   if (G.audio) G.audio.update(raw);
   const gu = R.gradeU;
-  gu.uExposure.value = G.atmos.exposure;
+  // eye adaptation in the cockpit view: the dark cabin fills most of the frame, so the exposure opens up (more by
+  // day, when the sunlit street outside sets it far above the shaded cabin)
+  {
+    const want = G.cam && G.cam.cockpit ? 1 + 0.6 * (1 - G.atmos.night * 0.6) : 1;
+    G.adapt = (G.adapt || 1) + (want - (G.adapt || 1)) * Math.min(1, raw * 1.5);
+    gu.uExposure.value = G.atmos.exposure * G.adapt;
+  }
   // speed blur from the car's speed (none in the cockpit view or when paused)
   {
     const v = G.player && G.player.vehicle;
@@ -349,6 +356,8 @@ async function boot() {
     return url.length;
   };
 
+  // textured car models download while the city is built (attached to the fleet further down)
+  const carModelsP = loadCarModels().catch((e) => { console.warn('car models', e); return null; });
   setLoad(0.04, '폰트와 하늘을 준비하는 중');
   try {
     await Promise.race([
@@ -393,7 +402,15 @@ async function boot() {
     for (const m of world.bdata.meshes) pr.include(m);
     if (world.ground) for (const k of ['road', 'slabs', 'beach', 'ocean']) pr.include(world.ground[k]);
     pr.include(G.atmos.sky);
+    pr.envPass = G.atmos.skyU.uEnvPass;
     for (const t of Object.values(G.fleet.types)) for (const [m, k] of [[t.paintMat, 0.85], [t.doorPaintMat, 0.85], [t.glassMat, 1.0], [t.doorGlassMat, 1.0], [t.trimMatD, 0.5]]) if (m) pr.use(m, k);
+  }
+  // the textured cars (if they're still on the way, the procedural ones fill in until they arrive)
+  setLoad(0.74, '실사 차량 모델을 불러오는 중');
+  {
+    const cms = await Promise.race([carModelsP, new Promise((r) => setTimeout(() => r(undefined), 15000))]);
+    if (cms) G.fleet.attachModels(cms);
+    else carModelsP.then((m) => { if (m) G.fleet.attachModels(m); });
   }
   G.helis = new Helis(scene);
   G.weapons = new Weapons(scene);

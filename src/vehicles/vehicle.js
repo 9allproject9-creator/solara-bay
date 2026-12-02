@@ -119,6 +119,8 @@ export class Vehicle {
     if (!parked && brake > 0 && vF < 1.2 && throttle < 0.05) { reverse = brake; brake = 0; }
     // (brake lights need someone at the wheel: parked cars used to glow red all day)
     this.braking = !!(this.driver || this.ai) && (brake > 0.05 || (throttle > 0.05 && vF < -0.5));
+    // (reverse lamps: in reverse gear, or rolling backward with someone at the wheel)
+    this.reversing = !!(this.driver || this.ai) && !dead && (reverse > 0.05 || vF < -0.8);
     if (throttle > 0 && vF < -0.5) { brake = Math.max(brake, throttle); throttle = 0; }
 
     // ---- forces ----
@@ -342,7 +344,9 @@ export class Vehicle {
           if (G.fleet && G.fleet.debris) {
             const [bx, bz] = this.local(0, fr ? L + 0.1 : -L - 0.1);
             const out = fr ? 1 : -1;
-            G.fleet.debris.spawn(bx, this.y + (this.spec.gc || 0.15) + 0.2, bz, this.vx * 0.6 + fx * out * 2.2, 2.4, this.vz * 0.6 + fz * out * 2.2, this.spec.W * 0.93, 0.22, 0.26, '#0b0b0d', 40, this.heading + Math.PI / 2);
+            // (the textured models have body-coloured bumpers, the procedural ones black)
+            const t = G.fleet.types[this.type], col = t && t.tier && this.paintCol ? this.paintCol : '#0b0b0d';
+            G.fleet.debris.spawn(bx, this.y + (this.spec.gc || 0.15) + 0.2, bz, this.vx * 0.6 + fx * out * 2.2, 2.4, this.vz * 0.6 + fz * out * 2.2, this.spec.W * 0.93, 0.22, 0.26, col, 40, this.heading + Math.PI / 2);
           }
         } else this[bk] = Math.max(this[bk] || 0, Math.min(1, Math.max(0, (cr - 0.25) * 1.7)));
       }

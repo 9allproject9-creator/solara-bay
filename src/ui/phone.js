@@ -7,6 +7,26 @@ import { WEATHERS } from '../engine/atmosphere.js';
 import { RACES } from '../game/missions.js';
 import { CONTACTS } from '../game/calls.js';
 import { groundHeight } from '../world/layout.js';
+import { carCredits } from '../vehicles/carmodels.js';
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+const link = (url, text) => (/^https:\/\//.test(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>` : esc(text));
+
+// the settings page's credits: outside work in the game, with the licence each one asks for (CC BY: title, author,
+// source, licence, and that it was changed)
+function creditsHtml() {
+  const cars = carCredits();
+  const by = cars[0];
+  return `<div class="ph-section">사용한 외부 자료</div>
+    <div class="ph-credit"><b>자동차 3D 모델 ${cars.length}종</b>
+      ${by ? link(by.authorUrl, by.author) : ''}의 “Low poly model” 시리즈 ·
+      ${link('https://creativecommons.org/licenses/by/4.0/deed.ko', 'CC BY 4.0')}.
+      게임에 맞게 바꿨어요 (형식·텍스처 크기 변환, 문·램프 영역 나누기, 그림자 굽기).
+      <ul>${cars.map((c) => `<li>${link(c.url, c.title)}</li>`).join('')}</ul></div>
+    <div class="ph-credit"><b>실사 인물·모션캡처 동작</b>
+      ${link('https://github.com/microsoft/Microsoft-Rocketbox', 'Microsoft Rocketbox Avatar Library')} ·
+      MIT 라이선스, Copyright (c) 2020 Microsoft. 게임용으로 변환했어요.</div>`;
+}
 
 const ICONS = {
   car: '<path d="M5 17h14M6 17v2M18 17v2M4 13l2-5h12l2 5v4H4z M7 13h10" />',
@@ -140,6 +160,7 @@ export class Phone {
         <button class="ph-item" data-act="blood"><span>혈흔 표시</span><span class="tog ${G.settings.blood ? 'on' : ''}"></span></button>
         <button class="ph-item" data-act="invert"><span>마우스 Y축 반전</span><span class="tog ${G.settings.invertY ? 'on' : ''}"></span></button>
         <button class="ph-item" data-act="fps"><span>FPS 표시</span><span class="tog ${G.settings.showFps ? 'on' : ''}"></span></button>
+        ${creditsHtml()}
       </div></div>`;
     }
     this.screen.innerHTML = html;

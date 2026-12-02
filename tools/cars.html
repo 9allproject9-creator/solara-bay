@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>차량 모델 변환</title>
+<!-- Dev tool (served by `npm run dev`): turns the car models in _cars_raw/ into docs/assets/cars/ (see carconvert.js).
+     Run from the console / automation: await CC.convertAll() (or CC.convertAll(['ace11'])). -->
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<style>body { background: #15161a; color: #cfd3da; font: 13px/1.5 ui-monospace, monospace; padding: 14px; } pre { white-space: pre-wrap; }</style>
+</head>
+<body>
+<p>차량 모델 변환 — 콘솔에서 <code>await CC.convertAll()</code></p>
+<pre id="log"></pre>
+<script type="module">
+import * as CONV from './carconvert.js';
+const el = document.getElementById('log');
+globalThis.__carlog = (s) => { el.textContent += s + '\n'; };
+window.CC = CONV;
+document.body.dataset.ready = '1';
+</script>
+</body>
+</html>

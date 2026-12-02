@@ -20,10 +20,11 @@
 - **맨손 격투**: 잽·스트레이트·훅 연타, 맞으면 고개가 젖혀지고 손으로 막고 뒤로 밀려요. 쓰러지면 손을 짚고 일어나요.
 - **살아 있는 도시**: 신호를 지키는 교통, 무리 지어 다니고 맞으면 반격하거나 도망가는 시민, 들어갈 수 있는 가게와 건물
 - **지역마다 다른 풍경**: 다운타운 마천루, 올드타운, 아트 디스트릭트, 컨테이너 항만과 화물선, 마리나, 등대, 스카이 타워
-- **차량**: 운전석 시점, 부딪히면 찌그러지고 유리가 깨지고 범퍼가 떨어지는 파손 표현
+- **차량**: 가까이 있는 차는 텍스처를 입힌 3D 모델 7종(문이 열리고, 실내·계기판·운전대가 있고, 램프가 켜져요),
+  멀리 있는 차는 가벼운 코드 모델로 바꿔 그려요. 운전석 시점, 부딪히면 찌그러지고 유리가 깨지고 범퍼가 떨어지는 파손 표현
 - **무기**: 권총부터 산탄총, 저격총, 로켓, 경기관총, 미니건까지. 소총은 어깨에 견착하고 양손으로 잡으며, 쏘면 반동·슬라이드·탄피가, 장전하면 탄창 교체 동작이 나와요.
 - **낮과 밤, 날씨**: 네온과 빛 번짐, 비 오는 거리
-- 실사 인물과 로딩 화면 그림을 빼면 도시·차량 그래픽과 소리(총소리, 목소리, 음악)를 전부 코드로 만들어요.
+- 실사 인물, 자동차 모델, 로딩 화면 그림을 빼면 도시 그래픽과 소리(총소리, 목소리, 음악)를 전부 코드로 만들어요.
   CDN에서는 Three.js와 웹 폰트만 불러와요.
 
 ## 조작법
@@ -82,8 +83,10 @@ src/
 docs/            GitHub Pages로 서비스되는 게임 (index.html은 빌드 결과)
   assets/people/ 실사 인물 모델(.glb)·텍스처(.webp)·모션캡처 동작(clips.bin)
   assets/props/  거리 소품 3D 모델(.glb): 벤치, 소화전, 자판기, 공중전화, 신문 판매함, 핫도그 노점
+  assets/cars/   자동차 3D 모델 7종(.bin: 게임용으로 압축한 형식)·텍스처(.webp)·목록과 크레딧(cars.json)
 art/rodin-refs/  거리 소품을 만들 때 넣은 참고 그림 6장
-tools/           개발 도구: Rocketbox 원본 변환기(convert.html), 동작 점검용 포즈 랩(lab.js), 소품 텍스처 줄이기(glbopt.html)
+tools/           개발 도구: Rocketbox 원본 변환기(convert.html), 동작 점검용 포즈 랩(lab.js), 소품 텍스처 줄이기(glbopt.html),
+                 자동차 모델 변환기(cars.html + carconvert.js)
 index.template.html  화면 레이아웃과 스타일
 build.mjs        esbuild로 한 개의 HTML 파일로 묶기
 server.mjs       로컬 개발 서버
@@ -100,4 +103,16 @@ server.mjs       로컬 개발 서버
 - 거리 소품 3D 모델 6종 ([docs/assets/props](docs/assets/props)): GPT 이미지로 그린 참고 그림([art/rodin-refs](art/rodin-refs))을
   [Hyper3D Rodin](https://hyper3d.ai)(Gen-2.5, 면 약 6천 개, 노멀 맵 포함)으로 3D로 만든 뒤, 텍스처를 웹용 WebP로 줄여서 넣었어요.
   모델을 불러오지 못하면 벤치·소화전은 코드로 만든 모양이 대신 나오고, 나머지 소품은 나오지 않아요.
+- 자동차 3D 모델 7종 ([docs/assets/cars](docs/assets/cars)): [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky)의
+  "Low poly model" 시리즈, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ko) 라이선스.
+  게임에 맞게 바꿨어요: 형식을 게임용 바이너리로 변환, 텍스처 크기 축소(WebP), 문·램프·범퍼 영역 표시, 그림자(AO) 굽기, 크기·방향 맞추기.
+  - [Ace '11 - Low Poly model](https://sketchfab.com/3d-models/ace-11-low-poly-model-055ff8a21b8d4d279debca089e2fafcd): 소형차
+  - [Kiri '86 - Low poly model](https://sketchfab.com/3d-models/kiri-86-low-poly-model-5c17c582ef9549798f694b660feea42a): 세단
+  - [Fairheaven LT '80 - Low poly model](https://sketchfab.com/3d-models/fairheaven-lt-80-low-poly-model-e2678da920cc4be68dbc193727919ffb): 택시, 경찰차
+  - [Phoenix 455 '71 - Low poly model](https://sketchfab.com/3d-models/phoenix-455-71-low-poly-model-955edc733c6d44fabc0ad7c246a15896): 머슬카
+  - [Shvan '92 - Low poly model](https://sketchfab.com/3d-models/shvan-92-low-poly-model-09d718c9cf72401b8534d265a06a803f): 밴
+  - [Urban '10 - Low poly model](https://sketchfab.com/3d-models/urban-10-low-poly-model-2866efdfa943484391ef8313768e074d): SUV
+  - [JDM Sport '99 - Low Poly model](https://sketchfab.com/3d-models/jdm-sport-99-low-poly-model-6dd4ae19c454414d9eed2bc524515d78): 스포츠카
+
+  게임 안에서는 폰 → 설정 맨 아래 "사용한 외부 자료"에서 볼 수 있어요. 모델을 불러오지 못하면 그 차종은 코드로 만든 모양이 대신 나와요.
 - 라디오 DJ·광고에 나오는 이름과 상표는 모두 지어낸 거예요.

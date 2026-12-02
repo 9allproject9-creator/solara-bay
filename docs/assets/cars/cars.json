@@ -1,0 +1,1417 @@
+{
+ "version": 1,
+ "author": {
+  "name": "Daniel Zhabotinsky",
+  "url": "https://sketchfab.com/DanielZhabotinsky"
+ },
+ "cars": {
+  "ace11": {
+   "file": "ace11.bin",
+   "types": [
+    "compact"
+   ],
+   "bytes": 432776,
+   "tris": 18432,
+   "credit": {
+    "title": "Ace '11 - Low Poly model",
+    "url": "https://sketchfab.com/3d-models/ace-11-low-poly-model-055ff8a21b8d4d279debca089e2fafcd",
+    "author": "Daniel Zhabotinsky",
+    "authorUrl": "https://sketchfab.com/DanielZhabotinsky",
+    "license": "CC-BY-4.0"
+   },
+   "dims": {
+    "L": 3.8435,
+    "W": 1.6515,
+    "wb": 2.405,
+    "wshift": -0.1002,
+    "wr": 0.2977,
+    "ww": 0.2085,
+    "gc": 0.178,
+    "roofY": 1.445,
+    "beltF": 0.961
+   },
+   "prof": {
+    "noseY": 0.791,
+    "hoodY": 0.886,
+    "zWB": 1.012,
+    "beltF": 0.961,
+    "zWT": 0.252,
+    "roofY": 1.445,
+    "zRR": -1.58,
+    "zRB": -1.662,
+    "beltR": 1.05,
+    "deckY": 1.05,
+    "tailY": 1.037,
+    "taper": 0.692,
+    "gc": 0.178
+   },
+   "wheels": [
+    {
+     "x": 0.7044,
+     "y": 0.2987,
+     "z": 1.1023,
+     "front": true,
+     "right": false
+    },
+    {
+     "x": 0.7044,
+     "y": 0.2987,
+     "z": -1.3027,
+     "front": false,
+     "right": false
+    },
+    {
+     "x": -0.7054,
+     "y": 0.2977,
+     "z": 1.1023,
+     "front": true,
+     "right": true
+    },
+    {
+     "x": -0.7054,
+     "y": 0.2977,
+     "z": -1.3027,
+     "front": false,
+     "right": true
+    }
+   ],
+   "steer": {
+    "p": [
+     0.3471,
+     0.9266,
+     0.3791
+    ],
+    "a": [
+     0.0002,
+     -0.345,
+     0.9386
+    ]
+   },
+   "seat": {
+    "x": 0.3471,
+    "y": 0.525,
+    "z": -0.0609
+   },
+   "doorPoint": {
+    "x": 1.5457,
+    "z": 0.0591
+   },
+   "hinge": {
+    "x": 0.7957,
+    "z": 0.7
+   },
+   "door": {
+    "ap": [
+     -0.3,
+     0.7,
+     0.4005,
+     0.9559
+    ],
+    "win": [
+     -0.3241,
+     0.5415,
+     0.9309,
+     1.3606
+    ],
+    "x": 0.4716,
+    "xi": 0.4657,
+    "arch": [
+     1.1023,
+     0.2977,
+     0.3877
+    ]
+   },
+   "tex": {
+    "glass": "glass_e49253c2.webp",
+    "trimB": "trimB_168074e1.webp",
+    "trimMR": "trimMR_4ba17251.webp",
+    "intB": "intB_d76a87ec.webp",
+    "intMR": "intMR_d799a07b.webp",
+    "tireB": "tireB_25848d5d.webp",
+    "tireMR": "tireMR_6633bed6.webp",
+    "plate": "plate_2cdae8ec.webp",
+    "badge": "badge_0e9892d6.webp"
+   },
+   "mat": {
+    "glass": {
+     "c": [
+      0.3033,
+      0.3033,
+      0.3033,
+      0.8
+     ],
+     "m": 0,
+     "r": 0.0665
+    },
+    "lamps": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0,
+     "r": 0.0604
+    },
+    "trim": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 1,
+     "r": 1
+    },
+    "interior": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 1,
+     "r": 1
+    },
+    "wheel": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0.9,
+     "r": 1
+    },
+    "plate": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0,
+     "r": 0.0916
+    },
+    "badge": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0.8803,
+     "r": 0.107
+    }
+   },
+   "steerTex": "interior"
+  },
+  "kiri86": {
+   "file": "kiri86.bin",
+   "types": [
+    "sedan"
+   ],
+   "bytes": 452564,
+   "tris": 20314,
+   "credit": {
+    "title": "Kiri '86 - Low poly model",
+    "url": "https://sketchfab.com/3d-models/kiri-86-low-poly-model-5c17c582ef9549798f694b660feea42a",
+    "author": "Daniel Zhabotinsky",
+    "authorUrl": "https://sketchfab.com/DanielZhabotinsky",
+    "license": "CC-BY-4.0"
+   },
+   "dims": {
+    "L": 4.3136,
+    "W": 1.6792,
+    "wb": 2.4589,
+    "wshift": 0.0938,
+    "wr": 0.2858,
+    "ww": 0.1909,
+    "gc": 0.222,
+    "roofY": 1.318,
+    "beltF": 0.865
+   },
+   "prof": {
+    "noseY": 0.78,
+    "hoodY": 0.836,
+    "zWB": 0.926,
+    "beltF": 0.865,
+    "zWT": 0.279,
+    "roofY": 1.318,
+    "zRR": -0.998,
+    "zRB": -1.594,
+    "beltR": 0.949,
+    "deckY": 0.898,
+    "tailY": 0.886,
+    "taper": 0.682,
+    "gc": 0.222
+   },
+   "wheels": [
+    {
+     "x": 0.7105,
+     "y": 0.2872,
+     "z": 1.3232,
+     "front": true,
+     "right": false
+    },
+    {
+     "x": 0.7105,
+     "y": 0.2872,
+     "z": -1.1357,
+     "front": false,
+     "right": false
+    },
+    {
+     "x": -0.7111,
+     "y": 0.2858,
+     "z": -1.1357,
+     "front": false,
+     "right": true
+    },
+    {
+     "x": -0.7111,
+     "y": 0.2858,
+     "z": 1.3232,
+     "front": true,
+     "right": true
+    }
+   ],
+   "steer": {
+    "p": [
+     0.3306,
+     0.7827,
+     0.3816
+    ],
+    "a": [
+     0.0004,
+     -0.4881,
+     0.8728
+    ]
+   },
+   "seat": {
+    "x": 0.3306,
+    "y": 0.398,
+    "z": -0.1784
+   },
+   "doorPoint": {
+    "x": 1.5596,
+    "z": -0.0584
+   },
+   "hinge": {
+    "x": 0.8096,
+    "z": 0.835
+   },
+   "door": {
+    "ap": [
+     -0.155,
+     0.835,
+     0.3508,
+     0.8599
+    ],
+    "win": [
+     -0.1562,
+     0.5935,
+     0.8349,
+     1.2912
+    ],
+    "x": 0.4509,
+    "xi": 0.4796,
+    "arch": [
+     1.3232,
+     0.2858,
+     0.3758
+    ]
+   },
+   "tex": {
+    "glass": "glass_9fd69229.webp",
+    "trimB": "trimB_8523903a.webp",
+    "trimMR": "trimMR_cc2e46d5.webp",
+    "intB": "intB_8523903a.webp",
+    "intMR": "intMR_49cfc1c4.webp",
+    "tireB": "tireB_5dca191a.webp",
+    "tireMR": "tireMR_37dab63d.webp",
+    "plate": "plate_2cdae8ec.webp",
+    "badge": "badge_0e9892d6.webp"
+   },
+   "mat": {
+    "glass": {
+     "c": [
+      1,
+      1,
+      1,
+      0.8
+     ],
+     "m": 0,
+     "r": 0.0726
+    },
+    "lamps": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0,
+     "r": 0.0544
+    },
+    "trim": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 1,
+     "r": 1
+    },
+    "interior": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0,
+     "r": 1
+    },
+    "wheel": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0.8,
+     "r": 1
+    },
+    "plate": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0,
+     "r": 0.107
+    },
+    "badge": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0.6191,
+     "r": 0.443
+    }
+   },
+   "steerTex": "interior"
+  },
+  "fair80": {
+   "file": "fair80.bin",
+   "types": [
+    "taxi",
+    "police"
+   ],
+   "bytes": 454300,
+   "tris": 19705,
+   "credit": {
+    "title": "Fairheaven LT '80 - Low poly model",
+    "url": "https://sketchfab.com/3d-models/fairheaven-lt-80-low-poly-model-e2678da920cc4be68dbc193727919ffb",
+    "author": "Daniel Zhabotinsky",
+    "authorUrl": "https://sketchfab.com/DanielZhabotinsky",
+    "license": "CC-BY-4.0"
+   },
+   "dims": {
+    "L": 5.0013,
+    "W": 1.7669,
+    "wb": 2.6517,
+    "wshift": 0.1078,
+    "wr": 0.3031,
+    "ww": 0.2241,
+    "gc": 0.213,
+    "roofY": 1.349,
+    "beltF": 0.871
+   },
+   "prof": {
+    "noseY": 0.79,
+    "hoodY": 0.848,
+    "zWB": 0.869,
+    "beltF": 0.871,
+    "zWT": 0.385,
+    "roofY": 1.349,
+    "zRR": -1.096,
+    "zRB": -1.448,
+    "beltR": 0.986,
+    "deckY": 0.899,
+    "tailY": 0.852,
+    "taper": 0.728,
+    "gc": 0.213
+   },
+   "wheels": [
+    {
+     "x": 0.7304,
+     "y": 0.3041,
+     "z": 1.4336,
+     "front": true,
+     "right": false
+    },
+    {
+     "x": 0.7304,
+     "y": 0.3041,
+     "z": -1.2181,
+     "front": false,
+     "right": false
+    },
+    {
+     "x": -0.7335,
+     "y": 0.3031,
+     "z": 1.4336,
+     "front": true,
+     "right": true
+    },
+    {
+     "x": -0.7335,
+     "y": 0.3031,
+     "z": -1.2181,
+     "front": false,
+     "right": true
+    }
+   ],
+   "steer": {
+    "p": [
+     0.3399,
+     0.7824,
+     0.325
+    ],
+    "a": [
+     0.0002,
+     -0.4881,
+     0.8728
+    ]
+   },
+   "seat": {
+    "x": 0.3399,
+    "y": 0.429,
+    "z": -0.235
+   },
+   "doorPoint": {
+    "x": 1.6034,
+    "z": -0.115
+   },
+   "hinge": {
+    "x": 0.8534,
+    "z": 0.8757
+   },
+   "door": {
+    "ap": [
+     -0.1643,
+     0.8757,
+     0.3606,
+     0.8655
+    ],
+    "win": [
+     -0.1964,
+     0.5397,
+     0.8405,
+     1.2875
+    ],
+    "x": 0.5068,
+    "xi": 0.5234,
+    "arch": [
+     1.4336,
+     0.3031,
+     0.3931
+    ]
+   },
+   "tex": {
+    "glass": "glass_3e4dc0c3.webp",
+    "trimB": "trimB_8523903a.webp",
+    "trimMR": "trimMR_cc2e46d5.webp",
+    "intB": "intB_8523903a.webp",
+    "intMR": "intMR_149bd52e.webp",
+    "tireB": "tireB_aef02ba3.webp",
+    "tireMR": "tireMR_4b152a79.webp",
+    "plate": "plate_2cdae8ec.webp",
+    "badge": "badge_0e9892d6.webp"
+   },
+   "mat": {
+    "glass": {
+     "c": [
+      1,
+      1,
+      1,
+      0.7
+     ],
+     "m": 0,
+     "r": 0.1
+    },
+    "lamps": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0.2,
+     "r": 0.1
+    },
+    "trim": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 1,
+     "r": 1
+    },
+    "interior": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 1,
+     "r": 1
+    },
+    "wheel": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0.8,
+     "r": 1
+    },
+    "plate": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0,
+     "r": 0.107
+    },
+    "badge": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0.8378,
+     "r": 0.107
+    }
+   },
+   "steerTex": "interior"
+  },
+  "phoenix71": {
+   "file": "phoenix71.bin",
+   "types": [
+    "muscle"
+   ],
+   "bytes": 575288,
+   "tris": 25715,
+   "credit": {
+    "title": "Phoenix 455 '71 - Low poly model",
+    "url": "https://sketchfab.com/3d-models/phoenix-455-71-low-poly-model-955edc733c6d44fabc0ad7c246a15896",
+    "author": "Daniel Zhabotinsky",
+    "authorUrl": "https://sketchfab.com/DanielZhabotinsky",
+    "license": "CC-BY-4.0"
+   },
+   "dims": {
+    "L": 4.8904,
+    "W": 2.048,
+    "wb": 2.7406,
+    "wshift": 0.1737,
+    "wr": 0.3221,
+    "ww": 0.2912,
+    "gc": 0.193,
+    "roofY": 1.329,
+    "beltF": 0.89
+   },
+   "prof": {
+    "noseY": 0.784,
+    "hoodY": 0.904,
+    "zWB": 0.733,
+    "beltF": 0.89,
+    "zWT": 0.193,
+    "roofY": 1.329,
+    "zRR": -1.024,
+    "zRB": -1.574,
+    "beltR": 1.018,
+    "deckY": 0.865,
+    "tailY": 0.868,
+    "taper": 0.653,
+    "gc": 0.193
+   },
+   "wheels": [
+    {
+     "x": 0.8557,
+     "y": 0.3251,
+     "z": 1.544,
+     "front": true,
+     "right": false
+    },
+    {
+     "x": 0.8557,
+     "y": 0.3251,
+     "z": -1.1966,
+     "front": false,
+     "right": false
+    },
+    {
+     "x": -0.8566,
+     "y": 0.3221,
+     "z": 1.544,
+     "front": true,
+     "right": true
+    },
+    {
+     "x": -0.8566,
+     "y": 0.3221,
+     "z": -1.1966,
+     "front": false,
+     "right": true
+    }
+   ],
+   "steer": {
+    "p": [
+     0.3695,
+     0.7882,
+     0.1027
+    ],
+    "a": [
+     0.001,
+     -0.5038,
+     0.8638
+    ]
+   },
+   "seat": {
+    "x": 0.3695,
+    "y": 0.409,
+    "z": -0.3711
+   },
+   "doorPoint": {
+    "x": 1.744,
+    "z": -0.2511
+   },
+   "hinge": {
+    "x": 0.994,
+    "z": 0.6957
+   },
+   "door": {
+    "ap": [
+     -0.6743,
+     0.6957,
+     0.3376,
+     0.8846
+    ],
+    "win": [
+     -0.7636,
+     0.4603,
+     0.8596,
+     1.258
+    ],
+    "x": 0.609,
+    "xi": 0.664,
+    "arch": [
+     1.544,
+     0.3221,
+     0.4121
+    ]
+   },
+   "tex": {
+    "glass": "glass_e49253c2.webp",
+    "trimB": "trimB_70ace1e4.webp",
+    "trimMR": "trimMR_5e4c4c49.webp",
+    "intB": "intB_d76a87ec.webp",
+    "intMR": "intMR_d799a07b.webp",
+    "tireB": "tireB_25848d5d.webp",
+    "tireMR": "tireMR_6633bed6.webp",
+    "plate": "plate_2cdae8ec.webp",
+    "badge": "badge_0e9892d6.webp"
+   },
+   "mat": {
+    "glass": {
+     "c": [
+      1,
+      1,
+      1,
+      0.8
+     ],
+     "m": 0,
+     "r": 0.0604
+    },
+    "lamps": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0,
+     "r": 0.0483
+    },
+    "trim": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 1,
+     "r": 1
+    },
+    "interior": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 1,
+     "r": 1
+    },
+    "wheel": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0.9,
+     "r": 1
+    },
+    "plate": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0,
+     "r": 0.0916
+    },
+    "badge": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0.7163,
+     "r": 0.107
+    }
+   },
+   "steerTex": "interior"
+  },
+  "shvan92": {
+   "file": "shvan92.bin",
+   "types": [
+    "van"
+   ],
+   "bytes": 547152,
+   "tris": 23045,
+   "credit": {
+    "title": "Shvan '92 - Low poly model",
+    "url": "https://sketchfab.com/3d-models/shvan-92-low-poly-model-09d718c9cf72401b8534d265a06a803f",
+    "author": "Daniel Zhabotinsky",
+    "authorUrl": "https://sketchfab.com/DanielZhabotinsky",
+    "license": "CC-BY-4.0"
+   },
+   "dims": {
+    "L": 4.8991,
+    "W": 1.9368,
+    "wb": 3.1353,
+    "wshift": 0.2082,
+    "wr": 0.3507,
+    "ww": 0.2701,
+    "gc": 0.3,
+    "roofY": 1.929,
+    "beltF": 1.371
+   },
+   "prof": {
+    "noseY": 1.216,
+    "hoodY": 1.325,
+    "zWB": 1.914,
+    "beltF": 1.371,
+    "zWT": 1.522,
+    "roofY": 1.929,
+    "zRR": -2.09,
+    "zRB": -2.14,
+    "beltR": 1.371,
+    "deckY": 1.371,
+    "tailY": 1.371,
+    "taper": 0.912,
+    "gc": 0.3
+   },
+   "wheels": [
+    {
+     "x": 0.8265,
+     "y": 0.3627,
+     "z": 1.7758,
+     "front": true,
+     "right": false
+    },
+    {
+     "x": 0.8265,
+     "y": 0.3627,
+     "z": -1.3595,
+     "front": false,
+     "right": false
+    },
+    {
+     "x": -0.8315,
+     "y": 0.3507,
+     "z": 1.7758,
+     "front": true,
+     "right": true
+    },
+    {
+     "x": -0.8315,
+     "y": 0.3507,
+     "z": -1.3595,
+     "front": false,
+     "right": true
+    }
+   ],
+   "steer": {
+    "p": [
+     0.3997,
+     1.1924,
+     1.3479
+    ],
+    "a": [
+     0.0035,
+     -0.4881,
+     0.8728
+    ]
+   },
+   "seat": {
+    "x": 0.3997,
+    "y": 0.8825,
+    "z": 0.9079
+   },
+   "doorPoint": {
+    "x": 1.6884,
+    "z": 1.0279
+   },
+   "hinge": {
+    "x": 0.9384,
+    "z": 1.7367
+   },
+   "door": {
+    "ap": [
+     0.7167,
+     1.7367,
+     0.3367,
+     1.3662
+    ],
+    "win": [
+     0.7618,
+     1.5968,
+     1.3286,
+     1.82
+    ],
+    "x": 0.7461,
+    "xi": 0.6084,
+    "arch": [
+     1.7758,
+     0.3507,
+     0.4407
+    ]
+   },
+   "tex": {
+    "glass": "glass_e49253c2.webp",
+    "trimB": "trimB_70ace1e4.webp",
+    "trimMR": "trimMR_5e4c4c49.webp",
+    "intB": "intB_505b38d0.webp",
+    "intMR": "intMR_1ed083fb.webp",
+    "tireB": "tireB_25848d5d.webp",
+    "tireMR": "tireMR_6633bed6.webp",
+    "plate": "plate_2cdae8ec.webp",
+    "badge": "badge_0e9892d6.webp"
+   },
+   "mat": {
+    "glass": {
+     "c": [
+      1,
+      1,
+      1,
+      0.8
+     ],
+     "m": 0,
+     "r": 0.0544
+    },
+    "lamps": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0,
+     "r": 0.0604
+    },
+    "trim": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 1,
+     "r": 1
+    },
+    "interior": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 1,
+     "r": 1
+    },
+    "wheel": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0.9,
+     "r": 1
+    },
+    "plate": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0,
+     "r": 0.107
+    },
+    "badge": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0.7224,
+     "r": 0.107
+    }
+   },
+   "steerTex": "interior"
+  },
+  "urban10": {
+   "file": "urban10.bin",
+   "types": [
+    "suv"
+   ],
+   "bytes": 359972,
+   "tris": 16491,
+   "credit": {
+    "title": "Urban '10 - Low poly model",
+    "url": "https://sketchfab.com/3d-models/urban-10-low-poly-model-2866efdfa943484391ef8313768e074d",
+    "author": "Daniel Zhabotinsky",
+    "authorUrl": "https://sketchfab.com/DanielZhabotinsky",
+    "license": "CC-BY-4.0"
+   },
+   "dims": {
+    "L": 4.2922,
+    "W": 1.731,
+    "wb": 2.6743,
+    "wshift": 0.0232,
+    "wr": 0.3265,
+    "ww": 0.2284,
+    "gc": 0.233,
+    "roofY": 1.52,
+    "beltF": 0.988
+   },
+   "prof": {
+    "noseY": 0.913,
+    "hoodY": 1.004,
+    "zWB": 1.108,
+    "beltF": 0.988,
+    "zWT": 0.42,
+    "roofY": 1.52,
+    "zRR": -1.734,
+    "zRB": -1.886,
+    "beltR": 1.118,
+    "deckY": 1.118,
+    "tailY": 1.118,
+    "taper": 0.732,
+    "gc": 0.233
+   },
+   "wheels": [
+    {
+     "x": 0.7179,
+     "y": 0.3265,
+     "z": 1.3603,
+     "front": true,
+     "right": false
+    },
+    {
+     "x": 0.7179,
+     "y": 0.3265,
+     "z": -1.314,
+     "front": false,
+     "right": false
+    },
+    {
+     "x": -0.7182,
+     "y": 0.3265,
+     "z": 1.3603,
+     "front": true,
+     "right": true
+    },
+    {
+     "x": -0.7182,
+     "y": 0.3265,
+     "z": -1.314,
+     "front": false,
+     "right": true
+    }
+   ],
+   "steer": {
+    "p": [
+     0.4113,
+     1.012,
+     0.629
+    ],
+    "a": [
+     -0.0006,
+     -0.4822,
+     0.8761
+    ]
+   },
+   "seat": {
+    "x": 0.4113,
+    "y": 0.5329,
+    "z": 0.1225
+   },
+   "doorPoint": {
+    "x": 1.5855,
+    "z": 0.2425
+   },
+   "hinge": {
+    "x": 0.8355,
+    "z": 0.9147
+   },
+   "door": {
+    "ap": [
+     -0.1153,
+     0.9147,
+     0.35,
+     0.9831
+    ],
+    "win": [
+     -0.1339,
+     0.6805,
+     0.9581,
+     1.4351
+    ],
+    "x": 0.5414,
+    "xi": 0.5055,
+    "arch": [
+     1.3603,
+     0.3265,
+     0.4165
+    ]
+   },
+   "tex": {
+    "glass": "glass_e49253c2.webp",
+    "trimB": "trimB_168074e1.webp",
+    "trimMR": "trimMR_4ba17251.webp",
+    "intB": "intB_d76a87ec.webp",
+    "intMR": "intMR_d799a07b.webp",
+    "tireB": "tireB_25848d5d.webp",
+    "tireMR": "tireMR_6633bed6.webp",
+    "plate": "plate_2cdae8ec.webp",
+    "badge": "badge_0e9892d6.webp"
+   },
+   "mat": {
+    "glass": {
+     "c": [
+      1,
+      1,
+      1,
+      0.8
+     ],
+     "m": 0,
+     "r": 0.0544
+    },
+    "lamps": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0,
+     "r": 0.0665
+    },
+    "trim": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 1,
+     "r": 1
+    },
+    "interior": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 1,
+     "r": 1
+    },
+    "wheel": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0.8,
+     "r": 1
+    },
+    "plate": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0,
+     "r": 0.107
+    },
+    "badge": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0.7163,
+     "r": 0.107
+    }
+   },
+   "steerTex": "interior"
+  },
+  "gallo99": {
+   "file": "gallo99.bin",
+   "types": [
+    "sports"
+   ],
+   "bytes": 480536,
+   "tris": 22959,
+   "credit": {
+    "title": "JDM Sport '99 - Low Poly model",
+    "url": "https://sketchfab.com/3d-models/jdm-sport-99-low-poly-model-6dd4ae19c454414d9eed2bc524515d78",
+    "author": "Daniel Zhabotinsky",
+    "authorUrl": "https://sketchfab.com/DanielZhabotinsky",
+    "license": "CC-BY-4.0"
+   },
+   "dims": {
+    "L": 4.6766,
+    "W": 1.8107,
+    "wb": 2.7187,
+    "wshift": -0.0038,
+    "wr": 0.3249,
+    "ww": 0.2649,
+    "gc": 0.19,
+    "roofY": 1.349,
+    "beltF": 0.907
+   },
+   "prof": {
+    "noseY": 0.737,
+    "hoodY": 0.816,
+    "zWB": 0.885,
+    "beltF": 0.907,
+    "zWT": 0.23,
+    "roofY": 1.349,
+    "zRR": -0.998,
+    "zRB": -1.672,
+    "beltR": 1.023,
+    "deckY": 1.009,
+    "tailY": 0.999,
+    "taper": 0.696,
+    "gc": 0.19
+   },
+   "wheels": [
+    {
+     "x": 0.7635,
+     "y": 0.3249,
+     "z": 1.3556,
+     "front": true,
+     "right": false
+    },
+    {
+     "x": 0.7635,
+     "y": 0.3249,
+     "z": -1.3631,
+     "front": false,
+     "right": false
+    },
+    {
+     "x": -0.763,
+     "y": 0.3249,
+     "z": -1.3631,
+     "front": false,
+     "right": true
+    },
+    {
+     "x": -0.763,
+     "y": 0.3249,
+     "z": 1.3556,
+     "front": true,
+     "right": true
+    }
+   ],
+   "steer": {
+    "p": [
+     0.3525,
+     0.786,
+     0.3637
+    ],
+    "a": [
+     0,
+     -0.1872,
+     0.9823
+    ]
+   },
+   "seat": {
+    "x": 0.3525,
+    "y": 0.429,
+    "z": -0.0763
+   },
+   "doorPoint": {
+    "x": 1.6253,
+    "z": 0.0437
+   },
+   "hinge": {
+    "x": 0.8753,
+    "z": 0.7492
+   },
+   "door": {
+    "ap": [
+     -0.5858,
+     0.7492,
+     0.36,
+     0.9023
+    ],
+    "win": [
+     -0.5346,
+     0.4681,
+     0.8773,
+     1.2968
+    ],
+    "x": 0.5238,
+    "xi": 0.5453,
+    "arch": [
+     1.3556,
+     0.3249,
+     0.4149
+    ]
+   },
+   "tex": {
+    "glass": "glass_e49253c2.webp",
+    "trimB": "trimB_168074e1.webp",
+    "trimMR": "trimMR_4ba17251.webp",
+    "intB": "intB_d76a87ec.webp",
+    "intMR": "intMR_d799a07b.webp",
+    "tireB": "tireB_25848d5d.webp",
+    "tireMR": "tireMR_6633bed6.webp",
+    "plate": "plate_2cdae8ec.webp",
+    "badge": "badge_0e9892d6.webp"
+   },
+   "mat": {
+    "glass": {
+     "c": [
+      1,
+      1,
+      1,
+      0.8
+     ],
+     "m": 0,
+     "r": 0.0483
+    },
+    "lamps": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0,
+     "r": 0.0483
+    },
+    "trim": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 1,
+     "r": 1
+    },
+    "interior": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 1,
+     "r": 1
+    },
+    "wheel": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0.9,
+     "r": 1
+    },
+    "plate": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0,
+     "r": 0.107
+    },
+    "badge": {
+     "c": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "m": 0.7588,
+     "r": 0.107
+    }
+   },
+   "steerTex": "interior"
+  }
+ }
+}

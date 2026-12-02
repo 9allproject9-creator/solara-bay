@@ -57,8 +57,10 @@ window.poseLab = async (poses, name, cols = 4, W = 400, H = 380) => {
   return name;
 };
 
-// carLab([[label, type, viewAngle (0 = from the front), dist, height]], name): parks one car of each type at an
-// empty spot and renders it from the given angle (shots/<name>.jpg)
+// carLab([[label, type, viewAngle (0 = from the front), dist, height, prep(v, G), lookY]], name): parks one car of
+// each type at an empty spot and renders it from the given angle (shots/<name>.jpg). prep runs before every
+// settling frame (open doors, lights...). The fleet is synced again from the lab camera, so cars near it are drawn
+// with their textured models.
 window.carLab = async (shots, name, cols = 3, W = 420, H = 300, at = [-640, 110], hour = 13) => {
   const G = window.__G, R = G.renderer, r = R.r, cam = G.camera;
   r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
@@ -68,15 +70,16 @@ window.carLab = async (shots, name, cols = 3, W = 420, H = 300, at = [-640, 110]
   const c = document.createElement('canvas'); c.width = cols * W; c.height = rows * H;
   const g = c.getContext('2d');
   for (let k = 0; k < shots.length; k++) {
-    const [label, type, ang = 0.6, dist = 6.5, hgt = 1.6] = shots[k];
+    const [label, type, ang = 0.6, dist = 6.5, hgt = 1.6, prep = null, lookY = 0.8] = shots[k];
     const [x, z] = at;
     const v = G.fleet.spawn(type, x, z, 0);
     G.player.pos.x = x + 30; G.player.pos.z = z;
-    for (let i = 0; i < 20; i++) { v.x = x; v.z = z; v.heading = 0; window.__frame(); }
+    for (let i = 0; i < 20; i++) { v.x = x; v.z = z; v.heading = 0; if (prep) prep(v, G); window.__frame(); }
     const a = ang + v.heading;
     cam.position.set(v.x + Math.sin(a) * dist, v.y + hgt, v.z + Math.cos(a) * dist);
-    cam.lookAt(v.x, v.y + 0.8, v.z);
+    cam.lookAt(v.x, v.y + lookY, v.z);
     cam.updateMatrixWorld();
+    G.fleet.sync(cam, 0);
     R.render();
     g.drawImage(r.domElement, (k % cols) * W, Math.floor(k / cols) * H);
     g.fillStyle = '#000a'; g.fillRect((k % cols) * W, Math.floor(k / cols) * H, W, 26);
@@ -84,6 +87,40 @@ window.carLab = async (shots, name, cols = 3, W = 420, H = 300, at = [-640, 110]
     if (G.fleet.remove) G.fleet.remove(v); else v.removed = true;
   }
   G.atmos.timeFrozen = false;
+  R.resize();
+  await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.85) });
+  return name;
+};
+
+// cockpitLab([[type, camMode (2 = driver's eyes), steer, pitch, heading]], name): seats the player in a parked car
+// of each type and renders the game camera's view (shots/<name>.jpg)
+window.cockpitLab = async (shots, name, W = 560, H = 360, hour = 13, at = [-700, 40]) => {
+  const G = window.__G, R = G.renderer, r = R.r, cam = G.camera, P = G.player;
+  r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
+  G.atmos.setHour(hour); G.atmos.timeFrozen = true;
+  r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); R.composer.setSize(W, H);
+  const cols = 3, rows = Math.ceil(shots.length / cols);
+  const c = document.createElement('canvas'); c.width = cols * W; c.height = rows * H;
+  const g = c.getContext('2d');
+  const [x, z] = at;
+  for (let k = 0; k < shots.length; k++) {
+    const [type, mode, st = 0, pitch = null, heading = 0] = shots[k];
+    const v = G.fleet.spawn(type, x, z, heading);
+    P.pos.x = x + 3; P.pos.z = z;
+    P.enterTarget = v; P.finishEnter();
+    G.cam.mode = mode;
+    Object.defineProperty(v, 'steer', { get: () => st, set() {}, configurable: true });
+    for (let i = 0; i < 120; i++) { v.x = x; v.z = z; v.heading = heading; v.vx = 0; v.vz = 0; if (pitch !== null) G.cam.pitch = pitch; window.__frame(); }
+    g.drawImage(r.domElement, (k % cols) * W, Math.floor(k / cols) * H);
+    g.fillStyle = '#000a'; g.fillRect((k % cols) * W, Math.floor(k / cols) * H, W, 26);
+    g.fillStyle = '#fff'; g.font = 'bold 16px sans-serif';
+    g.fillText(type + ' cam' + mode + ' steer ' + st + (pitch !== null ? ' pitch ' + pitch : ''), (k % cols) * W + 8, Math.floor(k / cols) * H + 19);
+    P.vehicle = null; P.state = 'foot'; P.hidden = false; v.driver = null;
+    delete v.steer; v.steer = 0;
+    if (G.fleet.remove) G.fleet.remove(v); else v.removed = true;
+    for (let i = 0; i < 3; i++) window.__frame();
+  }
+  G.atmos.timeFrozen = false; G.cam.mode = 0;
   R.resize();
   await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.85) });
   return name;

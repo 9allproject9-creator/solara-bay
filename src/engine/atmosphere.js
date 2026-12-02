@@ -74,7 +74,8 @@ void main(){
   float moonUp = smoothstep(-0.06, 0.06, uMoonDir.y);
   float disk = smoothstep(0.99945, 0.9997, md);
   float crater = 0.85 + 0.15 * vnoise(d.xy * 900.0);
-  col += vec3(0.92, 0.94, 1.0) * (disk * 2.6 * crater + pow(max(md, 0.0), 350.0) * 0.3 + pow(max(md, 0.0), 24.0) * 0.04) * uNight * moonUp;
+  float envDim = uEnvPass > 0.5 ? 0.12 : 1.0;
+  col += vec3(0.92, 0.94, 1.0) * (disk * 2.6 * crater * envDim + pow(max(md, 0.0), 350.0) * 0.3 * envDim + pow(max(md, 0.0), 24.0) * 0.04) * uNight * moonUp;
   float sdisk = smoothstep(0.99962, 0.99984, mu);
   col += uSunDisk * sdisk * sunUp * (uEnvPass > 0.5 ? 0.12 : 1.0) * (1.0 - smoothstep(0.75, 1.0, uCloudCover) * 0.9);
   if (y > -0.02) {
@@ -341,6 +342,7 @@ export class Atmosphere {
     // shared material uniforms
     const nightF = clamp(s.night + dk * 0.25, 0, 1);
     ATMO.uNight.value = nightF;
+    ATMO.uGlint.value = 0.12 + 0.28 * nightF; // vehicle sun / moon highlights (shaderlib softGlints)
     ATMO.uTime.value = G.time;
     ATMO.uSigTime.value = G.simTime;
     ATMO.uWet.value = w.wet;

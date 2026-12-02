@@ -19,6 +19,10 @@ export class ReflectionProbe {
     this.face = 0;
     this.ready = false;
     this.users = [];
+    // the sky's "environment pass" switch (set by main.js): while a face renders the sky leaves out the stars and
+    // dims the sun and moon discs. The sun and moon lights already put their own highlights on the cars, and a
+    // disc this small comes out of the cube map as a bright square glowing on curved glass.
+    this.envPass = null;
   }
 
   // objects that show up in reflections
@@ -42,10 +46,13 @@ export class ReflectionProbe {
     r.shadowMap.autoUpdate = false;
     scene.matrixWorldAutoUpdate = false;
     scene.children = this.list;
+    const ep = this.envPass;
+    if (ep) ep.value = 1;
     try {
       r.setRenderTarget(this.rt, this.face);
       r.render(scene, this.cam.children[this.face]);
     } finally {
+      if (ep) ep.value = 0;
       scene.children = kids;
       r.setRenderTarget(prevRT);
       r.shadowMap.autoUpdate = prevAuto;

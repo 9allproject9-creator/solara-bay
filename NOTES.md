@@ -360,3 +360,30 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
 - Grocery shelves in shop-front windows at real pack size; yard trees use the leaf-card tree kit (props.addTrees);
   bark furrows; rounded cabin furniture; sunset row 18.7 desaturated a little; plaza granite rougher / darker.
 - main.frame() returns until the player / fleet / peds exist.
+
+## Round 13 (user request 2026-12-02): textured car models instead of the procedural near cars
+- Source: 7 of Daniel Zhabotinsky's "Low poly model" cars (CC BY 4.0, picked by the user from a candidate list, download
+  approved first). compact ace11, sedan kiri86, taxi + police fair80, muscle phoenix71, van shvan92, suv urban10,
+  sports gallo99; super / pickup / army / tank stay procedural. Credits: phone -> 설정 (bottom) and README.
+- Converter (tools/cars.html + tools/carconvert.js, `await CC.convertAll()` on the dev server): glTF -> SBC1 .bin
+  (quantized pos / normal / uv, aux u8x4 = AO, door-cut flag, bumper 1 front / 2 rear, lamp kind 1 head / 2 tail /
+  3 reverse / 4 indicator) + WebP textures + cars.json (dims, side profile for the procedural LOD, wheels, steering
+  column, seat, credit). Model +X forward -> game +z (rotateY -PI/2). AO is voxel-baked; glass darkens a ray once
+  (x0.8). Seat z is clamped 0.44-0.56 m behind the wheel pivot, seat y to roofY - 0.92 (heads went through roofs).
+- Game (vehicles/carmodels.js): one ModelTier per type = instanced meshes, CAP 40 cars. fleet.sync draws a car with
+  its model when within 15 m, or within q.carLod (38 / 60 / 85 / 120 m) and on screen; its procedural instances go to
+  ZERO. A full tier leaves the procedural body (it used to drop the car). Doors: the door region is discarded from
+  the body and drawn as swinging copies. Lamps: aLight (head, tail / brake, signal, reverse) -> flat varyings.
+  Crash damage (dents, bumpers, glass, burnt) uses the same attributes as the procedural bodies.
+- Lighting: shaderlib softGlints() floors roughness for direct lights only (ATMO.uGlint 0.12 by day -> 0.40 at
+  night): sharp GGX highlights of street lights on glossy paint / glass were white blobs. Cabins: CAB fill (a share of
+  the cabin's own colour, day 7 / night 0.15, capped at albedo 0.08 so mirrors don't glow), INT_GAIN 2.6 on the
+  near-black source interiors (diffuse only, clamped), cockpit eye adaptation (grade uExposure x G.adapt -> 1.6 by
+  day). The reflection probe sets uEnvPass while it renders (moon dimmed in reflections).
+- The model steering wheel was never drawn (end() missed fin(steer)). Taxi roof sign toned down; fallen bumpers
+  are body-coloured.
+- Cost (1280x720, high, this PC ~26 ms/frame): normal traffic +14 draw calls / +49k triangles, no measurable time;
+  a jam of 33 model cars +87 calls / +1M triangles / ~+4 ms.
+- Weak spots: doors are cut from the shell with no edge thickness; brake calipers and the body MR map were dropped;
+  past carLod the car switches to the procedural body (visible pop); the police two-tone band ignores panel seams;
+  night gauges are unlit; hands only roughly on the rim; a fallen bumper is a box.

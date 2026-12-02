@@ -73,9 +73,10 @@ export class CameraRig {
       this.smoothTarget.lerp(this.target, 1 - Math.exp(-dt * 18));
       if (this.smoothTarget.distanceToSquared(this.target) > 100) this.smoothTarget.copy(this.target);
       if (this.mode === 2 && veh.seat && !veh.isHeli && !s.tank) {
-        // cockpit view from the driver's eyes: dashboard, gauges and the steering wheel in front
+        // cockpit view from the driver's eyes: dashboard, gauges and the steering wheel in front (the eyes sit
+        // above and a little behind the hips: the back of the seat leans back)
         const st = veh.seat;
-        pos.copy(p.carPoint(veh, st.x, st.y + 0.64, st.z + 0.03));
+        pos.copy(p.carPoint(veh, st.x, st.y + 0.64, st.z - 0.1));
         this.lookYaw = I.mouseMovedRecently ? clamp(wrapAngle(this.yaw + Math.PI - veh.heading), -2.3, 2.3) : damp(this.lookYaw, 0, 3, dt);
         const yaw = veh.heading + this.lookYaw;
         const pit = clamp(this.pitch - 0.2, -0.7, 0.7) - (veh.pitch + veh.visPitch) * 0.8;

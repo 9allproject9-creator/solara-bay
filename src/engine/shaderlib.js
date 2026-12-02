@@ -244,13 +244,39 @@ vec3 wetReflect(vec3 wp){
 }
 `;
 
+// Sun and moon highlights on very smooth vehicle surfaces (glass, clear coat, chrome). The lights are points, so at
+// roughness ~0.05 their highlight is a tiny spot thousands of times brighter than the surface; on a low-poly
+// windshield it takes the shape of the facets and blooms into a glowing square. Give the light a size instead: the
+// direct lights see at least roughness ATMO.uGlint (a little by day, a lot at night, when the "moonlight" stands
+// for the whole night sky), while the reflections of the probe keep the material's own roughness.
+ATMO.uGlint = { value: 0.12 };
+export function softGlints(sh) {
+  if (sh.fragmentShader.includes('sgRough')) return;
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform float uGlint;')
+    .replace('#include <lights_fragment_begin>', `
+      float sgRough = material.roughness;
+      material.roughness = max(material.roughness, uGlint);
+      #ifdef USE_CLEARCOAT
+        float sgRoughCc = material.clearcoatRoughness;
+        material.clearcoatRoughness = max(material.clearcoatRoughness, uGlint);
+      #endif
+      #include <lights_fragment_begin>
+      material.roughness = sgRough;
+      #ifdef USE_CLEARCOAT
+        material.clearcoatRoughness = sgRoughCc;
+      #endif`);
+}
+
 // Street lamps on a lit (Standard/Physical) material that may be instanced: a share of its colour lit by the pools
 // (kd) plus a soft sheen on upward faces (ks), the lamps overhead caught in a hood or roof. Wraps whatever
-// onBeforeCompile the material already has.
+// onBeforeCompile the material already has. (Only vehicles use it, so it also softens their sun / moon glints.)
 export function withLamps(mat, kd, ks) {
   const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
+    addAtmo(sh);
+    softGlints(sh);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vLsWP;')
       .replace('#include <project_vertex>', `#include <project_vertex>

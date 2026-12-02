@@ -1,20 +1,21 @@
-// Graphics quality presets. pr = pixel ratio multiplier (capped by devicePixelRatio).
+// Graphics quality presets. pr = pixel ratio multiplier (capped by devicePixelRatio). carLod: metres within which
+// cars are drawn with their textured model (farther ones use the procedural body).
 export const QUALITY = {
   low: {
     id: 'low', label: '낮음', pr: 0.7, shadow: 0, shadowRange: 0, msaa: 0, bloom: false, fxaa: true,
-    traffic: 18, peds: 20, parked: 10, particles: 0.5, rain: 2500, env: 128,
+    traffic: 18, peds: 20, parked: 10, carLod: 38, particles: 0.5, rain: 2500, env: 128,
   },
   medium: {
     id: 'medium', label: '중간', pr: 0.9, shadow: 2048, shadowRange: 75, msaa: 0, bloom: true, fxaa: true, ao: true,
-    traffic: 36, peds: 44, parked: 16, particles: 0.8, rain: 4500, env: 128,
+    traffic: 36, peds: 44, parked: 16, carLod: 60, particles: 0.8, rain: 4500, env: 128,
   },
   high: {
     id: 'high', label: '높음', pr: 1.0, shadow: 4096, shadowRange: 95, msaa: 4, bloom: true, fxaa: false, ao: true,
-    traffic: 48, peds: 60, parked: 22, particles: 1, rain: 6500, env: 256,
+    traffic: 48, peds: 60, parked: 22, carLod: 85, particles: 1, rain: 6500, env: 256,
   },
   ultra: {
     id: 'ultra', label: '최상', pr: 1.6, shadow: 4096, shadowRange: 130, msaa: 4, bloom: true, fxaa: false, ao: true,
-    traffic: 60, peds: 76, parked: 26, particles: 1, rain: 8000, env: 256,
+    traffic: 60, peds: 76, parked: 26, carLod: 120, particles: 1, rain: 8000, env: 256,
   },
 };
 

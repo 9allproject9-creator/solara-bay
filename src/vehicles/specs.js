@@ -2,6 +2,8 @@
 // z is forward, y is up, units are meters. Profile keys:
 //  noseY/hoodY: nose & hood-front heights, zWB/beltF: windshield base, zWT/roofY: roof front,
 //  zRR: roof rear, zRB/beltR: rear glass base, deckY/tailY: trunk deck & tail heights.
+import CARS_JSON from '../../docs/assets/cars/cars.json';
+
 export const VTYPES = {
   compact: {
     name: '퍼핀 해치', L: 3.95, W: 1.76, gc: 0.16, wr: 0.31, ww: 0.21, wb: 2.5, wshift: 0.05,
@@ -71,6 +73,20 @@ for (const k of Object.keys(VTYPES)) {
     for (const key of Object.keys(b)) if (t[key] === undefined) t[key] = b[key];
   }
   t.id = k;
+}
+
+// Types drawn with a textured model near the camera (carmodels.js) take the model's real size and wheel layout,
+// and a side profile fitted to it, so the procedural body (far away, and while the files load) matches the model.
+// Handling numbers and the type flags stay.
+export const CAR_META = CARS_JSON;
+for (const [id, c] of Object.entries(CAR_META.cars)) {
+  for (const type of c.types) {
+    const t = VTYPES[type];
+    if (!t) continue;
+    const d = c.dims;
+    Object.assign(t, { L: d.L, W: d.W, wb: d.wb, wshift: d.wshift, wr: d.wr, ww: d.ww }, c.prof);
+    t.model = id;
+  }
 }
 
 export const TRAFFIC_MIX = [

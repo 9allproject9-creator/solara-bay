@@ -7,6 +7,8 @@ import { atmoMat, ATMO, GLSL_FOG_FN, withLamps } from '../engine/shaderlib.js';
 import { VTYPES, PAINTS, SPORTS_PAINTS } from './specs.js';
 import { buildVehicleModel, wheelGeometries, buildDoorParts, driverBustGeometries } from './models.js';
 import { Vehicle, collideBox, collideCyl, collideVehicles } from './vehicle.js';
+import { DENT_PARS, DENT_MAIN, BUMPER_MAIN, GLASS_VERT, DENT_FRAG_PARS, dentFrag } from './carshaders.js';
+import { ModelTier } from './carmodels.js';
 import { makeBlobTexture, makeGlowTexture } from '../world/textures.js';
 import { groundHeight, SEA_LEVEL } from '../world/layout.js';
 import { pick, clamp } from '../core/math.js';
@@ -37,6 +39,8 @@ function lightMaterial(isBar) {
         ` : `
           float rear = step(0.5, aCol.r - aCol.g);
           inten = mix(aLight.x, aLight.y, rear);
+          // the taxi's roof sign (the only amber part) is a backlit panel, far dimmer than a headlight
+          if (aCol.g > 0.6 && aCol.b < 0.6) inten = 0.3 + clamp((aLight.x - 0.6) / 8.4, 0.0, 1.0) * 1.9;
         `}
         vC = aCol * inten;
         ${isBar ? '' : `
@@ -80,89 +84,6 @@ function makeBeamTexture() {
 
 import { Humanoid, randomPalette, copPalette, COP_VARIANT } from '../actors/humanoid.js';
 
-// ---------- crash damage (GPU): up to three dents per car crumple the body toward its centre, paint is
-// scraped to bare metal around them, glass cracks into shards and falls out, bumpers sag and drop off ----------
-const DENT_PARS = /* glsl */`
-attribute vec4 aDentA; attribute vec4 aDentB; attribute vec4 aDentC; attribute vec4 aDmg;
-uniform vec4 uDim;
-varying float vDent; varying float vGlass;
-vec3 dentDisp(vec4 d, vec3 p, inout float kmax) {
-  if (d.w <= 0.0005 || d.w > 0.99) return vec3(0.0);
-  vec3 q = p - d.xyz;
-  float r = 0.5 + d.w * 2.4;
-  float k = 1.0 - smoothstep(0.0, r, length(q * vec3(1.0, 1.35, 1.0)));
-  kmax = max(kmax, k * min(1.0, d.w * 5.0));
-  vec3 dir = normalize(vec3(-d.x, -0.12, -d.z) + vec3(1e-4));
-  float wr = 0.78 + 0.22 * sin(p.x * 13.0 + p.z * 7.0) * sin(p.y * 11.0 + p.x * 5.0 + p.z * 3.0);
-  return dir * (d.w * k * k * wr);
-}`;
-const DENT_MAIN = /* glsl */`
-  float dK = 0.0;
-  transformed += dentDisp(aDentA, transformed, dK) + dentDisp(aDentB, transformed, dK) + dentDisp(aDentC, transformed, dK);
-  vDent = dK; vGlass = aDmg.z;`;
-const BUMPER_MAIN = /* glsl */`
-  if (position.y < uDim.z + 0.42) {
-    float side = 0.5 + 0.5 * clamp(position.x / max(uDim.x, 0.1), -1.0, 1.0);
-    if (position.z > uDim.y - 0.24) { float dr = aDmg.x; if (dr > 1.5) transformed = vec3(0.0, -60.0, 0.0); else { transformed.y -= dr * 0.3 * side; transformed.z += dr * 0.09; } }
-    else if (position.z < -uDim.y + 0.24) { float dr = aDmg.y; if (dr > 1.5) transformed = vec3(0.0, -60.0, 0.0); else { transformed.y -= dr * 0.3 * (1.0 - side); transformed.z -= dr * 0.09; } }
-  }`;
-const GLASS_VERT = /* glsl */`
-  {
-    mat4 gm = modelMatrix;
-    #ifdef USE_INSTANCING
-      gm = gm * instanceMatrix;
-    #endif
-    vGlWP = (gm * vec4(transformed, 1.0)).xyz;
-    vec3 gn = objectNormal;
-    if (dot(gn, position - vec3(0.0, 1.0, 0.0)) < 0.0) gn = -gn;
-    vGlOut = normalize(mat3(gm) * gn);
-  }`;
-const DENT_FRAG_PARS = /* glsl */`
-varying float vDent; varying float vGlass; varying vec3 vGlWP; varying vec3 vGlOut;
-float dH12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-vec2 dH22(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
-vec2 dVor(vec2 p){ vec2 i = floor(p), f = fract(p); float d1 = 8.0, d2 = 8.0, id = 0.0;
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(float(x), float(y)); vec2 r = g + dH22(i + g) - f; float d = dot(r, r);
-    if (d < d1) { d2 = d1; d1 = d; id = dH12(i + g); } else if (d < d2) { d2 = d; } }
-  return vec2(sqrt(d2) - sqrt(d1), id); }`;
-function dentFrag(sh, kind) {
-  let f = sh.fragmentShader;
-  if (kind === 'paint') {
-    f = f.replace('#include <color_fragment>', `#include <color_fragment>
-      float scr = smoothstep(0.3, 0.9, vDent);
-      if (scr > 0.001) {
-        // long scratches running along the body + scuffed primer patches in the creases
-        float row = vLoc.y * 70.0 + sin(vLoc.z * 3.0) * 2.0;
-        float line = dH12(vec2(floor(row), floor(vLoc.z * 1.7 + vLoc.x)));
-        float scratch = step(0.78, line) * (1.0 - smoothstep(0.0, 0.45, abs(fract(row) - 0.5) * 2.0 - 0.4));
-        float blot = smoothstep(0.55, 0.85, dH12(floor(vLoc.zy * 9.0 + vLoc.x * 4.0)) * 0.5 + scr * 0.5);
-        vec3 bare = mix(vec3(0.42, 0.42, 0.4), vec3(0.2, 0.19, 0.18), blot * 0.6);
-        diffuseColor.rgb = mix(diffuseColor.rgb, bare, scr * clamp(scratch * 0.9 + blot * 0.55, 0.0, 0.85));
-        diffuseColor.rgb *= 1.0 - scr * 0.12;
-      }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.72, scr);')
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - scr;\n#endif');
-  } else if (kind === 'glass') {
-    f = f.replace('#include <color_fragment>', `#include <color_fragment>
-      // seen from inside (the back face) the tint is light: from the driver's seat the windscreen used to be nearly opaque
-      if (dot(vGlOut, cameraPosition - vGlWP) < 0.0) diffuseColor.a *= 0.3;
-      float shat = clamp(max(smoothstep(0.32, 0.8, vDent), vGlass), 0.0, 1.0);
-      if (shat > 0.001) {
-        vec2 vp = vec2(vLoc.z + vLoc.x * 0.8, vLoc.y + vLoc.x * 0.3) * 6.5;
-        vec2 vr = dVor(vp);
-        if (vr.y < shat * 0.62 - 0.05) discard;
-        float crack = 1.0 - smoothstep(0.0, 0.07, vr.x);
-        float fine = 1.0 - smoothstep(0.0, 0.05, dVor(vp * 3.1 + 7.0).x);
-        float cc = max(crack, fine * 0.6) * shat;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.86), cc * 0.85);
-        diffuseColor.a = mix(diffuseColor.a, 0.92, cc);
-      }`);
-  }
-  // crumpled metal reads as facets
-  f = f.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-    if (vDent > 0.02) { vec3 fnD = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); normal = normalize(mix(normal, fnD, smoothstep(0.02, 0.3, vDent) * 0.85)); }`);
-  sh.fragmentShader = f;
-}
 // plain (non-aperture) materials with crash damage: doors, door glass, trim, turret
 function dentMat(base, key, dim, kind) {
   const u = { uDim: { value: dim } };
@@ -517,10 +438,30 @@ export class Fleet {
     return v;
   }
 
+  // textured models are ready (carmodels.loadCarModels): the types that have one draw it near the camera
+  attachModels(models) {
+    for (const id in this.types) {
+      const t = this.types[id], mdl = t.spec.model && models[t.spec.model];
+      if (!mdl || t.tier) continue;
+      t.tier = new ModelTier(this.scene, t, mdl, { cap: CAP, lightMat: this.lightMat });
+      // the driver sits in the model's seat and gets in at its door (the far stand-in is close enough)
+      t.doorParts.seat = mdl.meta.seat;
+      t.doorParts.doorPoint = mdl.meta.doorPoint;
+      for (const v of t.list) { v.seat = mdl.meta.seat; v.doorPoint = mdl.meta.doorPoint; }
+      if (G.probe) for (const [m, k] of t.tier.probeMats()) G.probe.use(m, k);
+    }
+  }
+  probeMats() {
+    const out = [];
+    for (const t of Object.values(this.types)) if (t.tier) out.push(...t.tier.probeMats());
+    return out;
+  }
+
   applyColor(v) {
     const t = this.types[v.type];
     _c.set(v.color);
     if (v.destroyed) _c.setRGB(0.04, 0.035, 0.03);
+    v.paintCol = (v.paintCol || new THREE.Color()).copy(_c);
     t.meshes.paint.setColorAt(v.slot, _c);
     t.meshes.paint.instanceColor.needsUpdate = true;
     t.doorMesh.setColorAt(v.slot, _c);
@@ -626,9 +567,14 @@ export class Fleet {
     const cx = camera.position.x, cz = camera.position.z;
     let player = null;
     let nearestCop = null, ncd = 1e9;
+    const lod = (G.q && G.q.carLod) || 60, lod2 = lod * lod;
+    camera.updateMatrixWorld();
+    _fr.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const id in this.types) {
       const t = this.types[id];
       const list = t.list;
+      const tier = t.tier;
+      if (tier) tier.begin();
       for (let i = 0; i < list.length; i++) {
         const v = list[i];
         const y = v.y - v.bounce - (v.sinking > 0 ? Math.min(1.6, v.sinking * 0.6) : 0);
@@ -636,8 +582,20 @@ export class Fleet {
         _q.setFromEuler(_e);
         _p.set(v.x, y, v.z);
         _m.compose(_p, _q, _s);
-        for (const k in t.meshes) t.meshes[k].setMatrixAt(i, _m);
-        {
+        // textured model when near the camera and on screen (or close enough for its shadow to matter), else the
+        // procedural body; the procedural instances of model-drawn cars collapse to nothing
+        let near = false;
+        if (tier) {
+          const dx = v.x - cx, dz = v.z - cz, d2 = dx * dx + dz * dz;
+          if (d2 < 225) near = true;
+          else if (d2 < lod2) { _sph.center.set(v.x, y + 0.8, v.z); _sph.radius = v.halfL + 0.8; near = _fr.intersectsSphere(_sph); }
+          // (a full tier would drop the car altogether: past its capacity the procedural body stays)
+          if (near && tier.n >= tier.cap) near = false;
+        }
+        // (the police light bar stays: it sits on the fitted roof line, which is the model's)
+        for (const k in t.meshes) t.meshes[k].setMatrixAt(i, near && k !== 'bar' ? ZERO : _m);
+        if (near) { for (const dm of t.doorSet) dm.setMatrixAt(i, ZERO); }
+        else {
           const h = t.doorParts.hinge, ang = (v.doorL || 0) * 1.15;
           _dm.makeTranslation(h.x, 0, h.z).multiply(_dr.makeRotationY(-ang)).multiply(_dt.makeTranslation(-h.x, 0, -h.z));
           _dm.premultiply(_m);
@@ -686,11 +644,16 @@ export class Fleet {
         const front = v.destroyed || v.lightsBrokenF ? 0 : v.lightsOn ? 9 : 0.6;
         const rear = v.destroyed || v.lightsBrokenR ? 0 : (v.braking ? 3.6 + 5.4 * night : v.lightsOn ? 3.2 : 0.4);
         // (signal from the traffic AI: +1 left, -1 right, 2 hazards)
-        t.lightAttr.setXYZ(i, front, rear, v.destroyed ? 0 : (v.ai && v.ai.signal) || 0);
+        const signal = v.destroyed ? 0 : (v.ai && v.ai.signal) || 0;
+        t.lightAttr.setXYZ(i, front, rear, signal);
         if (t.barAttr) t.barAttr.setXY(i, v.siren ? 1 : 0, 0);
-        // wheels
+        if (near) {
+          _L[0] = front; _L[1] = rear; _L[2] = signal; _L[3] = v.destroyed || v.lightsBrokenR || !v.reversing ? 0 : 4.5;
+          tier.add(v, _m, _L);
+        }
+        // wheels (model-drawn cars bring their own)
         const spec = v.spec;
-        for (const w of t.model.wheels) {
+        if (!near) for (const w of t.model.wheels) {
           if (wi >= this.tires.instanceMatrix.count) break;
           _m2.identity();
           const steer = w.front ? v.steer : 0;
@@ -757,6 +720,7 @@ export class Fleet {
       if (t.turret) { t.turret.count = list.length; t.turret.instanceMatrix.needsUpdate = true; }
       t.lightAttr.needsUpdate = true;
       if (t.barAttr) t.barAttr.needsUpdate = true;
+      if (tier) tier.end();
     }
     this.bustT.count = bustN; this.bustH.count = bustN;
     for (const m of [this.bustT, this.bustH]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
@@ -797,3 +761,4 @@ const _X = new THREE.Vector3(1, 0, 0);
 const _dm = new THREE.Matrix4(), _dr = new THREE.Matrix4(), _dt = new THREE.Matrix4();
 const _wq = new THREE.Quaternion();
 const _FLIP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI), _qT = new THREE.Quaternion();
+const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sphere(), _L = [0, 0, 0, 0];

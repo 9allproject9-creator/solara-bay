@@ -16797,10 +16797,24 @@ var BUMPER_MAIN = (
     else if (position.z < -uDim.y + 0.24) { float dr = aDmg.y; if (dr > 1.5) transformed = vec3(0.0, -60.0, 0.0); else { transformed.y -= dr * 0.3 * (1.0 - side); transformed.z -= dr * 0.09; } }
   }`
 );
+var GLASS_VERT = (
+  /* glsl */
+  `
+  {
+    mat4 gm = modelMatrix;
+    #ifdef USE_INSTANCING
+      gm = gm * instanceMatrix;
+    #endif
+    vGlWP = (gm * vec4(transformed, 1.0)).xyz;
+    vec3 gn = objectNormal;
+    if (dot(gn, position - vec3(0.0, 1.0, 0.0)) < 0.0) gn = -gn;
+    vGlOut = normalize(mat3(gm) * gn);
+  }`
+);
 var DENT_FRAG_PARS = (
   /* glsl */
   `
-varying float vDent; varying float vGlass;
+varying float vDent; varying float vGlass; varying vec3 vGlWP; varying vec3 vGlOut;
 float dH12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec2 dH22(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
 vec2 dVor(vec2 p){ vec2 i = floor(p), f = fract(p); float d1 = 8.0, d2 = 8.0, id = 0.0;
@@ -16825,6 +16839,8 @@ function dentFrag(sh, kind) {
       }`).replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.72, scr);").replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - scr;\n#endif");
   } else if (kind === "glass") {
     f = f.replace("#include <color_fragment>", `#include <color_fragment>
+      // seen from inside (the back face) the tint is light: from the driver's seat the windscreen used to be nearly opaque
+      if (dot(vGlOut, cameraPosition - vGlWP) < 0.0) diffuseColor.a *= 0.3;
       float shat = clamp(max(smoothstep(0.32, 0.8, vDent), vGlass), 0.0, 1.0);
       if (shat > 0.001) {
         vec2 vp = vec2(vLoc.z + vLoc.x * 0.8, vLoc.y + vLoc.x * 0.3) * 6.5;
@@ -16845,7 +16861,7 @@ function dentMat(base, key, dim, kind) {
   const u = { uDim: { value: dim } };
   return atmoMat(base, key, (sh) => {
     Object.assign(sh.uniforms, u);
-    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vLoc;\n" + DENT_PARS).replace("#include <begin_vertex>", "#include <begin_vertex>\nvLoc = position;\n" + DENT_MAIN + (kind === "trim" ? BUMPER_MAIN : ""));
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vLoc; varying vec3 vGlWP; varying vec3 vGlOut;\n" + DENT_PARS).replace("#include <begin_vertex>", "#include <begin_vertex>\nvLoc = position;\n" + DENT_MAIN + (kind === "trim" ? BUMPER_MAIN : "")).replace("#include <project_vertex>", "#include <project_vertex>\n" + GLASS_VERT);
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vLoc;\n" + DENT_FRAG_PARS);
     dentFrag(sh, kind);
   });
@@ -16979,7 +16995,7 @@ function apertureMat(base, ap, key, dim, kind) {
   };
   return atmoMat(base, key, (sh) => {
     Object.assign(sh.uniforms, u);
-    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aDoor;\nvarying vec3 vLoc;\nvarying vec3 vLocN;\nvarying vec2 vDoor;\n" + DENT_PARS).replace("#include <begin_vertex>", "#include <begin_vertex>\nvLoc = position; vLocN = normal; vDoor = aDoor;\n" + DENT_MAIN);
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aDoor;\nvarying vec3 vLoc;\nvarying vec3 vLocN;\nvarying vec2 vDoor; varying vec3 vGlWP; varying vec3 vGlOut;\n" + DENT_PARS).replace("#include <begin_vertex>", "#include <begin_vertex>\nvLoc = position; vLocN = normal; vDoor = aDoor;\n" + DENT_MAIN).replace("#include <project_vertex>", "#include <project_vertex>\n" + GLASS_VERT);
     dentFrag(sh, kind);
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform vec4 uAp; uniform vec4 uWin; uniform float uApX;\nvarying vec3 vLoc; varying vec3 vLocN; varying vec2 vDoor;\n" + DENT_FRAG_PARS).replace("void main() {", `void main() {
         float sideOpen = vLoc.x > 0.0 ? vDoor.x : vDoor.y;

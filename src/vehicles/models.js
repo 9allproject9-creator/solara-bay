@@ -586,7 +586,8 @@ export function buildDoorParts(s) {
 
   // ---- cabin: floor, seats, dashboard, binnacle, console, column, rear quarter walls ----
   const cab = [];
-  const B = (w, h, d, x, y, z, c, rx = 0) => { const g = new THREE.BoxGeometry(w, h, d); if (rx) g.rotateX(rx); g.translate(x, y, z); cab.push(vcolor(g, c)); };
+  // (rounded: seats, dash and console read as upholstered shapes through the windows, not crates)
+  const B = (w, h, d, x, y, z, c, rx = 0) => { const g = new RoundedBoxGeometry(w, h, d, 2, Math.max(0.002, Math.min(0.04, w / 2 - 1e-3, h / 2 - 1e-3, d / 2 - 1e-3))); if (rx) g.rotateX(rx); g.translate(x, y, z); cab.push(vcolor(g, c)); };
   const sx = s.W * 0.22;
   const zFront = s.zWB - 0.04;
   const zBack = cabinLayout(s).zBack;

@@ -15982,7 +15982,7 @@ function buildDoorParts(s) {
   ], false);
   const cab = [];
   const B = (w, h, d, x, y, z, c, rx = 0) => {
-    const g = new THREE21.BoxGeometry(w, h, d);
+    const g = new RoundedBoxGeometry2(w, h, d, 2, Math.max(2e-3, Math.min(0.04, w / 2 - 1e-3, h / 2 - 1e-3, d / 2 - 1e-3)));
     if (rx) g.rotateX(rx);
     g.translate(x, y, z);
     cab.push(vcolor(g, c));

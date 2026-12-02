@@ -2,6 +2,7 @@
 // tapered in plan view and above the beltline; the greenhouse is split into glass and painted roof.
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -32,6 +33,151 @@ function bodyShape(s) {
   arch(zr);
   sh.lineTo(-L2 + 0.08, gc + 0.05);
   return sh;
+}
+
+// ---- lofted lower body ----
+// The body is a stack of cross-sections along z instead of a flat-sided extrusion: each section is a rounded
+// rectangle (tight radius at the shoulder, small at the sill) whose sides lean in a little toward the top
+// (tumblehome) and whose top is crowned, so hood, flanks and deck catch reflections like pressed metal. Top and
+// bottom at each z come from the side silhouette (bodyShape: hood / belt / deck line and the wheel arches), the
+// half-width from the plan taper, and the last few centimetres at each end round off.
+function profileOf(s) {
+  if (s._prof) return s._prof;
+  const pts = bodyShape(s).getPoints(40);
+  const segs = [];
+  for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; segs.push([a.x, a.y, b.x, b.y]); }
+  const L2 = s.L / 2;
+  const at = (z) => {
+    z = Math.max(-L2 + 0.006, Math.min(L2 - 0.006, z));
+    let lo = Infinity, hi = -Infinity;
+    for (const [x0, y0, x1, y1] of segs) {
+      if ((x0 - z) * (x1 - z) > 0) continue;
+      if (Math.abs(x1 - x0) < 1e-7) { lo = Math.min(lo, y0, y1); hi = Math.max(hi, y0, y1); continue; }
+      const y = y0 + ((y1 - y0) * (z - x0)) / (x1 - x0);
+      lo = Math.min(lo, y); hi = Math.max(hi, y);
+    }
+    return [lo, hi];
+  };
+  return (s._prof = { at });
+}
+const R_TOP = 0.095, R_BOT = 0.05, TUMBLE = 0.035, CROWN = 0.03;
+function planHalf(s, z) {
+  const L2 = s.L / 2;
+  const tf = sm(L2 - 0.8, L2 + 0.06, z), tr = sm(-L2 + 0.65, -L2 - 0.06, z);
+  return (s.W / 2) * (1 - 0.14 * tf * tf - 0.1 * tr * tr);
+}
+function endInset(s, z) {
+  const L2 = s.L / 2, rF = 0.2, rR = 0.16;
+  if (z > L2 - rF) { const u = z - (L2 - rF); return rF - Math.sqrt(Math.max(0, rF * rF - u * u)); }
+  if (z < -L2 + rR) { const u = -L2 + rR - z; return rR - Math.sqrt(Math.max(0, rR * rR - u * u)); }
+  return 0;
+}
+function sectionAt(s, z) {
+  const [B0, T0] = profileOf(s).at(z);
+  const e = endInset(s, z);
+  const w = Math.max(0.06, planHalf(s, z) - e * 0.8);
+  const T = T0 - e * 0.3, B = Math.min(B0 + e * 0.4, T - 0.06);
+  const H = T - B;
+  const rT = Math.min(R_TOP, H * 0.42, w * 0.5), rB = Math.min(R_BOT, H * 0.25);
+  const ym = B + 0.45 * H;
+  return { w, T, B, rT, rB, ym };
+}
+// x of the side at height y for a section (straight up to the widest line, then leaning in)
+const sideX = (c, y) => c.w * (1 - TUMBLE * Math.pow(Math.max(0, (y - c.ym) / Math.max(1e-3, c.T - c.ym)), 2));
+const topY = (c, x) => c.T - CROWN * Math.pow(Math.min(1, Math.abs(x) / c.w), 2);
+// half-width of the finished body at (y, z): the door skins and door cards follow this
+export function bodyHalfX(s, y, z) {
+  const c = sectionAt(s, z);
+  const xs = sideX(c, c.T - c.rT);
+  const cyT = topY(c, xs - c.rT) - c.rT;
+  if (y > cyT) { const dy = Math.min(c.rT, y - cyT); return xs - c.rT + Math.sqrt(Math.max(0, c.rT * c.rT - dy * dy)); }
+  const cyB = c.B + c.rB;
+  if (y < cyB) { const dy = Math.min(c.rB, cyB - y); return c.w - c.rB + Math.sqrt(Math.max(0, c.rB * c.rB - dy * dy)); }
+  return sideX(c, y);
+}
+// one closed ring (x, y) around a section, the same number of points for every z
+function sectionRing(c) {
+  const half = [];
+  // bottom from the centre line out, round the sill, up the side, round the shoulder, across the crowned top
+  for (let i = 0; i < 3; i++) half.push([(c.w - c.rB) * (i / 3), c.B]);
+  for (let i = 0; i <= 4; i++) { const a = -Math.PI / 2 + (i / 4) * (Math.PI / 2); half.push([c.w - c.rB + Math.cos(a) * c.rB, c.B + c.rB + Math.sin(a) * c.rB]); }
+  const xs = sideX(c, c.T - c.rT);
+  const cyT = topY(c, xs - c.rT) - c.rT;
+  const y0 = c.B + c.rB, y1 = cyT;
+  for (let i = 1; i < 6; i++) { const y = y0 + (y1 - y0) * (i / 6); half.push([sideX(c, y), y]); }
+  for (let i = 0; i <= 5; i++) { const a = (i / 5) * (Math.PI / 2); half.push([xs - c.rT + Math.cos(a) * c.rT, cyT + Math.sin(a) * c.rT]); }
+  const xt = xs - c.rT;
+  for (let i = 1; i <= 4; i++) { const x = xt * (1 - i / 4); half.push([x, topY(c, x)]); }
+  // right half runs bottom-centre -> top-centre; the left half mirrors it back down
+  const ring = half.slice();
+  for (let i = half.length - 2; i >= 1; i--) ring.push([-half[i][0], half[i][1]]);
+  return ring;
+}
+// where the nose (front) or tail surface is at (x, y): searching in from the end until the body reaches the point
+function surfaceZ(s, x, y, front) {
+  const L2 = s.L / 2;
+  for (let d = 0; d < 1.2; d += 0.005) {
+    const z = front ? L2 - d : -L2 + d;
+    const c = sectionAt(s, z);
+    if (y > c.B + 0.004 && y < c.T - 0.004 && bodyHalfX(s, y, z) >= Math.abs(x)) return z;
+  }
+  return front ? L2 - 1.2 : -L2 + 1.2;
+}
+// a part sitting flush on the nose / tail at (x, y): position just proud of the surface and its tilt / turn
+function onEnd(s, x, y, front, proud = 0.004) {
+  const z = surfaceZ(s, x, y, front);
+  const zU = surfaceZ(s, x, y + 0.04, front), zD = surfaceZ(s, x, y - 0.04, front);
+  const zO = surfaceZ(s, x + Math.sign(x || 1) * 0.08, y, front), zI = surfaceZ(s, x - Math.sign(x || 1) * 0.08, y, front);
+  const sg = front ? 1 : -1;
+  const rx = Math.atan2((zD - zU) * sg, 0.08) * (front ? 1 : -1);
+  const ry = Math.atan2((zI - zO) * sg, 0.16) * Math.sign(x || 1) * (front ? -1 : 1);
+  return { z: z + sg * proud, rx: Math.max(-0.9, Math.min(0.9, rx)), ry: Math.max(-0.9, Math.min(0.9, ry)) };
+}
+function loftBody(s) {
+  const L2 = s.L / 2;
+  const zs = [];
+  const n = Math.max(40, Math.round(s.L / 0.05));
+  for (let i = 0; i <= n; i++) zs.push(-L2 + (s.L * i) / n);
+  const rings = zs.map((z) => sectionRing(sectionAt(s, z)));
+  const M = rings[0].length;
+  const pos = [];
+  const tri = (a, b, c) => pos.push(...a, ...b, ...c);
+  for (let k = 0; k < zs.length - 1; k++) {
+    const za = zs[k], zb = zs[k + 1], ra = rings[k], rb = rings[k + 1];
+    for (let i = 0; i < M; i++) {
+      const j = (i + 1) % M;
+      const a = [ra[i][0], ra[i][1], za], b = [ra[j][0], ra[j][1], za], c = [rb[j][0], rb[j][1], zb], d = [rb[i][0], rb[i][1], zb];
+      tri(a, c, b); tri(a, d, c);
+    }
+  }
+  // end caps (fans)
+  for (const [k, sgn] of [[0, -1], [zs.length - 1, 1]]) {
+    const r = rings[k], z = zs[k];
+    let cy = 0; for (const p of r) cy += p[1]; cy /= M;
+    for (let i = 0; i < M; i++) {
+      const j = (i + 1) % M;
+      if (sgn > 0) tri([0, cy, z], [r[i][0], r[i][1], z], [r[j][0], r[j][1], z]);
+      else tri([0, cy, z], [r[j][0], r[j][1], z], [r[i][0], r[i][1], z]);
+    }
+  }
+  let g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  // faces must point out: test a side face (+x half, middle of the car)
+  {
+    const p = g.attributes.position.array, nrm = g.attributes.normal.array;
+    let outward = 0, count = 0;
+    for (let t = 0; t < p.length; t += 9) {
+      const cx = (p[t] + p[t + 3] + p[t + 6]) / 3;
+      if (Math.abs(cx) > s.W * 0.4) { outward += Math.sign(cx) * nrm[t]; count++; if (count > 50) break; }
+    }
+    if (outward < 0) {
+      for (let t = 0; t < p.length; t += 9) for (let k = 0; k < 3; k++) { const a = p[t + 3 + k]; p[t + 3 + k] = p[t + 6 + k]; p[t + 6 + k] = a; }
+      g.computeVertexNormals();
+    }
+  }
+  g = toCreasedNormals(g, 0.62);
+  return g;
 }
 
 function cabinShape(s) {
@@ -65,6 +211,13 @@ function vcolor(g, c) {
   return g.index ? g.toNonIndexed() : g;
 }
 const box = (w, h, d, x, y, z, c) => vcolor(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
+// rounded box, optionally tilted about x then turned about y (for parts set into curved panels)
+const rbox = (w, h, d, x, y, z, c, r = 0.03, rx = 0, ry = 0) => {
+  const g = new RoundedBoxGeometry(w, h, d, 2, Math.max(0.002, Math.min(r, w / 2 - 1e-3, h / 2 - 1e-3, d / 2 - 1e-3)));
+  if (rx) g.rotateX(rx);
+  if (ry) g.rotateY(ry);
+  return vcolor(g.translate(x, y, z), c);
+};
 
 // remove triangles matching drop(faceNormal, cx, cy, cz) from a non-indexed geometry
 function dropTris(geo, drop) {
@@ -161,20 +314,8 @@ export function buildVehicleModel(s) {
   const zf = s.wb / 2 + s.wshift, zr = -s.wb / 2 + s.wshift;
   const ra = s.wr + 0.1;
 
-  // ---- lower body ----
-  let body = extrude(bodyShape(s), s.W, 0.075, 0.06, 12);
-  {
-    const p = body.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-      const tf = sm(L2 - 0.8, L2 + 0.06, z), tr = sm(-L2 + 0.65, -L2 - 0.06, z);
-      let k = 1 - 0.14 * tf * tf - 0.1 * tr * tr;
-      k *= 1 - 0.04 * sm(s.beltF - 0.3, s.beltF + 0.04, y);
-      k *= 1 - 0.05 * sm(s.gc + 0.24, s.gc - 0.02, y);
-      p.setX(i, x * k);
-    }
-  }
-  body = toCreasedNormals(body, Math.PI / 4.5);
+  // ---- lower body (lofted sections, see loftBody) ----
+  let body = loftBody(s);
   {
     const zc0 = s.cargo ? cabinLayout(s).zBack : s.zRB + 0.02, zc1 = s.zWB - 0.02;
     const yLo = Math.min(s.beltF, s.beltR) - 0.08, yHi = Math.max(s.beltF, s.beltR) + 0.08;
@@ -184,7 +325,7 @@ export function buildVehicleModel(s) {
 
   // ---- greenhouse ----
   const Wc = s.W - 0.16;
-  let cab = extrude(cabinShape(s), Wc, 0.055, 0.05, 10);
+  let cab = extrude(cabinShape(s), Wc, 0.075, 0.068, 12);
   {
     const p = cab.attributes.position;
     const belt = Math.min(s.beltF, s.beltR);
@@ -230,17 +371,27 @@ export function buildVehicleModel(s) {
   // ---- trim (dark plastic, grille, plates, chrome bits) ----
   const DK = [0.035, 0.036, 0.04], GR = [0.012, 0.012, 0.014], PL = [0.75, 0.75, 0.72], CH = [0.5, 0.5, 0.52];
   const trim = [];
-  trim.push(box(s.W * 0.93, 0.22, 0.26, 0, s.gc + 0.15, L2 - 0.08, DK));
-  trim.push(box(s.W * 0.93, 0.2, 0.24, 0, s.gc + 0.15, -L2 + 0.08, DK));
-  trim.push(box(s.W * 0.46, Math.max(0.08, (s.hoodY - s.noseY) * 0.4 + 0.1), 0.06, 0, s.noseY - 0.08, L2 + 0.0, GR));
-  trim.push(box(0.5, 0.12, 0.03, 0, s.gc + 0.32, L2 + 0.02, PL));
-  trim.push(box(0.5, 0.12, 0.03, 0, s.gc + 0.34, -L2 - 0.02, PL));
+  // nose and tail furniture set into the curved ends: lower intake / valance, grille, number plates
+  {
+    const yv = s.gc + 0.13, ev = onEnd(s, 0, yv, true, -0.03), er = onEnd(s, 0, yv + 0.02, false, -0.03);
+    trim.push(rbox(s.W * 0.66, 0.1, 0.1, 0, yv, ev.z, DK, 0.04, ev.rx));
+    trim.push(rbox(s.W * 0.7, 0.1, 0.1, 0, yv + 0.02, er.z, DK, 0.04, er.rx));
+    const gh = Math.max(0.08, Math.min(0.17, (s.noseY - s.gc) * 0.32)), gy = s.noseY - gh * 0.5 - 0.07;
+    const eg = onEnd(s, 0, gy, true, -0.012);
+    trim.push(rbox(s.W * 0.4, gh, 0.05, 0, gy, eg.z, GR, 0.035, eg.rx));
+    const ep = onEnd(s, 0, s.gc + 0.3, true, 0.006), eb = onEnd(s, 0, s.gc + 0.36, false, 0.006);
+    trim.push(rbox(0.5, 0.115, 0.02, 0, s.gc + 0.3, ep.z, PL, 0.008, ep.rx));
+    trim.push(rbox(0.5, 0.115, 0.02, 0, s.gc + 0.36, eb.z, PL, 0.008, eb.rx));
+  }
   for (const sx of [-1, 1]) {
     trim.push(box(0.07, 0.11, Math.max(0.2, zf - zr - 2 * ra), sx * (s.W / 2 - 0.05), s.gc + 0.09, (zf + zr) / 2, DK));
     trim.push(box(0.24, 0.12, 0.09, sx * (s.W / 2 + 0.03), s.beltF + 0.08, s.zWB - 0.18, DK));
   }
   for (const zc of [zf, zr]) trim.push(box(s.W - 0.72, ra * 1.25, ra * 2.05, 0, s.wr + 0.08, zc, GR));
-  trim.push(vcolor(new THREE.CylinderGeometry(0.045, 0.045, 0.18, 8).rotateX(Math.PI / 2).translate(-s.W / 2 + 0.42, s.gc + 0.12, -L2 - 0.02), CH));
+  {
+    const ex = -s.W / 2 + 0.42, ez = surfaceZ(s, ex, s.gc + 0.16, false);
+    trim.push(vcolor(new THREE.CylinderGeometry(0.045, 0.05, 0.2, 10).rotateX(Math.PI / 2).translate(ex, s.gc + 0.12, ez + 0.02), CH));
+  }
   // B-pillars
   const bz = (s.zWB + s.zRB) / 2 + 0.05;
   if (!s.cargo) for (const sx of [-1, 1]) trim.push(box(0.03, (s.roofY - s.beltF) * 0.85, 0.11, sx * (Wc / 2) * (1 + (s.taper - 1) * 0.45) + sx * 0.035, (s.beltF + s.roofY) / 2 - 0.02, bz, GR));
@@ -260,9 +411,12 @@ export function buildVehicleModel(s) {
   const lights = [];
   const LW = [1.0, 0.97, 0.9], LR = [1.0, 0.04, 0.03], AM = [1.0, 0.88, 0.45];
   const hy = s.noseY + (s.hoodY - s.noseY) * 0.45;
+  // lamps sit flush in the nose / tail, following the surface's lean and its curve round the corner
   for (const sx of [-1, 1]) {
-    lights.push(box(0.42, 0.12, 0.16, sx * (s.W / 2 - 0.37), hy, L2 - 0.07, LW));
-    lights.push(box(0.44, 0.13, 0.12, sx * (s.W / 2 - 0.33), s.tailY - 0.15, -L2 + 0.04, LR));
+    const xf = sx * (planHalf(s, L2 - 0.25) - 0.33), ef = onEnd(s, xf, hy, true, -0.035);
+    lights.push(rbox(0.4, 0.1, 0.1, xf, hy, ef.z, LW, 0.035, ef.rx, ef.ry));
+    const yt = s.tailY - 0.14, xr = sx * (planHalf(s, -L2 + 0.25) - 0.3), er = onEnd(s, xr, yt, false, -0.03);
+    lights.push(rbox(0.42, 0.11, 0.09, xr, yt, er.z, LR, 0.03, er.rx, er.ry));
   }
   if (s.spoiler) lights.push(box(s.W - 0.6, 0.05, 0.08, 0, s.tailY - 0.1, -L2 + 0.02, LR));
   if (s.taxi) lights.push(box(0.72, 0.22, 0.3, 0, s.roofY + 0.11, (s.zWT + s.zRR) / 2, AM));
@@ -345,7 +499,7 @@ export function buildDoorParts(s) {
     const base = pos.length / 3;
     for (let j = 0; j <= NY; j++) for (let i = 0; i <= NZ; i++) {
       const y = y0 + (y1 - y0) * (j / NY), z = z0 + (z1 - z0) * (i / NZ);
-      pos.push((s.W / 2) * bodyK(s, y) + xoff, y, z);
+      pos.push(bodyHalfX(s, y, z) + xoff, y, z);
       col.push(c, c, c);
     }
     for (let j = 0; j < NY; j++) for (let i = 0; i < NZ; i++) {
@@ -365,9 +519,10 @@ export function buildDoorParts(s) {
     if (n.getX(0) < 0) { const ia = panel.index.array; for (let t = 0; t < ia.length; t += 3) { const tmp = ia[t + 1]; ia[t + 1] = ia[t + 2]; ia[t + 2] = tmp; } panel.computeVertexNormals(); }
   }
   const edges = [];
-  const xTop = (s.W / 2) * bodyK(s, y1);
+  const zMid = (z0 + z1) / 2;
+  const xTop = bodyHalfX(s, y1, zMid);
   edges.push(box(0.04, 0.02, z1 - z0, xTop - 0.011, y1, (z0 + z1) / 2, [0.05, 0.05, 0.055]));
-  edges.push(box(0.03, 0.025, 0.14, (s.W / 2) * bodyK(s, y1 - 0.12) + 0.02, y1 - 0.12, z0 + 0.22, [0.04, 0.04, 0.045]));
+  edges.push(box(0.03, 0.025, 0.14, bodyHalfX(s, y1 - 0.12, z0 + 0.22) + 0.02, y1 - 0.12, z0 + 0.22, [0.04, 0.04, 0.045]));
   // window frame (painted) + glass pane, tilted with the greenhouse
   const quad = (xa, xb, ya, yb, za, zb, out) => {
     const p = [xa, ya, za, xa, ya, zb, xb, yb, zb, xb, yb, za];
@@ -396,7 +551,7 @@ export function buildDoorParts(s) {
     const ip = [], ic = [], ii = [];
     for (let j = 0; j <= NY; j++) for (let i = 0; i <= NZ; i++) {
       const y = y0 + (y1 - y0) * (j / NY), z = z0 + (z1 - z0) * (i / NZ);
-      ip.push((s.W / 2) * bodyK(s, y) - 0.035, y, z);
+      ip.push(bodyHalfX(s, y, z) - 0.035, y, z);
       const insert = y > hipY + 0.02 && y < y1 - 0.06;
       const c = insert ? STITCH : DASH;
       ic.push(c[0], c[1], c[2]);
@@ -412,7 +567,7 @@ export function buildDoorParts(s) {
     g.computeVertexNormals();
     if (g.attributes.normal.getX(0) > 0) { const ia = g.index.array; for (let t = 0; t < ia.length; t += 3) { const tmp = ia[t + 1]; ia[t + 1] = ia[t + 2]; ia[t + 2] = tmp; } g.computeVertexNormals(); }
     inn.push(g.toNonIndexed());
-    const xi = (s.W / 2) * bodyK(s, hipY + 0.12) - 0.09;
+    const xi = bodyHalfX(s, hipY + 0.12, (z0 + z1) / 2) - 0.09;
     inn.push(box(0.09, 0.06, (z1 - z0) * 0.62, xi, hipY + 0.12, (z0 + z1) / 2 - 0.04, SEATC));
     inn.push(box(0.03, 0.04, 0.14, xi + 0.015, hipY + 0.3, z1 - 0.22, ACC));
     inn.push(box(0.03, 0.16, (z1 - z0) * 0.55, xi + 0.035, y0 + 0.16, (z0 + z1) / 2, CARPET));
@@ -421,7 +576,7 @@ export function buildDoorParts(s) {
   const doorIn = mergeGeometries(inn, false);
 
   // door jamb: thin dark frame round the aperture, drawn while the door is open
-  const xb0 = (s.W / 2) * bodyK(s, y0), xb1 = (s.W / 2) * bodyK(s, y1);
+  const xb0 = bodyHalfX(s, y0, (z0 + z1) / 2), xb1 = bodyHalfX(s, y1, (z0 + z1) / 2);
   const JC = [0.03, 0.03, 0.034];
   const jamb = mergeGeometries([
     box(0.1, 0.03, z1 - z0, xb0 - 0.05, y0 + 0.01, (z0 + z1) / 2, [0.12, 0.12, 0.13]),

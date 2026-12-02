@@ -8,7 +8,7 @@ import { VTYPES, PAINTS, SPORTS_PAINTS } from './specs.js';
 import { buildVehicleModel, wheelGeometries, buildDoorParts, driverBustGeometries } from './models.js';
 import { Vehicle, collideBox, collideCyl, collideVehicles } from './vehicle.js';
 import { DENT_PARS, DENT_MAIN, BUMPER_MAIN, GLASS_VERT, DENT_FRAG_PARS, dentFrag } from './carshaders.js';
-import { ModelTier } from './carmodels.js';
+import { ModelTier, lodFade, lodDiscard } from './carmodels.js';
 import { makeBlobTexture, makeGlowTexture } from '../world/textures.js';
 import { groundHeight, SEA_LEVEL } from '../world/layout.js';
 import { pick, clamp } from '../core/math.js';
@@ -18,17 +18,22 @@ const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _q = new THREE.Quater
 const _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _c = new THREE.Color();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
-function lightMaterial(isBar) {
+// (lamps: on the procedural bodies, or with near set the textured models' taxi sign, which take part in the LOD
+// cross-fade from opposite sides; the police light bar stays in both drawings)
+function lightMaterial(isBar, near = false) {
   const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {}]);
   const m = new THREE.ShaderMaterial({
     uniforms, fog: true,
     vertexShader: /* glsl */`
       attribute vec3 aCol;
       attribute ${isBar ? 'vec2' : 'vec3'} aLight;
+      ${isBar ? '' : 'attribute float aFade;'}
       uniform float uTime;
       varying vec3 vC;
       varying vec3 vWP;
+      varying float vFade;
       void main(){
+        vFade = ${isBar ? '0.0' : 'aFade'};
         float inten;
         ${isBar ? `
           float left = step(position.x, 0.0);
@@ -56,8 +61,12 @@ function lightMaterial(isBar) {
     fragmentShader: /* glsl */`
       varying vec3 vC;
       varying vec3 vWP;
+      varying float vFade;
       ${GLSL_FOG_FN}
-      void main(){ float f = fogFactorAt(vWP); gl_FragColor = vec4(mix(vC, fogColorAt(vWP), f), 1.0); }`,
+      void main(){
+        ${lodDiscard(!near)}
+        float f = fogFactorAt(vWP); gl_FragColor = vec4(mix(vC, fogColorAt(vWP), f), 1.0);
+      }`,
   });
   m.onBeforeCompile = (sh) => { for (const k in ATMO) sh.uniforms[k] = ATMO[k]; };
   return m;
@@ -95,6 +104,7 @@ function dentMat(base, key, dim, kind) {
       .replace('#include <project_vertex>', '#include <project_vertex>\n' + GLASS_VERT);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLoc;\n' + DENT_FRAG_PARS);
     dentFrag(sh, kind);
+    lodFade(sh, true);
   });
 }
 
@@ -212,6 +222,7 @@ function apertureMat(base, ap, key, dim, kind) {
           bool inWin = vLoc.z > uWin.x && vLoc.z < uWin.y && vLoc.y > uWin.z && vLoc.y < uWin.w;
           if (inDoor || inWin) discard;
         }`);
+    lodFade(sh, true);
   });
 }
 
@@ -274,17 +285,22 @@ export class Fleet {
     this.scene = scene;
     this.paintMat = atmoMat(new THREE.MeshPhysicalMaterial({ vertexColors: true, metalness: 0.42, roughness: 0.34, clearcoat: 1.0, clearcoatRoughness: 0.06 }), 'paint');
     this.glassMat = atmoMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(0.035, 0.045, 0.055), metalness: 0.5, roughness: 0.04, transparent: true, opacity: 0.87, side: THREE.DoubleSide }), 'glass');
-    this.cabinMat = atmoMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04 }), 'cabin', (sh) => {
+    // (the procedural bodies' own materials all take part in the LOD cross-fade, as its far side: every geometry
+    // drawn with them carries its type's aFade, and their program keys are their own)
+    const far = (sh) => lodFade(sh, true);
+    this.cabinMat = atmoMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04 }), 'cabinF', (sh) => {
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float uNight;')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * mix(0.2, 0.08, uNight);');
+      lodFade(sh, true);
     });
-    this.glowMat = atmoMat(new THREE.MeshBasicMaterial({ vertexColors: true }), 'glow');
+    this.glowMat = atmoMat(new THREE.MeshBasicMaterial({ vertexColors: true }), 'glowF', far);
     this.drivers = new DriverPool(scene);
     this.openMat = atmoMat(new THREE.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 'opening');
-    this.interiorMat = atmoMat(new THREE.MeshStandardMaterial({ color: 0x77756f, roughness: 0.92, side: THREE.BackSide }), 'interior');
+    this.interiorMat = atmoMat(new THREE.MeshStandardMaterial({ color: 0x77756f, roughness: 0.92, side: THREE.BackSide }), 'interiorF', far);
     this.trimMat = atmoMat(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.25, roughness: 0.55 }), 'trim');
     this.lightMat = lightMaterial(false);
+    this.lightMatNear = lightMaterial(false, true);
     this.barMat = lightMaterial(true);
     this.types = {};
     for (const id of Object.keys(VTYPES)) {
@@ -316,6 +332,11 @@ export class Fleet {
       t.dmgAttr = dmgA();
       const giveDmg = (g) => { if (!g) return; t.dentAttrs.forEach((a, k) => g.setAttribute(['aDentA', 'aDentB', 'aDentC'][k], a)); g.setAttribute('aDmg', t.dmgAttr); };
       for (const g of [model.paint, model.glass, model.trim, dp0.door, dp0.doorR, dp0.glass, dp0.glassR, model.turret && model.turret.geo]) giveDmg(g);
+      // LOD cross-fade (how much of each car this drawing leaves to its textured model; 0 for the types without one)
+      t.fadeAttr = new THREE.InstancedBufferAttribute(new Float32Array(CAP), 1);
+      t.fadeAttr.setUsage(THREE.DynamicDrawUsage);
+      for (const g of [model.paint, model.glass, model.trim, model.lights, model.turret && model.turret.geo, dp0.interior, dp0.cabin, dp0.glow,
+        dp0.door, dp0.doorR, dp0.glass, dp0.glassR, dp0.opening, dp0.openingR, dp0.doorIn, dp0.doorInR, dp0.wheel]) if (g) g.setAttribute('aFade', t.fadeAttr);
       const dim = new THREE.Vector4(spec.W / 2, spec.L / 2, spec.gc || 0.15, 0);
       t.paintMat = apertureMat(new THREE.MeshPhysicalMaterial({ vertexColors: true, metalness: 0.42, roughness: 0.34, clearcoat: 1.0, clearcoatRoughness: 0.06 }), dp0.ap, 'paintAp', dim, 'paint');
       t.glassMat = apertureMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(0.035, 0.045, 0.055), metalness: 0.5, roughness: 0.04, transparent: true, opacity: 0.87, side: THREE.DoubleSide }), dp0.ap, 'glassAp', dim, 'glass');
@@ -332,6 +353,10 @@ export class Fleet {
       mk('trim', model.trim, t.trimMatD, true);
       const dp = dp0;
       t.doorParts = dp;
+      // the procedural steering wheel's rim (a torus, tilted about x and turned about its own axis) for the driver's
+      // hands; the textured models bring their own (attachModels)
+      const wp = dp.wheelPos;
+      dp.rim = wp && wp.y > -1 ? { c: [wp.x, wp.y, wp.z], a: [0, -Math.sin(wp.tilt), Math.cos(wp.tilt)], r: 0.175 } : null;
       fixWinding(dp.glass); fixWinding(dp.glassR);
       mk('interior', dp.interior, this.interiorMat, false);
       mk('cabin', dp.cabin, this.cabinMat, false);
@@ -379,8 +404,11 @@ export class Fleet {
     // shared wheels
     const wg = wheelGeometries();
     const WC = CAP * 4 * 6;
-    this.tires = new THREE.InstancedMesh(wg.tire, atmoMat(new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.92 })), WC);
-    this.rims = new THREE.InstancedMesh(wg.rim, withLamps(atmoMat(new THREE.MeshStandardMaterial({ color: 0xb8bcc2, metalness: 1.0, roughness: 0.28 }), 'rim'), 0.2, 0.1), WC);
+    this.wheelFade = new THREE.InstancedBufferAttribute(new Float32Array(WC), 1);
+    this.wheelFade.setUsage(THREE.DynamicDrawUsage);
+    wg.tire.setAttribute('aFade', this.wheelFade); wg.rim.setAttribute('aFade', this.wheelFade);
+    this.tires = new THREE.InstancedMesh(wg.tire, atmoMat(new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.92 }), 'tireF', far), WC);
+    this.rims = new THREE.InstancedMesh(wg.rim, withLamps(atmoMat(new THREE.MeshStandardMaterial({ color: 0xb8bcc2, metalness: 1.0, roughness: 0.28 }), 'rimF', far), 0.2, 0.1), WC);
     for (const m of [this.tires, this.rims]) { m.count = 0; m.frustumCulled = false; m.castShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); }
     // blob shadows + headlight beams
     const MAXV = CAP * 6;
@@ -429,7 +457,7 @@ export class Fleet {
     const v = new Vehicle(typeId, x, z, heading, col);
     v.doorL = 0; v.doorTarget = 0; v.doorR = 0; v.doorRTarget = 0;
     v.look = { shirt: new THREE.Color().setHSL(Math.random(), 0.45, 0.25 + Math.random() * 0.3), skin: new THREE.Color(['#e8b896', '#c98f68', '#8d5b3c', '#5c3a24', '#f0cfb2'][Math.floor(Math.random() * 5)]) };
-    v.seat = t.doorParts.seat; v.doorPoint = t.doorParts.doorPoint;
+    v.seat = t.doorParts.seat; v.doorPoint = t.doorParts.doorPoint; v.rim = t.doorParts.rim;
     v.slot = t.list.length;
     t.list.push(v);
     G.vehicles.push(v);
@@ -443,11 +471,12 @@ export class Fleet {
     for (const id in this.types) {
       const t = this.types[id], mdl = t.spec.model && models[t.spec.model];
       if (!mdl || t.tier) continue;
-      t.tier = new ModelTier(this.scene, t, mdl, { cap: CAP, lightMat: this.lightMat });
+      t.tier = new ModelTier(this.scene, t, mdl, { cap: CAP, lightMat: this.lightMatNear });
       // the driver sits in the model's seat and gets in at its door (the far stand-in is close enough)
       t.doorParts.seat = mdl.meta.seat;
       t.doorParts.doorPoint = mdl.meta.doorPoint;
-      for (const v of t.list) { v.seat = mdl.meta.seat; v.doorPoint = mdl.meta.doorPoint; }
+      t.doorParts.rim = mdl.rim;
+      for (const v of t.list) { v.seat = mdl.meta.seat; v.doorPoint = mdl.meta.doorPoint; v.rim = mdl.rim; }
       if (G.probe) for (const [m, k] of t.tier.probeMats()) G.probe.use(m, k);
     }
   }
@@ -514,6 +543,7 @@ export class Fleet {
       }
     }
     this.debris.update(dt);
+    for (const id in this.types) { const tr = this.types[id].tier; if (tr) tr.updateBits(dt); }
     // damage effects
     for (const v of vs) {
       v.age += dt;
@@ -568,6 +598,12 @@ export class Fleet {
     let player = null;
     let nearestCop = null, ncd = 1e9;
     const lod = (G.q && G.q.carLod) || 60, lod2 = lod * lod;
+    // (the LOD cross-fade runs on real time: paused for photo mode, a car caught halfway would stay dithered)
+    const fadeStep = Math.min(0.1, G.rawDt || dt) * 3;
+    // (and a camera cut, a jump of more than 8 m in a frame, or lodSnap set, switches every car at once)
+    const cut = this.lodSnap || !this._camP || this._camP.distanceToSquared(camera.position) > 64;
+    this.lodSnap = false;
+    (this._camP || (this._camP = new THREE.Vector3())).copy(camera.position);
     camera.updateMatrixWorld();
     _fr.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const id in this.types) {
@@ -583,18 +619,29 @@ export class Fleet {
         _p.set(v.x, y, v.z);
         _m.compose(_p, _q, _s);
         // textured model when near the camera and on screen (or close enough for its shadow to matter), else the
-        // procedural body; the procedural instances of model-drawn cars collapse to nothing
-        let near = false;
+        // procedural body; the procedural instances of model-drawn cars collapse to nothing. Crossing the switch
+        // distance on screen, a car fades from one to the other in a third of a second (v.lodT: 0 procedural .. 1
+        // model, both drawn in between, see lodFade), and a model stays one until 8% farther out, so a car on the
+        // line doesn't keep fading back and forth; off screen, or coming onto it, it switches at once
+        let f = 0;
         if (tier) {
           const dx = v.x - cx, dz = v.z - cz, d2 = dx * dx + dz * dz;
-          if (d2 < 225) near = true;
-          else if (d2 < lod2) { _sph.center.set(v.x, y + 0.8, v.z); _sph.radius = v.halfL + 0.8; near = _fr.intersectsSphere(_sph); }
+          const lim = v.lodT > 0 ? lod2 * 1.17 : lod2;
+          let vis = false;
+          if (d2 < lim * 1.5) { _sph.center.set(v.x, y + 0.8, v.z); _sph.radius = v.halfL + 0.8; vis = _fr.intersectsSphere(_sph); }
+          const want = d2 < 225 || (vis && d2 < lim) ? 1 : 0;
+          if (!cut && vis && v.lodVis && v.lodT !== undefined) v.lodT = want ? Math.min(1, v.lodT + fadeStep) : Math.max(0, v.lodT - fadeStep);
+          else v.lodT = want;
+          v.lodVis = vis;
           // (a full tier would drop the car altogether: past its capacity the procedural body stays)
-          if (near && tier.n >= tier.cap) near = false;
+          if (v.lodT > 0 && tier.n >= tier.cap) v.lodT = 0;
+          f = v.lodT;
         }
+        const drawP = f < 1, near = f > 0;
+        t.fadeAttr.setX(i, f);
         // (the police light bar stays: it sits on the fitted roof line, which is the model's)
-        for (const k in t.meshes) t.meshes[k].setMatrixAt(i, near && k !== 'bar' ? ZERO : _m);
-        if (near) { for (const dm of t.doorSet) dm.setMatrixAt(i, ZERO); }
+        for (const k in t.meshes) t.meshes[k].setMatrixAt(i, !drawP && k !== 'bar' ? ZERO : _m);
+        if (!drawP) { for (const dm of t.doorSet) dm.setMatrixAt(i, ZERO); }
         else {
           const h = t.doorParts.hinge, ang = (v.doorL || 0) * 1.15;
           _dm.makeTranslation(h.x, 0, h.z).multiply(_dr.makeRotationY(-ang)).multiply(_dt.makeTranslation(-h.x, 0, -h.z));
@@ -649,12 +696,13 @@ export class Fleet {
         if (t.barAttr) t.barAttr.setXY(i, v.siren ? 1 : 0, 0);
         if (near) {
           _L[0] = front; _L[1] = rear; _L[2] = signal; _L[3] = v.destroyed || v.lightsBrokenR || !v.reversing ? 0 : 4.5;
-          tier.add(v, _m, _L);
+          tier.add(v, _m, _L, 1 - f);
         }
         // wheels (model-drawn cars bring their own)
         const spec = v.spec;
-        if (!near) for (const w of t.model.wheels) {
+        if (drawP) for (const w of t.model.wheels) {
           if (wi >= this.tires.instanceMatrix.count) break;
+          this.wheelFade.setX(wi, f);
           _m2.identity();
           const steer = w.front ? v.steer : 0;
           _e.set(0, steer, 0); _q.setFromEuler(_e);
@@ -714,7 +762,7 @@ export class Fleet {
       }
       for (const m of t.doorSet) { m.count = list.length; m.instanceMatrix.needsUpdate = true; m.visible = list.length > 0; }
       for (const k in t.meshes) t.meshes[k].visible = list.length > 0;
-      t.doorAttr.needsUpdate = true;
+      t.doorAttr.needsUpdate = true; t.fadeAttr.needsUpdate = true;
       for (const a of t.dentAttrs) a.needsUpdate = true;
       t.dmgAttr.needsUpdate = true;
       if (t.turret) { t.turret.count = list.length; t.turret.instanceMatrix.needsUpdate = true; }
@@ -725,7 +773,7 @@ export class Fleet {
     this.bustT.count = bustN; this.bustH.count = bustN;
     for (const m of [this.bustT, this.bustH]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
     this.tires.count = wi; this.rims.count = wi;
-    this.tires.instanceMatrix.needsUpdate = true; this.rims.instanceMatrix.needsUpdate = true;
+    this.tires.instanceMatrix.needsUpdate = true; this.rims.instanceMatrix.needsUpdate = true; this.wheelFade.needsUpdate = true;
     this.blobs.count = bi; this.blobs.instanceMatrix.needsUpdate = true;
     this.beams.count = beam; this.beams.instanceMatrix.needsUpdate = true;
     if (this.beams.instanceColor) this.beams.instanceColor.needsUpdate = true;

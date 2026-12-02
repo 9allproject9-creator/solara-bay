@@ -492,7 +492,7 @@ export class RealBody {
     for (const [p, par] of PCHAIN) { const q = pw[p].copy(pb[p].quaternion); if (par) q.premultiply(pw[par]); }
     const n = this.n, T = this.T, F = this.F, Pp = this.P, bones = this.bones, acc = this.acc;
     const fists = (s.fightW || 0) > 0.3;
-    const gripR = this.grip = damp(this.grip, fists || (human.bones.haR && human.bones.haR.children.length) || (human.umbrella || 0) > 0.5 ? 1 : 0, 12, dt);
+    const gripR = this.grip = damp(this.grip, fists || (human.bones.haR && human.bones.haR.children.length) || (human.umbrella || 0) > 0.5 || (this.wheelW || 0) > 0.5 ? 1 : 0, 12, dt);
     const gripL = this.gripL = damp(this.gripL, fists || (human.ikL && human.ikL.w > 0.5) || (s.aimW > 0.5 && s.twoHand > 0.5) || (s.sitW > 0.5 && !Pm.bench) ? 1 : 0, 10, dt);
     const look = this.wUp > 0.01 ? s.look * this.wUp : 0;
     const upright = (1 - s.downW) * (1 - s.cowerW);
@@ -569,6 +569,10 @@ export class RealBody {
       else { this.locks[0].on = false; this.locks[1].on = false; this.locks[0].w = this.locks[1].w = 0; }
     } else this.gOff = damp(this.gOff, 0, 6, dt);
     if ((human.gunPose || human.ikL) && camD2 < 30 * 30) this.solveGun(human);
+    // driving: both hands on the steering wheel (eased in and out as the seat is taken and left)
+    this.wheelW = damp(this.wheelW || 0, Pm.wheel && s.sitW > 0.5 && !Pm.bench ? 1 : 0, 8, dt);
+    if (Pm.wheel) this.wheel = Pm.wheel;
+    if (this.wheelW > 0.01 && this.wheel && !human.gunPose && !human.ikL && camD2 < 30 * 30) this.solveWheel(human, this.wheel, this.wheelW);
     // an umbrella in the rain (peds.js sets human.umbrella 0..1)
     const filming = (human.film || 0) > 0.01 && !human.gunPose && !human.ikL;
     if (filming) this.solveFilm(human, human.film);
@@ -744,6 +748,44 @@ export class RealBody {
     this.solveArm(iLU, iLE, iLH, tgt, poleL, Math.min(1, ik.w), null);
   }
 
+  // driving: the palms on the steering wheel's rim a little above a quarter to three, turning with the wheel up to
+  // 70 degrees either way and then letting it slide round under them. wh: the rim's centre and column axis (forward)
+  // in the body's own frame, in metres, its radius, and the wheel's turn about the column.
+  solveWheel(human, wh, w) {
+    const av = this.av, F = this.F, P = this.P, bones = this.bones, ix = av.index;
+    const iRU = ix.Bip01_R_UpperArm, iRE = ix.Bip01_R_Forearm, iRH = ix.Bip01_R_Hand;
+    const iLU = ix.Bip01_L_UpperArm, iLE = ix.Bip01_L_Forearm, iLH = ix.Bip01_L_Hand, iHead = ix.Bip01_Head;
+    if ([iRU, iRE, iRH, iLU, iLE, iLH, iHead].some((i) => i === undefined)) return;
+    if (av.parent[iRH] !== iRE || av.parent[iRE] !== iRU || av.parent[iLH] !== iLE || av.parent[iLE] !== iLU) return;
+    if (!this.armIx) {
+      const set = new Set();
+      for (const i0 of [iRH, iLH, iHead]) { let i = i0; while (i > 0) { set.add(i); i = av.parent[i]; } }
+      this.armIx = [...set].sort((a, b) => a - b);
+    }
+    if (this.palm === undefined) { const f2 = ix.Bip01_L_Finger2; this.palm = f2 !== undefined ? av.bindP[f2].length() * 0.65 : 0.07 / av.unit; }
+    P[0].copy(bones[0].position);
+    for (const i of this.armIx) { const pi = av.parent[i]; P[i].copy(av.bindP[i]).applyQuaternion(F[pi]).add(P[pi]); }
+    const inv = _m.copy(bones[0].parent.matrixWorld).invert(), rmw = human.root.matrixWorld;
+    const up = _b2.set(0, 1, 0).transformDirection(rmw).transformDirection(inv);
+    const left = _b3.set(1, 0, 0).transformDirection(rmw).transformDirection(inv);
+    // the rim's own axes: l toward the driver's left and u up the wheel, both across the column; a turn about the
+    // column carries a point at angle phi (from l toward u) to phi + turn
+    const A = _w1.copy(wh.a).normalize();
+    const l = _w2.set(1, 0, 0).addScaledVector(A, -A.x).normalize();
+    const u = _w3.crossVectors(A, l);
+    const k = 1 / human.root.scale.x, turn = clamp(wh.turn, -1.2, 1.2);
+    for (let side = 0; side < 2; side++) {
+      const phi = (side ? Math.PI - 0.2 : 0.2) + turn, c = Math.cos(phi) * wh.r, sn = Math.sin(phi) * wh.r;
+      const tgt = _w4.copy(wh.c).addScaledVector(l, c).addScaledVector(u, sn).multiplyScalar(k).applyMatrix4(rmw).applyMatrix4(inv);
+      const iU = side ? iRU : iLU, iE = side ? iRE : iLE, iH = side ? iRH : iLH;
+      // (the palm on the rim: the wrist stops a hand's length short of it, toward the shoulder; the elbows hang
+      // down and a little out)
+      tgt.addScaledVector(_w5.copy(tgt).sub(P[iU]).normalize(), -this.palm);
+      const pole = _g10.copy(up).multiplyScalar(-0.8).addScaledVector(left, side ? -0.5 : 0.5);
+      this.solveArm(iU, iE, iH, tgt, pole, w, null);
+    }
+  }
+
   // two-bone arm IK: wrist to target (law of cosines), elbow bent toward the pole direction; the hand takes the
   // given root-space rotation, or keeps its bend at the wrist. w blends from the current pose.
   solveArm(iU, iE, iH, target, poleDir, w, handQ) {
@@ -872,4 +914,5 @@ const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THRE
 const V = () => new THREE.Vector3();
 const _b1 = V(), _b2 = V(), _b3 = V(), _g1 = V(), _g2 = V(), _g3 = V(), _g4 = V(), _g5 = V(), _g6 = V(), _g7 = V(), _g8 = V(), _g9 = V(), _g10 = V();
 const _a1 = V(), _a2 = V(), _a3 = V(), _a4 = V(), _a5 = V(), _a6 = V();
+const _w1 = V(), _w2 = V(), _w3 = V(), _w4 = V(), _w5 = V();
 const _gm = new THREE.Matrix4(), _gq = new THREE.Quaternion(), _g9q = new THREE.Quaternion();

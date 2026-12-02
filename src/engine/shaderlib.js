@@ -249,11 +249,15 @@ vec3 wetReflect(vec3 wp){
 // windshield it takes the shape of the facets and blooms into a glowing square. Give the light a size instead: the
 // direct lights see at least roughness ATMO.uGlint (a little by day, a lot at night, when the "moonlight" stands
 // for the whole night sky), while the reflections of the probe keep the material's own roughness.
+// Even so, the sun's highlight on chrome (a wiper, a window strip) or clear coat stays at radiance ~1000 over many
+// pixels, and the bloom turns it into a glowing lamp (one sat on the sports car's dash). Direct highlights stop at
+// ATMO.uSpecMax: still far above white, so a glint still sparkles, with a small halo.
 ATMO.uGlint = { value: 0.12 };
+ATMO.uSpecMax = { value: 12 };
 export function softGlints(sh) {
   if (sh.fragmentShader.includes('sgRough')) return;
   sh.fragmentShader = sh.fragmentShader
-    .replace('#include <common>', '#include <common>\nuniform float uGlint;')
+    .replace('#include <common>', '#include <common>\nuniform float uGlint;\nuniform float uSpecMax;')
     .replace('#include <lights_fragment_begin>', `
       float sgRough = material.roughness;
       material.roughness = max(material.roughness, uGlint);
@@ -263,8 +267,10 @@ export function softGlints(sh) {
       #endif
       #include <lights_fragment_begin>
       material.roughness = sgRough;
+      reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(uSpecMax));
       #ifdef USE_CLEARCOAT
         material.clearcoatRoughness = sgRoughCc;
+        clearcoatSpecularDirect = min(clearcoatSpecularDirect, vec3(uSpecMax));
       #endif`);
 }
 

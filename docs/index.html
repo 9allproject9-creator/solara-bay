@@ -964,9 +964,10 @@ vec3 wetReflect(vec3 wp){
 `
 );
 ATMO.uGlint = { value: 0.12 };
+ATMO.uSpecMax = { value: 12 };
 function softGlints(sh) {
   if (sh.fragmentShader.includes("sgRough")) return;
-  sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uGlint;").replace("#include <lights_fragment_begin>", `
+  sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uGlint;\nuniform float uSpecMax;").replace("#include <lights_fragment_begin>", `
       float sgRough = material.roughness;
       material.roughness = max(material.roughness, uGlint);
       #ifdef USE_CLEARCOAT
@@ -975,8 +976,10 @@ function softGlints(sh) {
       #endif
       #include <lights_fragment_begin>
       material.roughness = sgRough;
+      reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(uSpecMax));
       #ifdef USE_CLEARCOAT
         material.clearcoatRoughness = sgRoughCc;
+        clearcoatSpecularDirect = min(clearcoatSpecularDirect, vec3(uSpecMax));
       #endif`);
 }
 function withLamps(mat, kd, ks) {
@@ -7021,7 +7024,7 @@ var RealBody = class {
     }
     const n = this.n, T2 = this.T, F = this.F, Pp = this.P, bones = this.bones, acc = this.acc;
     const fists = (s.fightW || 0) > 0.3;
-    const gripR = this.grip = damp(this.grip, fists || human.bones.haR && human.bones.haR.children.length || (human.umbrella || 0) > 0.5 ? 1 : 0, 12, dt);
+    const gripR = this.grip = damp(this.grip, fists || human.bones.haR && human.bones.haR.children.length || (human.umbrella || 0) > 0.5 || (this.wheelW || 0) > 0.5 ? 1 : 0, 12, dt);
     const gripL = this.gripL = damp(this.gripL, fists || human.ikL && human.ikL.w > 0.5 || s.aimW > 0.5 && s.twoHand > 0.5 || s.sitW > 0.5 && !Pm.bench ? 1 : 0, 10, dt);
     const look = this.wUp > 0.01 ? s.look * this.wUp : 0;
     const upright = (1 - s.downW) * (1 - s.cowerW);
@@ -7096,6 +7099,9 @@ var RealBody = class {
       }
     } else this.gOff = damp(this.gOff, 0, 6, dt);
     if ((human.gunPose || human.ikL) && camD2 < 30 * 30) this.solveGun(human);
+    this.wheelW = damp(this.wheelW || 0, Pm.wheel && s.sitW > 0.5 && !Pm.bench ? 1 : 0, 8, dt);
+    if (Pm.wheel) this.wheel = Pm.wheel;
+    if (this.wheelW > 0.01 && this.wheel && !human.gunPose && !human.ikL && camD2 < 30 * 30) this.solveWheel(human, this.wheel, this.wheelW);
     const filming = (human.film || 0) > 0.01 && !human.gunPose && !human.ikL;
     if (filming) this.solveFilm(human, human.film);
     else if (this.phoneMesh) this.phoneMesh.visible = false;
@@ -7304,6 +7310,51 @@ var RealBody = class {
     } else poleL.addScaledVector(fwd, -0.3);
     this.solveArm(iLU, iLE, iLH, tgt, poleL, Math.min(1, ik.w), null);
   }
+  // driving: the palms on the steering wheel's rim a little above a quarter to three, turning with the wheel up to
+  // 70 degrees either way and then letting it slide round under them. wh: the rim's centre and column axis (forward)
+  // in the body's own frame, in metres, its radius, and the wheel's turn about the column.
+  solveWheel(human, wh, w) {
+    const av = this.av, F = this.F, P2 = this.P, bones = this.bones, ix = av.index;
+    const iRU = ix.Bip01_R_UpperArm, iRE = ix.Bip01_R_Forearm, iRH = ix.Bip01_R_Hand;
+    const iLU = ix.Bip01_L_UpperArm, iLE = ix.Bip01_L_Forearm, iLH = ix.Bip01_L_Hand, iHead = ix.Bip01_Head;
+    if ([iRU, iRE, iRH, iLU, iLE, iLH, iHead].some((i) => i === void 0)) return;
+    if (av.parent[iRH] !== iRE || av.parent[iRE] !== iRU || av.parent[iLH] !== iLE || av.parent[iLE] !== iLU) return;
+    if (!this.armIx) {
+      const set = /* @__PURE__ */ new Set();
+      for (const i0 of [iRH, iLH, iHead]) {
+        let i = i0;
+        while (i > 0) {
+          set.add(i);
+          i = av.parent[i];
+        }
+      }
+      this.armIx = [...set].sort((a, b) => a - b);
+    }
+    if (this.palm === void 0) {
+      const f2 = ix.Bip01_L_Finger2;
+      this.palm = f2 !== void 0 ? av.bindP[f2].length() * 0.65 : 0.07 / av.unit;
+    }
+    P2[0].copy(bones[0].position);
+    for (const i of this.armIx) {
+      const pi = av.parent[i];
+      P2[i].copy(av.bindP[i]).applyQuaternion(F[pi]).add(P2[pi]);
+    }
+    const inv = _m3.copy(bones[0].parent.matrixWorld).invert(), rmw = human.root.matrixWorld;
+    const up = _b2.set(0, 1, 0).transformDirection(rmw).transformDirection(inv);
+    const left = _b3.set(1, 0, 0).transformDirection(rmw).transformDirection(inv);
+    const A = _w1.copy(wh.a).normalize();
+    const l = _w2.set(1, 0, 0).addScaledVector(A, -A.x).normalize();
+    const u = _w3.crossVectors(A, l);
+    const k = 1 / human.root.scale.x, turn = clamp(wh.turn, -1.2, 1.2);
+    for (let side = 0; side < 2; side++) {
+      const phi = (side ? Math.PI - 0.2 : 0.2) + turn, c = Math.cos(phi) * wh.r, sn = Math.sin(phi) * wh.r;
+      const tgt = _w4.copy(wh.c).addScaledVector(l, c).addScaledVector(u, sn).multiplyScalar(k).applyMatrix4(rmw).applyMatrix4(inv);
+      const iU = side ? iRU : iLU, iE = side ? iRE : iLE, iH = side ? iRH : iLH;
+      tgt.addScaledVector(_w5.copy(tgt).sub(P2[iU]).normalize(), -this.palm);
+      const pole = _g10.copy(up).multiplyScalar(-0.8).addScaledVector(left, side ? -0.5 : 0.5);
+      this.solveArm(iU, iE, iH, tgt, pole, w, null);
+    }
+  }
   // two-bone arm IK: wrist to target (law of cosines), elbow bent toward the pole direction; the hand takes the
   // given root-space rotation, or keeps its bend at the wrist. w blends from the current pose.
   solveArm(iU, iE, iH, target, poleDir, w, handQ) {
@@ -7460,6 +7511,11 @@ var _a3 = V();
 var _a4 = V();
 var _a5 = V();
 var _a6 = V();
+var _w1 = V();
+var _w2 = V();
+var _w3 = V();
+var _w4 = V();
+var _w5 = V();
 var _gm = new THREE12.Matrix4();
 var _gq = new THREE12.Quaternion();
 var _g9q = new THREE12.Quaternion();
@@ -17391,7 +17447,7 @@ function buildDoorParts(s) {
   })], false);
   const SEATC = { sports: [0.05, 0.05, 0.055], super: [0.34, 0.05, 0.04], muscle: [0.07, 0.065, 0.06], sedan: [0.46, 0.39, 0.31], compact: [0.17, 0.18, 0.2], taxi: [0.09, 0.09, 0.09], police: [0.07, 0.07, 0.08], suv: [0.33, 0.29, 0.25], pickup: [0.24, 0.21, 0.18], van: [0.2, 0.21, 0.22], army: [0.2, 0.22, 0.13] }[s.id] || [0.15, 0.15, 0.16];
   const STITCH = SEATC.map((c) => c * 0.72);
-  const DASH = [0.04, 0.04, 0.045], CARPET = [0.045, 0.045, 0.05], SOFT = [0.11, 0.11, 0.12];
+  const DASH2 = [0.04, 0.04, 0.045], CARPET = [0.045, 0.045, 0.05], SOFT = [0.11, 0.11, 0.12];
   const ACC = s.id === "sedan" || s.id === "suv" ? [0.33, 0.19, 0.09] : [0.42, 0.43, 0.46];
   const hipY = Math.min(s.beltF - 0.33, s.roofY - 0.9);
   const seatZ = cabinLayout(s).seatZ;
@@ -17402,7 +17458,7 @@ function buildDoorParts(s) {
       const y = y0 + (y1 - y0) * (j / NY), z = z0 + (z1 - z0) * (i / NZ);
       ip.push(bodyHalfX(s, y, z) - 0.035, y, z);
       const insert = y > hipY + 0.02 && y < y1 - 0.06;
-      const c = insert ? STITCH : DASH;
+      const c = insert ? STITCH : DASH2;
       ic.push(c[0], c[1], c[2]);
     }
     for (let j = 0; j < NY; j++) for (let i = 0; i < NZ; i++) {
@@ -17471,24 +17527,24 @@ function buildDoorParts(s) {
     const rbh = Math.max(0.3, Math.min(0.58, s.roofY - seatTop - 0.25));
     B(rw, rbh, 0.12, 0, seatTop + rbh / 2, rearZ - 0.3, SEATC, -0.2);
   }
-  B(inW, 0.04, 0.4, 0, s.beltR - 0.02, zBack + 0.18, DASH);
+  B(inW, 0.04, 0.4, 0, s.beltR - 0.02, zBack + 0.18, DASH2);
   B(inW, Math.max(0.05, s.beltR - floorY), 0.04, 0, (s.beltR + floorY) / 2, zBack, CARPET);
   const dashTop = s.beltF - 0.03, dashD = Math.max(0.3, Math.min(0.55, (zFront - seatZ) * 0.5));
-  B(inW + 0.02, 0.26, dashD, 0, dashTop - 0.13, zFront - dashD / 2, DASH);
-  B(inW, 0.32, 0.22, 0, dashTop - 0.42, zFront - 0.11, DASH);
+  B(inW + 0.02, 0.26, dashD, 0, dashTop - 0.13, zFront - dashD / 2, DASH2);
+  B(inW, 0.32, 0.22, 0, dashTop - 0.42, zFront - 0.11, DASH2);
   B(inW - 0.1, 0.03, 0.04, 0, dashTop - 0.1, zFront - dashD - 0.01, ACC);
   B(0.44, 0.09, 0.2, sx, dashTop + 0.03, zFront - dashD + 0.06, SOFT);
-  B(0.3, 0.36, 0.12, 0, dashTop - 0.22, zFront - dashD - 0.02, DASH);
+  B(0.3, 0.36, 0.12, 0, dashTop - 0.22, zFront - dashD - 0.02, DASH2);
   const conL = Math.max(0.3, zFront - dashD - (seatZ - 0.25));
-  B(0.22, Math.max(0.05, seatTop - floorY + 0.05), conL, 0, (seatTop + floorY) / 2 + 0.02, (zFront - dashD + seatZ - 0.25) / 2, DASH);
+  B(0.22, Math.max(0.05, seatTop - floorY + 0.05), conL, 0, (seatTop + floorY) / 2 + 0.02, (zFront - dashD + seatZ - 0.25) / 2, DASH2);
   B(0.035, 0.12, 0.035, 0, seatTop + 0.1, seatZ + 0.22, [0.1, 0.1, 0.11]);
   B(0.06, 0.05, 0.07, 0, seatTop + 0.18, seatZ + 0.22, ACC);
   for (const x of [-0.42, -0.1, 0.1, 0.42]) B(0.12, 0.05, 0.02, x * inW / 1.2, dashTop - 0.06, zFront - dashD - 5e-3, [0.02, 0.02, 0.022]);
   B(0.3, 0.12, 0.02, -sx, dashTop - 0.2, zFront - dashD - 5e-3, [0.06, 0.06, 0.065]);
   const wheelPos = { x: sx, y: seatTop + 0.47, z: Math.min(seatZ + 0.42, zFront - dashD - 0.05), tilt: -0.42 };
-  cab.push(vcolor(new THREE21.CylinderGeometry(0.035, 0.045, 0.34, 8).rotateX(Math.PI / 2 + wheelPos.tilt).translate(sx, wheelPos.y - 0.05, wheelPos.z + 0.17), DASH));
+  cab.push(vcolor(new THREE21.CylinderGeometry(0.035, 0.045, 0.34, 8).rotateX(Math.PI / 2 + wheelPos.tilt).translate(sx, wheelPos.y - 0.05, wheelPos.z + 0.17), DASH2));
   const zq0 = zBack, zq1 = z0 - 0.02;
-  if (zq1 > zq0 + 0.1) for (const x of [1, -1]) B(0.04, Math.max(0.05, s.beltR - floorY), zq1 - zq0, x * (inW / 2 + 0.02), (s.beltR + floorY) / 2, (zq0 + zq1) / 2, DASH);
+  if (zq1 > zq0 + 0.1) for (const x of [1, -1]) B(0.04, Math.max(0.05, s.beltR - floorY), zq1 - zq0, x * (inW / 2 + 0.02), (s.beltR + floorY) / 2, (zq0 + zq1) / 2, DASH2);
   B(0.24, 0.07, 0.03, 0, s.roofY - 0.16, s.zWT - 0.06, [0.05, 0.05, 0.055]);
   const cabin = mergeGeometries4(cab, false);
   const gl = [];
@@ -17946,10 +18002,12 @@ var Vehicle = class {
         if (cr >= 0.85) {
           this[bk] = 2;
           if (G.fleet && G.fleet.debris) {
-            const [bx, bz] = this.local(0, fr ? L4 + 0.1 : -L4 - 0.1);
-            const out = fr ? 1 : -1;
-            const t = G.fleet.types[this.type], col = t && t.tier && this.paintCol ? this.paintCol : "#0b0b0d";
-            G.fleet.debris.spawn(bx, this.y + (this.spec.gc || 0.15) + 0.2, bz, this.vx * 0.6 + fx * out * 2.2, 2.4, this.vz * 0.6 + fz * out * 2.2, this.spec.W * 0.93, 0.22, 0.26, col, 40, this.heading + Math.PI / 2);
+            const out = fr ? 1 : -1, bvx = this.vx * 0.6 + fx * out * 2.2, bvz = this.vz * 0.6 + fz * out * 2.2;
+            const t = G.fleet.types[this.type];
+            if (!(t && t.tier && t.tier.dropBumper(this, fr, bvx, 2.4, bvz))) {
+              const [bx, bz] = this.local(0, fr ? L4 + 0.1 : -L4 - 0.1);
+              G.fleet.debris.spawn(bx, this.y + (this.spec.gc || 0.15) + 0.2, bz, bvx, 2.4, bvz, this.spec.W * 0.93, 0.22, 0.26, "#0b0b0d", 40, this.heading + Math.PI / 2);
+            }
           }
         } else this[bk] = Math.max(this[bk] || 0, Math.min(1, Math.max(0, (cr - 0.25) * 1.7)));
       }
@@ -18393,12 +18451,53 @@ bool carDoorPart() {
   return d || w;
 }`
 );
-var CAB = { uCabFill: { value: 0.5 }, day: 7, night: 0.15 };
+var CAB = { uCabFill: { value: 0.5 }, day: 7, night: 0.15, uDash: { value: 1 } };
 var INT_GAIN = 2.6;
+var INT_TINT = { shvan92: 0.55 };
+var DASH = {
+  ace11: { uv: [0.035, 0.315, 0.135, 0.38], t: [4e-3, 0.02, 10, 2], c: [0.035, 1] },
+  gallo99: { uv: [0.035, 0.315, 0.135, 0.38], t: [4e-3, 0.02, 10, 2], c: [0.035, 1] },
+  phoenix71: { uv: [0.318, 0.6, 0.418, 0.635], t: [0.12, 0.2, 0.34, 0.9], c: [0.3, 0] },
+  kiri86: { dial: [0.23, -0.04, 0.055, 0.046, 0.1] },
+  fair80: { dial: [0.23, -0.015, 0.097, 0.048, 0.105] },
+  shvan92: { dial: [0.23, -0.06, 0.052, 0.05, 0.115] },
+  urban10: { dial: [0.185, -0.01, -5e-3, 0.04, 0.07] }
+};
+var DIAL_FN = (
+  /* glsl */
+  `
+float dialMark(vec2 d, float R, float val, float aa) {
+  float r = length(d);
+  float ang = atan(-d.x, d.y);
+  float ring = 1.0 - smoothstep(0.0, aa, abs(r - R) - 0.0009);
+  float st = 4.712 / 16.0;
+  float arc = abs(fract(ang / st + 0.5) - 0.5) * st * r;
+  float tick = (1.0 - smoothstep(0.0, aa, arc - 0.0008)) * step(R - 0.0095, r) * step(r, R - 0.0015) * step(abs(ang), 2.37);
+  float na = mix(-2.356, 2.356, clamp(val, 0.0, 1.0));
+  vec2 nd = vec2(-sin(na), cos(na));
+  float along = dot(d, nd), across = abs(d.x * nd.y - d.y * nd.x);
+  float needle = (1.0 - smoothstep(0.0, aa, across - 0.001)) * step(-0.006, along) * step(along, R - 0.004);
+  float hub = 1.0 - smoothstep(0.0, aa, r - 0.0035);
+  float face = (1.0 - smoothstep(R - aa, R, r)) * 0.04;
+  return max(max(ring * 0.5, tick * 0.85), max(max(needle * 1.5, hub), face));
+}`
+);
+function lodDiscard(far) {
+  return `
+    if (vFade > 0.0) {
+      float lodN = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      if (${far ? "lodN >= 1.0 - vFade" : "lodN < vFade"}) discard;
+    }`;
+}
+function lodFade(sh, far) {
+  sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float aFade;\nvarying float vFade;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvFade = aFade;");
+  sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vFade;").replace("void main() {", "void main() {" + lodDiscard(far));
+}
 function carMat(base, key, u, o) {
   return atmoMat(base, key, (sh) => {
     Object.assign(sh.uniforms, u);
     if (o.fill) sh.uniforms.uCabFill = CAB.uCabFill;
+    if (o.dash) sh.uniforms.uDashK = CAB.uDash;
     let vp = "attribute vec4 aux;\nvarying float vAO;\nvarying vec3 vLoc;\nvarying vec3 vLocN;\n";
     let vm = "vAO = aux.x; vLoc = position; vLocN = normal;\n";
     let fp = "varying float vAO;\nvarying vec3 vLoc;\nvarying vec3 vLocN;\n", fm = "";
@@ -18423,7 +18522,13 @@ function carMat(base, key, u, o) {
       vm += LAMP_VERT;
       fp += "flat varying float vLampI;\nflat varying vec3 vLampT;\n";
     }
-    if (o.police) fp += "uniform vec4 uTone; uniform float uRoofY;\n";
+    if (o.dash) {
+      if (!o.lamp) vp += "attribute vec4 aLight;\n";
+      vp += "attribute vec2 aGauge;\nflat varying float vDashI;\nflat varying vec2 vGauge;\n";
+      vm += "vDashI = clamp((aLight.x - 0.6) / 8.4, 0.0, 1.0); vGauge = aGauge;\n";
+      fp += "flat varying float vDashI;\nflat varying vec2 vGauge;\nuniform vec3 uDashP; uniform vec4 uDashUV; uniform vec4 uDashT; uniform vec2 uDashC; uniform vec4 uDial; uniform float uDialDx; uniform float uDashK;\n" + DIAL_FN;
+    }
+    if (o.police) fp += "uniform vec4 uTone; uniform float uRoofY; uniform vec2 uCab;\n";
     if (o.fill) fp += "uniform float uCabFill;\n";
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n" + vp).replace("#include <begin_vertex>", "#include <begin_vertex>\n" + vm);
     if (o.dmg) {
@@ -18435,7 +18540,19 @@ function carMat(base, key, u, o) {
       {
         bool side = abs(vLocN.x) > 0.3 && vLoc.y > uTone.z && vLoc.y < uTone.w && vLoc.z > uTone.x && vLoc.z < uTone.y;
         bool roof = vLoc.y > uRoofY && vLocN.y > 0.5;
-        if (!(side || roof)) diffuseColor.rgb *= 0.035;
+        bool cab = vLoc.y > uTone.w && vLoc.z > uCab.x && vLoc.z < uCab.y;
+        if (!(side || roof || cab)) diffuseColor.rgb *= 0.035;
+      }`;
+    if (o.dash) col += `
+      float dashG = 0.0;
+      {
+        float dAA = length(fwidth(vLoc));
+        vec3 q = vLoc - uDashP;
+        if (uDial.w > 0.0 && abs(q.z - uDial.x) < 0.045 && normalize(vLocN).z < -0.8) {
+          dashG = max(dialMark(q.xy - vec2(uDial.y + uDialDx, uDial.z), uDial.w, vGauge.y, dAA),
+                      dialMark(q.xy - vec2(uDial.y - uDialDx, uDial.z), uDial.w, vGauge.x, dAA));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6), min(dashG, 1.0) * 0.8);
+        }
       }`;
     if (o.burnt) col += "\ndiffuseColor.rgb *= mix(1.0, 0.07, vBurnt);";
     let em = "";
@@ -18443,7 +18560,26 @@ function carMat(base, key, u, o) {
     if (o.lamp) em += "\ntotalEmissiveRadiance += diffuseColor.rgb * vLampT * vLampI;";
     if (o.fill) em += `
 totalEmissiveRadiance += min(diffuseColor.rgb * ${gain}, vec3(0.08)) * (1.0 - metalnessFactor) * uCabFill * (0.4 + 0.6 * vAO);`;
+    if (o.dash) em += `
+      if (vDashI > 0.0) {
+        vec3 dTint = vec3(1.0, 0.78, 0.5);
+        #ifdef USE_MAP
+        const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
+        float lBlur = dot(texture2D(map, vMapUv, 4.0).rgb, LW); // (sampled before the branch: its mip level needs the whole quad)
+        vec3 q = vLoc - uDashP;
+        if (vMapUv.x > uDashUV.x && vMapUv.x < uDashUV.z && vMapUv.y > uDashUV.y && vMapUv.y < uDashUV.w
+            && q.z > 0.0 && q.z < 0.6 && abs(q.x) < 0.45 && q.y > -0.2 && q.y < 0.35) {
+          float l = dot(diffuseColor.rgb, LW);
+          float lc = l - uDashC.y * lBlur;
+          float m = smoothstep(uDashT.x, uDashT.y, lc) * (1.0 - smoothstep(uDashT.z, uDashT.z + 0.12, l));
+          totalEmissiveRadiance += min(diffuseColor.rgb, vec3(uDashC.x)) / uDashC.x * dTint * (m * uDashT.w * uDashK * vDashI);
+        }
+        #endif
+        totalEmissiveRadiance += dTint * (min(dashG, 1.5) * 2.2 * uDashK * vDashI);
+      }`;
     const aoExpr = o.fill ? "0.3 + 0.7 * vAO" : "vAO";
+    if (o.kind === "trim") sh.fragmentShader = sh.fragmentShader.replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>
+      if (metalnessFactor < 0.5) roughnessFactor = max(roughnessFactor, mix(0.2, 0.45, smoothstep(0.4, 0.8, normalize(vLocN).y)));`);
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\n" + fp).replace("void main() {", "void main() {\n" + fm).replace("#include <color_fragment>", "#include <color_fragment>" + col).replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>" + em).replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>" + (o.gain ? `
 material.diffuseColor = min(material.diffuseColor * ${gain}, max(material.diffuseColor, vec3(0.3)));` : "")).replace("#include <aomap_fragment>", `#include <aomap_fragment>
         {
@@ -18457,7 +18593,264 @@ material.diffuseColor = min(material.diffuseColor * ${gain}, max(material.diffus
           #endif
         }`);
     softGlints(sh);
+    lodFade(sh, false);
+    if (o.kind === "glass") {
+      sh.fragmentShader = sh.fragmentShader.replace("max(material.roughness, uGlint)", "max(material.roughness, uGlint * 0.5)").replace("vec3(uSpecMax))", "vec3(uSpecMax / 6.0))");
+    }
   });
+}
+function crossings(geos) {
+  let nt = 0;
+  for (const g of geos) if (g) nt += g.index.count / 3;
+  const T2 = new Float32Array(nt * 9), C3 = 0.05, cells = /* @__PURE__ */ new Map();
+  let t = 0;
+  for (const g of geos) {
+    if (!g) continue;
+    const p = g.attributes.position.array, ix = g.index.array;
+    for (let i = 0; i < ix.length; i += 3, t++) {
+      let z0 = 1e9, z1 = -1e9, y0 = 1e9, y1 = -1e9;
+      for (let k = 0; k < 3; k++) {
+        const a = ix[i + k] * 3, o = t * 9 + k * 3;
+        T2[o] = p[a + 2];
+        T2[o + 1] = p[a + 1];
+        T2[o + 2] = p[a];
+        z0 = Math.min(z0, T2[o]);
+        z1 = Math.max(z1, T2[o]);
+        y0 = Math.min(y0, T2[o + 1]);
+        y1 = Math.max(y1, T2[o + 1]);
+      }
+      for (let zi = Math.floor(z0 / C3); zi <= Math.floor(z1 / C3); zi++) {
+        for (let yi = Math.floor(y0 / C3); yi <= Math.floor(y1 / C3); yi++) {
+          const k = zi * 4096 + yi;
+          let l = cells.get(k);
+          if (!l) cells.set(k, l = []);
+          l.push(t);
+        }
+      }
+    }
+  }
+  return (z, y) => {
+    const l = cells.get(Math.floor(z / C3) * 4096 + Math.floor(y / C3)), xs = [];
+    if (l) {
+      for (const t2 of l) {
+        const o = t2 * 9, z1 = T2[o], y1 = T2[o + 1], z2 = T2[o + 3], y2 = T2[o + 4], z3 = T2[o + 6], y3 = T2[o + 7];
+        const d = (y2 - y3) * (z1 - z3) + (z3 - z2) * (y1 - y3);
+        if (Math.abs(d) < 1e-12) continue;
+        const a = ((y2 - y3) * (z - z3) + (z3 - z2) * (y - y3)) / d, b = ((y3 - y1) * (z - z3) + (z1 - z3) * (y - y3)) / d;
+        if (a >= 0 && b >= 0 && a + b <= 1) xs.push(a * T2[o + 2] + b * T2[o + 5] + (1 - a - b) * T2[o + 8]);
+      }
+    }
+    return xs;
+  };
+}
+function doorOutline(d) {
+  const [z0, z1, y0, y1] = d.ap, [wz0, wz1, wy0, wy1] = d.win, [az, ay, ar] = d.arch;
+  const box2 = (z, y, a0, a1, b0, b1) => {
+    const qz = Math.abs(z - (a0 + a1) / 2) - (a1 - a0) / 2, qy = Math.abs(y - (b0 + b1) / 2) - (b1 - b0) / 2;
+    return Math.hypot(Math.max(qz, 0), Math.max(qy, 0)) + Math.min(Math.max(qz, qy), 0);
+  };
+  const f = (z, y) => Math.min(Math.max(box2(z, y, z0, z1, y0, y1), ar - Math.hypot(z - az, y - ay)), box2(z, y, wz0, wz1, wy0, wy1));
+  const h = 0.01, Z0 = Math.min(z0, wz0) - 0.03, Y0 = y0 - 0.03;
+  const nz = Math.ceil((Math.max(z1, wz1) + 0.03 - Z0) / h), ny = Math.ceil((Math.max(y1, wy1) + 0.03 - Y0) / h), w = nz + 1;
+  const F = new Float32Array(w * (ny + 1));
+  for (let j = 0; j <= ny; j++) for (let i = 0; i <= nz; i++) F[j * w + i] = f(Z0 + i * h, Y0 + j * h);
+  const pts = /* @__PURE__ */ new Map(), link2 = /* @__PURE__ */ new Map();
+  const cross = (i, j, horiz) => {
+    const k = 2 * (j * w + i) + (horiz ? 0 : 1);
+    if (!pts.has(k)) {
+      const a = F[j * w + i], b = horiz ? F[j * w + i + 1] : F[(j + 1) * w + i], s = a / (a - b);
+      pts.set(k, horiz ? [Z0 + (i + s) * h, Y0 + j * h] : [Z0 + i * h, Y0 + (j + s) * h]);
+    }
+    return k;
+  };
+  const join = (a, b) => {
+    for (const [p, q] of [[a, b], [b, a]]) {
+      let l = link2.get(p);
+      if (!l) link2.set(p, l = []);
+      l.push(q);
+    }
+  };
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nz; i++) {
+      const c = [F[j * w + i] < 0, F[j * w + i + 1] < 0, F[(j + 1) * w + i + 1] < 0, F[(j + 1) * w + i] < 0];
+      const e = [];
+      if (c[0] !== c[1]) e.push(cross(i, j, true));
+      if (c[1] !== c[2]) e.push(cross(i + 1, j, false));
+      if (c[2] !== c[3]) e.push(cross(i, j + 1, true));
+      if (c[3] !== c[0]) e.push(cross(i, j, false));
+      if (e.length >= 2) join(e[0], e[1]);
+      if (e.length === 4) join(e[2], e[3]);
+    }
+  }
+  let best = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const start of link2.keys()) {
+    if (seen.has(start)) continue;
+    const loop = [];
+    let prev = -1, cur = start;
+    while (cur !== void 0 && !seen.has(cur)) {
+      seen.add(cur);
+      loop.push(pts.get(cur));
+      const nx = link2.get(cur).find((k) => k !== prev && !seen.has(k));
+      prev = cur;
+      cur = nx;
+    }
+    if (loop.length > best.length) best = loop;
+  }
+  let L4 = best;
+  for (let changed = true; changed && L4.length > 4; ) {
+    changed = false;
+    for (let i = 0; i < L4.length && L4.length > 4; i++) {
+      const a = L4[(i + L4.length - 1) % L4.length], p = L4[i], b = L4[(i + 1) % L4.length];
+      const dz = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dz, dy);
+      if (len > 1e-6 && Math.abs((p[0] - a[0]) * dy - (p[1] - a[1]) * dz) / len < 2e-3) {
+        L4.splice(i, 1);
+        i--;
+        changed = true;
+      }
+    }
+  }
+  return { loop: L4, f };
+}
+function jambGeos(outline, skin, card, sd) {
+  const { loop, f } = outline;
+  const inward = (a, b) => {
+    const dz = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dz, dy) || 1;
+    let n = [-dy / l, dz / l];
+    const mz = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    if (f(mz + n[0] * 4e-3, my + n[1] * 4e-3) > f(mz - n[0] * 4e-3, my - n[1] * 4e-3)) n = [-n[0], -n[1]];
+    return n;
+  };
+  const outer = (z, y) => {
+    let best = null;
+    for (const x of skin(z, y)) if (x * sd > 0.15 && (best === null || x * sd > best * sd)) best = x;
+    return best;
+  };
+  const S = [];
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i], b = loop[(i + 1) % loop.length], n = inward(a, b);
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.max(1, Math.ceil(len / 0.03));
+    for (let s = 0; s <= k; s++) {
+      const z = a[0] + (b[0] - a[0]) * (s / k), y = a[1] + (b[1] - a[1]) * (s / k);
+      const xi = outer(z + n[0] * 0.015, y + n[1] * 0.015), xo = outer(z - n[0] * 0.015, y - n[1] * 0.015);
+      const ok = xi !== null && xo !== null && Math.abs(xi - xo) < 0.04;
+      const x = ok ? (xi + xo) / 2 : 0;
+      let dep = 0.08;
+      if (ok) {
+        let c = null;
+        for (const cx of card(z + n[0] * 0.015, y + n[1] * 0.015)) if (cx * sd > 0.2 && cx * sd < x * sd - 5e-3 && (c === null || cx * sd > c * sd)) c = cx;
+        if (c !== null) dep = Math.min(0.14, Math.max(0.035, (x - c) * sd));
+      }
+      S.push({ z, y, x, dep, ok, n, edge: i, s, k });
+    }
+  }
+  const pos = [], nrm = [], posD = [], nrmD = [];
+  for (let i = 0; i + 1 < S.length; i++) {
+    const A = S[i], B = S[i + 1];
+    if (A.edge !== B.edge || !A.ok || !B.ok) continue;
+    const n = A.n, q = [
+      [A.x, A.y, A.z],
+      [A.x - sd * A.dep, A.y, A.z],
+      [B.x, B.y, B.z],
+      [B.x - sd * B.dep, B.y, B.z]
+    ];
+    for (const [P2, N2, flip] of [[pos, nrm, 1], [posD, nrmD, -1]]) {
+      const nn = [0, n[1] * flip, n[0] * flip];
+      let t1 = [0, 1, 2], t2 = [2, 1, 3];
+      const e1 = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]], e2 = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
+      const cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];
+      if (cx * nn[0] + cy * nn[1] + cz * nn[2] < 0) {
+        t1 = [0, 2, 1];
+        t2 = [2, 3, 1];
+      }
+      for (const v of [...t1, ...t2]) {
+        P2.push(...q[v]);
+        N2.push(...nn);
+      }
+    }
+  }
+  if (!pos.length) return null;
+  const mkGeo = (P2, N2) => {
+    const g = new THREE22.BufferGeometry(), n = P2.length / 3;
+    g.setAttribute("position", new THREE22.Float32BufferAttribute(P2, 3));
+    g.setAttribute("normal", new THREE22.Float32BufferAttribute(N2, 3));
+    g.setAttribute("uv", new THREE22.Float32BufferAttribute(new Float32Array(n * 2), 2));
+    const aux = new Uint8Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      aux[i * 4] = 150;
+      aux[i * 4 + 1] = 2;
+    }
+    g.setAttribute("aux", new THREE22.BufferAttribute(aux, 4, true));
+    g.setIndex([...Array(n).keys()]);
+    g.computeBoundingSphere();
+    return g;
+  };
+  return { body: mkGeo(pos, nrm), door: mkGeo(posD, nrmD) };
+}
+var BUMPER_PARTS = ["paint", "trim", "lamps", "plate", "badge"];
+function bumperPiece(geoms, flag) {
+  const parts = [], lo = new THREE22.Vector3(1e9, 1e9, 1e9), hi = new THREE22.Vector3(-1e9, -1e9, -1e9);
+  for (const kind of BUMPER_PARTS) {
+    const g = geoms[kind];
+    if (!g) continue;
+    const aux = g.attributes.aux.array, ix = g.index.array, keep = [];
+    for (let i = 0; i < ix.length; i += 3) if (aux[ix[i] * 4 + 2] === flag && aux[ix[i + 1] * 4 + 2] === flag && aux[ix[i + 2] * 4 + 2] === flag) keep.push(ix[i], ix[i + 1], ix[i + 2]);
+    if (!keep.length) continue;
+    const remap = /* @__PURE__ */ new Map(), src = [];
+    const idx = keep.map((v) => {
+      if (!remap.has(v)) {
+        remap.set(v, src.length);
+        src.push(v);
+      }
+      return remap.get(v);
+    });
+    const o = new THREE22.BufferGeometry();
+    for (const [name, a] of Object.entries(g.attributes)) {
+      const k = a.itemSize, out = new a.array.constructor(src.length * k);
+      src.forEach((v, j) => {
+        for (let c = 0; c < k; c++) out[j * k + c] = a.array[v * k + c];
+      });
+      o.setAttribute(name, new THREE22.BufferAttribute(out, k, a.normalized));
+    }
+    o.setIndex(idx);
+    o.computeBoundingBox();
+    o.computeBoundingSphere();
+    lo.min(o.boundingBox.min);
+    hi.max(o.boundingBox.max);
+    parts.push([kind, o]);
+  }
+  if (!parts.length) return null;
+  return { parts, c: lo.clone().add(hi).multiplyScalar(0.5), half: hi.clone().sub(lo).multiplyScalar(0.5) };
+}
+var CALIPER = { gallo99: [0.62, 0.035, 0.03] };
+function brakeGeo(id, wheel, wr) {
+  const p = wheel.attributes.position;
+  let hubX = 1, rimR = 0;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), r = Math.hypot(p.getY(i), p.getZ(i));
+    if (r < 0.85 * wr && x > -0.06) {
+      hubX = Math.min(hubX, x);
+      if (x > 0.02) rimR = Math.max(rimR, r);
+    }
+  }
+  if (hubX > 0.5 || rimR < 0.1) return null;
+  const rD = Math.max(0.11, rimR * 0.86), x0 = hubX - 0.035;
+  const col = (g2, c) => {
+    const n = g2.attributes.position.count, a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) a.set(c, i * 3);
+    g2.setAttribute("color", new THREE22.BufferAttribute(a, 3));
+    return g2;
+  };
+  const disc = col(new THREE22.CylinderGeometry(rD, rD, 0.022, 28).rotateZ(Math.PI / 2).translate(x0, 0, 0).toNonIndexed(), [0.34, 0.33, 0.32]);
+  const cal = col(new RoundedBoxGeometry3(0.056, 0.115, 0.066, 2, 0.014).translate(x0, 0, -(rD - 0.022)).toNonIndexed(), CALIPER[id] || [0.11, 0.11, 0.115]);
+  for (const g2 of [disc, cal]) g2.deleteAttribute("uv");
+  const g = mergeGeometries5([disc, cal], false);
+  g.computeBoundingSphere();
+  return g;
+}
+var _brakeMat = null;
+function brakeMat() {
+  return _brakeMat || (_brakeMat = withLamps(atmoMat(new THREE22.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.42 }), "brakeF", (sh) => lodFade(sh, false)), 0.2, 0.1));
 }
 var CarModel = class {
   constructor(id, meta, geoms, tex2) {
@@ -18472,14 +18865,60 @@ var CarModel = class {
       uWin: { value: new THREE22.Vector4(...d.win) },
       uArch: { value: new THREE22.Vector3(...d.arch) },
       uApX: { value: d.x },
-      uXi: { value: d.xi }
+      uXi: { value: d.xi },
+      uDashP: { value: new THREE22.Vector3(...meta.steer.p) },
+      uDashUV: { value: new THREE22.Vector4(...DASH[id] && DASH[id].uv || [2, 2, 2, 2]) },
+      uDashT: { value: new THREE22.Vector4(...DASH[id] && DASH[id].t || [1, 2, 10, 0]) },
+      uDashC: { value: new THREE22.Vector2(...DASH[id] && DASH[id].c || [1, 0]) },
+      uDial: { value: new THREE22.Vector4(...(DASH[id] && DASH[id].dial || [0, 0, 0, 0]).slice(0, 4)) },
+      uDialDx: { value: DASH[id] && DASH[id].dial && DASH[id].dial[4] || 0 }
     };
     const zr = Math.min(...meta.wheels.map((w) => w.z));
+    let cz0 = 1e9, cz1 = -1e9;
+    {
+      const gp = geoms.glass && geoms.glass.attributes.position;
+      if (gp) {
+        for (let i = 0; i < gp.count; i++) if (gp.getY(i) > d.ap[3] + 0.03) {
+          const z = gp.getZ(i);
+          cz0 = Math.min(cz0, z);
+          cz1 = Math.max(cz1, z);
+        }
+      }
+      if (cz0 > cz1) {
+        cz0 = 0;
+        cz1 = 0;
+      }
+    }
     this.uPol = Object.assign({}, this.u, {
       uTone: { value: new THREE22.Vector4(zr + dims.wr + 0.16, d.ap[1], dims.gc + 0.14, d.ap[3] - 0.01) },
-      uRoofY: { value: meta.prof.roofY - 0.1 }
+      uRoofY: { value: meta.prof.roofY - 0.1 },
+      uCab: { value: new THREE22.Vector2(cz0, cz1) }
     });
     this.mats = {};
+    {
+      const sp = meta.steer.p, A = new THREE22.Vector3(...meta.steer.a).normalize(), pos = geoms.steer.attributes.position;
+      let r2 = 0;
+      for (let i = 0; i < pos.count; i++) {
+        _p3.set(pos.getX(i) - sp[0], pos.getY(i) - sp[1], pos.getZ(i) - sp[2]);
+        const al = _p3.dot(A);
+        r2 = Math.max(r2, _p3.lengthSq() - al * al);
+      }
+      this.rim = { c: sp.slice(), a: A.toArray(), r: Math.min(0.22, Math.max(0.13, Math.sqrt(r2) - 0.016)) };
+    }
+    this.jamb = { L: null, R: null };
+    try {
+      const ol = doorOutline(d), skin = crossings([geoms.paint, geoms.trim]), card = crossings([geoms.interior]);
+      this.jamb = { L: jambGeos(ol, skin, card, 1), R: jambGeos(ol, skin, card, -1) };
+    } catch (e) {
+      console.warn("car jambs", id, e);
+    }
+    this.bumper = { 1: bumperPiece(geoms, 1), 2: bumperPiece(geoms, 2) };
+    try {
+      this.brake = brakeGeo(id, geoms.wheel, dims.wr);
+    } catch (e) {
+      this.brake = null;
+      console.warn("car brakes", id, e);
+    }
   }
   mat(kind, variant = "") {
     const k = kind + variant;
@@ -18497,6 +18936,10 @@ var CarModel = class {
         const m = carMat(new THREE22.MeshPhysicalMaterial({ metalness: 0.42, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.06 }), "cm_" + kind + (pol ? "_pol" : ""), pol ? this.uPol : u, { kind: "paint", door: copy, dmg: true, police: pol });
         return withLamps(m, 0.32, 0.16);
       }
+      case "jamb": {
+        const pol = variant === "pol";
+        return withLamps(carMat(std({ metalness: 0.3, roughness: 0.5 }), "cm_jamb" + (pol ? "_pol" : ""), pol ? this.uPol : u, { kind: "paint", door: 2, dmg: true, police: pol }), 0.32, 0.16);
+      }
       case "trim":
       case "trimCopy":
         return withLamps(carMat(std({ map: T2.trimB, metalnessMap: T2.trimMR, roughnessMap: T2.trimMR, metalness: f("trim", "m", 1), roughness: f("trim", "r", 1) }), "cm_" + kind + variant, u, { kind: "trim", door: copy, dmg: true, burnt: true, fill: variant === "cab" }), 0.25, 0.06);
@@ -18507,7 +18950,7 @@ var CarModel = class {
       }
       case "interior":
       case "intCopy":
-        return withLamps(carMat(std({ map: T2.intB, metalnessMap: T2.intMR, roughnessMap: T2.intMR, metalness: f("interior", "m", 1), roughness: f("interior", "r", 1) }), "cm_" + kind, u, { kind: "int", door: copy, dmg: true, burnt: true, fill: true, gain: INT_GAIN }), 0.15, 0);
+        return withLamps(carMat(std({ map: T2.intB, color: new THREE22.Color().setScalar(INT_TINT[this.id] || 1), metalnessMap: T2.intMR, roughnessMap: T2.intMR, metalness: f("interior", "m", 1), roughness: f("interior", "r", 1) }), "cm_" + kind, u, { kind: "int", door: copy, dmg: true, burnt: true, fill: true, gain: INT_GAIN, dash: copy === 1 }), 0.15, 0);
       case "lamps":
       case "lampsCopy":
         return carMat(std({ map: T2.glass, metalness: f("lamps", "m", 0), roughness: f("lamps", "r", 0.06) }), "cm_" + kind, u, { kind: "lamps", door: copy, dmg: true, lamp: copy === 1, burnt: true });
@@ -18530,7 +18973,12 @@ var _e2 = new THREE22.Euler(0, 0, 0, "YXZ");
 var _p3 = new THREE22.Vector3();
 var _one = new THREE22.Vector3(1, 1, 1);
 var _X = new THREE22.Vector3(1, 0, 0);
+var _Yax = new THREE22.Vector3(0, 1, 0);
+var _bx = new THREE22.Vector3();
+var _by = new THREE22.Vector3();
+var _bz = new THREE22.Vector3();
 var _FLIP = new THREE22.Quaternion().setFromAxisAngle(new THREE22.Vector3(0, 1, 0), Math.PI);
+var _ZFLIP = new THREE22.Quaternion().setFromAxisAngle(new THREE22.Vector3(0, 0, 1), Math.PI);
 var WHITE2 = new THREE22.Color(1, 1, 1);
 var DENT_NAMES = ["aDentA", "aDentB", "aDentC"];
 function shareGeo(g) {
@@ -18583,9 +19031,12 @@ var ModelTier = class {
     };
     this.aDoor = ia(2);
     this.aLight = ia(4);
+    this.aGauge = ia(2);
     this.dents = [ia(4), ia(4), ia(4)];
     this.dmg = ia(4);
-    this.side = { L: { dents: [ia(4), ia(4), ia(4)], dmg: ia(4) }, R: { dents: [ia(4), ia(4), ia(4)], dmg: ia(4) } };
+    this.fade = ia(1);
+    this.fadeW = ia(1, cap * 4);
+    this.side = { L: { dents: [ia(4), ia(4), ia(4)], dmg: ia(4), fade: ia(1) }, R: { dents: [ia(4), ia(4), ia(4)], dmg: ia(4), fade: ia(1) } };
     const G2 = model.geoms;
     const variant = t.spec.police ? "pol" : "";
     const mk = (geo, mat, n, shadow, recv) => {
@@ -18604,7 +19055,9 @@ var ModelTier = class {
       const o = shareGeo(g);
       o.setAttribute("aDoor", this.aDoor);
       o.setAttribute("aLight", this.aLight);
+      o.setAttribute("aGauge", this.aGauge);
       o.setAttribute("aDmg", this.dmg);
+      o.setAttribute("aFade", this.fade);
       this.dents.forEach((a, k) => o.setAttribute(DENT_NAMES[k], a));
       return o;
     };
@@ -18625,7 +19078,15 @@ var ModelTier = class {
     part("badge", "badge", false, true);
     this.steer = mk(bodyGeo(G2.steer), meta.steerTex === "trim" ? model.mat("trim", "cab") : model.mat("interior"), cap, false, true);
     part("glass", "glass", false, false);
-    this.wheel = mk(G2.wheel, model.mat("wheel"), cap * 4, true, true);
+    const gw = shareGeo(G2.wheel);
+    gw.setAttribute("aFade", this.fadeW);
+    this.wheel = mk(gw, model.mat("wheel"), cap * 4, true, true);
+    this.brake = null;
+    if (model.brake) {
+      const gb = shareGeo(model.brake);
+      gb.setAttribute("aFade", this.fadeW);
+      this.brake = mk(gb, brakeMat(), cap * 4, false, true);
+    }
     const doorSet = (S) => {
       const at = this.side[S], list = [];
       const out = { list, paint: null };
@@ -18634,6 +19095,7 @@ var ModelTier = class {
         if (!g0) continue;
         const g = shareGeo(g0);
         g.setAttribute("aDmg", at.dmg);
+        g.setAttribute("aFade", at.fade);
         at.dents.forEach((a, k) => g.setAttribute(DENT_NAMES[k], a));
         const m = mk(g, model.mat(kind, p === "paint" ? variant : ""), cap, shadow, recv);
         if (p === "paint") {
@@ -18642,6 +19104,22 @@ var ModelTier = class {
           out.paint = m;
         }
         list.push(m);
+      }
+      const jb = model.jamb && model.jamb[S];
+      if (jb && out.paint) {
+        const sideGeo = (g0) => {
+          const g = shareGeo(g0);
+          g.setAttribute("aDmg", at.dmg);
+          g.setAttribute("aFade", at.fade);
+          at.dents.forEach((a, k) => g.setAttribute(DENT_NAMES[k], a));
+          return g;
+        };
+        const mat = model.mat("jamb", variant);
+        const edge = mk(sideGeo(jb.door), mat, cap, false, true);
+        edge.instanceColor = out.paint.instanceColor;
+        list.push(edge);
+        out.jamb = mk(sideGeo(jb.body), mat, cap, false, true);
+        out.jamb.instanceColor = out.paint.instanceColor;
       }
       return out;
     };
@@ -18653,13 +19131,138 @@ var ModelTier = class {
       this.signAttr = new THREE22.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
       this.signAttr.setUsage(THREE22.DynamicDrawUsage);
       g.setAttribute("aLight", this.signAttr);
+      g.setAttribute("aFade", this.fade);
       this.sign = mk(g, opts.lightMat, cap, false, false);
+    }
+    this.bits = [];
+    this.bitMesh = { 1: [], 2: [] };
+    const BC = this.bitCap = 4;
+    const zeros = (k) => new THREE22.InstancedBufferAttribute(new Float32Array(BC * k), k);
+    const z1 = zeros(1), z2 = zeros(2), z4 = zeros(4);
+    for (const end of [1, 2]) {
+      const B = model.bumper && model.bumper[end];
+      if (!B) continue;
+      for (const [kind, g0] of B.parts) {
+        const g = shareGeo(g0);
+        g.setAttribute("aDoor", z2);
+        g.setAttribute("aLight", z4);
+        g.setAttribute("aGauge", z2);
+        g.setAttribute("aDmg", z4);
+        g.setAttribute("aFade", z1);
+        for (const n of DENT_NAMES) g.setAttribute(n, z4);
+        const m = mk(g, model.mat(kind, kind === "paint" ? variant : ""), BC, true, true);
+        if (kind === "paint") m.instanceColor = new THREE22.InstancedBufferAttribute(new Float32Array(BC * 3).fill(1), 3);
+        this.bitMesh[end].push(m);
+      }
+    }
+  }
+  // the car's front (or rear) bumper comes off: the model's own piece, thrown with the given velocity
+  dropBumper(v, front, vx, vy, vz) {
+    const end = front ? 1 : 2, B = this.model.bumper && this.model.bumper[end];
+    if (!B || !this.bitMesh[end].length) return false;
+    const same = this.bits.filter((b) => b.end === end);
+    if (same.length >= this.bitCap) this.bits.splice(this.bits.indexOf(same[0]), 1);
+    const c = B.c, ch = Math.cos(v.heading), sh = Math.sin(v.heading);
+    this.bits.push({
+      end,
+      B,
+      x: v.x + c.x * ch + c.z * sh,
+      y: v.y + c.y,
+      z: v.z - c.x * sh + c.z * ch,
+      vx,
+      vy,
+      vz,
+      q: new THREE22.Quaternion().setFromAxisAngle(_Yax, v.heading),
+      w: new THREE22.Vector3((Math.random() - 0.5) * 7, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 7),
+      col: (v.paintCol || WHITE2).clone(),
+      life: 40,
+      rest: false
+    });
+    return true;
+  }
+  // fallen bumpers: tumble, bounce, slide to rest on their face or back, sink away at the end
+  updateBits(dt) {
+    const L4 = this.bits;
+    for (let i = L4.length - 1; i >= 0; i--) {
+      const d = L4[i];
+      d.life -= dt;
+      if (d.life <= 0) {
+        L4.splice(i, 1);
+        continue;
+      }
+      if (d.rest) continue;
+      d.vy -= 9.8 * dt;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.z += d.vz * dt;
+      const wl = d.w.length();
+      if (wl > 0.01) {
+        _q5.setFromAxisAngle(_p3.copy(d.w).divideScalar(wl), wl * dt);
+        d.q.premultiply(_q5);
+      }
+      const gy = groundHeight(d.x, d.z);
+      if (gy < SEA_LEVEL - 0.3 && d.y < SEA_LEVEL) {
+        d.life = Math.min(d.life, 1.5);
+        continue;
+      }
+      const h = d.B.half;
+      _bx.set(1, 0, 0).applyQuaternion(d.q);
+      _by.set(0, 1, 0).applyQuaternion(d.q);
+      _bz.set(0, 0, 1).applyQuaternion(d.q);
+      const ext = Math.abs(_bx.y) * h.x + Math.abs(_by.y) * h.y + Math.abs(_bz.y) * h.z;
+      if (d.y < gy + ext) {
+        d.y = gy + ext;
+        if (d.vy < -1.6) {
+          d.vy *= -0.25;
+          d.vx *= 0.6;
+          d.vz *= 0.6;
+          d.w.multiplyScalar(0.5);
+        } else {
+          d.vy = 0;
+          const k = 1 - Math.min(1, 6 * dt);
+          d.vx *= k;
+          d.vz *= k;
+          d.w.multiplyScalar(k);
+          if (Math.hypot(d.vx, d.vz) < 0.25) {
+            const yaw = Math.atan2(-_bx.z, _bx.x);
+            d.q.setFromAxisAngle(_Yax, yaw);
+            if (h.y <= h.z) {
+              if (_by.y < 0) d.q.multiply(_q5.setFromAxisAngle(_bz.set(0, 0, 1), Math.PI));
+              d.y = gy + h.y;
+            } else {
+              d.q.multiply(_q5.setFromAxisAngle(_X, _bz.y >= 0 ? -Math.PI / 2 : Math.PI / 2));
+              d.y = gy + h.z;
+            }
+            d.rest = true;
+          }
+        }
+      }
+    }
+    const n = { 1: 0, 2: 0 };
+    for (const d of L4) {
+      const k = n[d.end]++, sink = Math.max(0, 1 - d.life / 1.5) * (d.B.half.z * 2 + 0.05);
+      _p3.set(d.x, d.y - sink, d.z);
+      _mA.compose(_p3, d.q, _one).multiply(_mB.makeTranslation(-d.B.c.x, -d.B.c.y, -d.B.c.z));
+      for (const m of this.bitMesh[d.end]) {
+        m.setMatrixAt(k, _mA);
+        if (m.instanceColor) m.setColorAt(k, d.col);
+      }
+    }
+    for (const end of [1, 2]) {
+      for (const m of this.bitMesh[end]) {
+        m.count = n[end];
+        m.visible = n[end] > 0;
+        if (n[end]) {
+          m.instanceMatrix.needsUpdate = true;
+          if (m.instanceColor) m.instanceColor.needsUpdate = true;
+        }
+      }
     }
   }
   // materials that should mirror the reflection probe, with their strength
   probeMats() {
     const M = this.model.mats, out = [];
-    for (const [k, s] of [["paint", 0.85], ["paintpol", 0.85], ["paintCopy", 0.85], ["paintCopypol", 0.85], ["glass", 1], ["glassCopy", 1], ["trim", 0.5], ["trimCopy", 0.5], ["lamps", 0.8], ["wheel", 0.6], ["badge", 0.6]]) if (M[k]) out.push([M[k], s]);
+    for (const [k, s] of [["paint", 0.85], ["paintpol", 0.85], ["paintCopy", 0.85], ["paintCopypol", 0.85], ["glass", 1], ["glassCopy", 1], ["trim", 0.5], ["trimCopy", 0.5], ["lamps", 0.8], ["wheel", 0.6], ["badge", 0.6], ["jamb", 0.4], ["jambpol", 0.4]]) if (M[k]) out.push([M[k], s]);
     return out;
   }
   begin() {
@@ -18668,11 +19271,14 @@ var ModelTier = class {
     this.nr = 0;
     CAB.uCabFill.value = CAB.day + (CAB.night - CAB.day) * ATMO.uNight.value;
   }
-  // one car: m = its body matrix, L = [head, tail / brake, signal, reverse] lamp levels
-  add(v, m, L4) {
+  // one car: m = its body matrix, L = [head, tail / brake, signal, reverse] lamp levels, hide = how much of it the
+  // LOD cross-fade leaves to the procedural body (0 none)
+  add(v, m, L4, hide = 0) {
     if (this.n >= this.cap) return false;
     const n = this.n++;
     for (const mesh of this.body) mesh.setMatrixAt(n, m);
+    this.fade.setX(n, hide);
+    for (let k = 0; k < 4; k++) this.fadeW.setX(n * 4 + k, hide);
     this.paint.setColorAt(n, v.paintCol || WHITE2);
     _q5.setFromAxisAngle(this.steerA, -(v.steer || 0) * 6.5);
     const sp = this.steerP;
@@ -18688,23 +19294,33 @@ var ModelTier = class {
       _p3.set(w.x, w.y + (v.bounce || 0) * 0.6, w.z);
       _mA.compose(_p3, _q5, _one).premultiply(m);
       this.wheel.setMatrixAt(n * 4 + k, _mA);
+      if (this.brake) {
+        _q5.setFromEuler(_e2);
+        if (w.right) _q5.multiply(_ZFLIP);
+        _mA.compose(_p3, _q5, _one).premultiply(m);
+        this.brake.setMatrixAt(n * 4 + k, _mA);
+      }
     }
     const oL = (v.doorL || 0) > 0.02, oR = (v.doorR || 0) > 0.02;
     this.aDoor.setXY(n, oL ? 1 : 0, oR ? 1 : 0);
     writeDmg(this.dents, this.dmg, n, v);
     this.aLight.setXYZW(n, L4[0], L4[1], L4[2], L4[3]);
+    const run = !!v.driver && !v.destroyed;
+    this.aGauge.setXY(n, run ? Math.min(1, Math.abs(v.speed || 0) * 3.6 / 240) : 0, run ? Math.min(1, (v.rpm || 0) / 8e3) : 0);
     if (this.sign) {
       this.sign.setMatrixAt(n, m);
       this.signAttr.setXYZ(n, L4[0], L4[1], 0);
     }
-    if (oL) this.addDoor(this.doorL, this.side.L, this.nl++, v, m, v.doorL * 1.15, 1);
-    if (oR) this.addDoor(this.doorR, this.side.R, this.nr++, v, m, v.doorR * 1.15, -1);
+    if (oL) this.addDoor(this.doorL, this.side.L, this.nl++, v, m, v.doorL * 1.15, 1, hide);
+    if (oR) this.addDoor(this.doorR, this.side.R, this.nr++, v, m, v.doorR * 1.15, -1, hide);
     return true;
   }
-  addDoor(set, at, j, v, m, ang, sd) {
+  addDoor(set, at, j, v, m, ang, sd, hide) {
+    at.fade.setX(j, hide);
     const h = this.meta.hinge, hx = h.x * sd;
     _mA.makeTranslation(hx, 0, h.z).multiply(_mB.makeRotationY(-ang * sd)).multiply(_mC.makeTranslation(-hx, 0, -h.z)).premultiply(m);
     for (const mesh of set.list) mesh.setMatrixAt(j, _mA);
+    if (set.jamb) set.jamb.setMatrixAt(j, m);
     if (set.paint) set.paint.setColorAt(j, v.paintCol || WHITE2);
     writeDmg(at.dents, at.dmg, j, v);
   }
@@ -18720,21 +19336,28 @@ var ModelTier = class {
     for (const mesh of this.body) fin(mesh, this.n);
     fin(this.steer, this.n);
     fin(this.wheel, this.n * 4);
+    if (this.brake) fin(this.brake, this.n * 4);
     if (this.sign) {
       fin(this.sign, this.n);
       if (this.n) this.signAttr.needsUpdate = true;
     }
     for (const mesh of this.doorL.list) fin(mesh, this.nl);
     for (const mesh of this.doorR.list) fin(mesh, this.nr);
+    if (this.doorL.jamb) fin(this.doorL.jamb, this.nl);
+    if (this.doorR.jamb) fin(this.doorR.jamb, this.nr);
     if (this.n) {
       this.aDoor.needsUpdate = true;
       this.aLight.needsUpdate = true;
+      this.aGauge.needsUpdate = true;
       this.dmg.needsUpdate = true;
+      this.fade.needsUpdate = true;
+      this.fadeW.needsUpdate = true;
       for (const a of this.dents) a.needsUpdate = true;
     }
     for (const [S, k] of [["L", this.nl], ["R", this.nr]]) if (k) {
       const at = this.side[S];
       at.dmg.needsUpdate = true;
+      at.fade.needsUpdate = true;
       for (const a of at.dents) a.needsUpdate = true;
     }
   }
@@ -18753,7 +19376,7 @@ var _p4 = new THREE23.Vector3();
 var _s3 = new THREE23.Vector3(1, 1, 1);
 var _c6 = new THREE23.Color();
 var ZERO = new THREE23.Matrix4().makeScale(0, 0, 0);
-function lightMaterial(isBar) {
+function lightMaterial(isBar, near = false) {
   const uniforms = THREE23.UniformsUtils.merge([THREE23.UniformsLib.fog, {}]);
   const m = new THREE23.ShaderMaterial({
     uniforms,
@@ -18763,10 +19386,13 @@ function lightMaterial(isBar) {
       `
       attribute vec3 aCol;
       attribute ${isBar ? "vec2" : "vec3"} aLight;
+      ${isBar ? "" : "attribute float aFade;"}
       uniform float uTime;
       varying vec3 vC;
       varying vec3 vWP;
+      varying float vFade;
       void main(){
+        vFade = ${isBar ? "0.0" : "aFade"};
         float inten;
         ${isBar ? `
           float left = step(position.x, 0.0);
@@ -18797,8 +19423,12 @@ function lightMaterial(isBar) {
       `
       varying vec3 vC;
       varying vec3 vWP;
+      varying float vFade;
       ${GLSL_FOG_FN}
-      void main(){ float f = fogFactorAt(vWP); gl_FragColor = vec4(mix(vC, fogColorAt(vWP), f), 1.0); }`
+      void main(){
+        ${lodDiscard(!near)}
+        float f = fogFactorAt(vWP); gl_FragColor = vec4(mix(vC, fogColorAt(vWP), f), 1.0);
+      }`
     )
   });
   m.onBeforeCompile = (sh) => {
@@ -18835,6 +19465,7 @@ function dentMat(base, key, dim, kind) {
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vLoc; varying vec3 vGlWP; varying vec3 vGlOut;\n" + DENT_PARS).replace("#include <begin_vertex>", "#include <begin_vertex>\nvLoc = position;\n" + DENT_MAIN + (kind === "trim" ? BUMPER_MAIN : "")).replace("#include <project_vertex>", "#include <project_vertex>\n" + GLASS_VERT);
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vLoc;\n" + DENT_FRAG_PARS);
     dentFrag(sh, kind);
+    lodFade(sh, true);
   });
 }
 var _dq = new THREE23.Quaternion();
@@ -18975,6 +19606,7 @@ function apertureMat(base, ap, key, dim, kind) {
           bool inWin = vLoc.z > uWin.x && vLoc.z < uWin.y && vLoc.y > uWin.z && vLoc.y < uWin.w;
           if (inDoor || inWin) discard;
         }`);
+    lodFade(sh, true);
   });
 }
 var _ce = new THREE23.Euler();
@@ -19046,15 +19678,18 @@ var Fleet = class {
     this.scene = scene;
     this.paintMat = atmoMat(new THREE23.MeshPhysicalMaterial({ vertexColors: true, metalness: 0.42, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.06 }), "paint");
     this.glassMat = atmoMat(new THREE23.MeshStandardMaterial({ color: new THREE23.Color(0.035, 0.045, 0.055), metalness: 0.5, roughness: 0.04, transparent: true, opacity: 0.87, side: THREE23.DoubleSide }), "glass");
-    this.cabinMat = atmoMat(new THREE23.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04 }), "cabin", (sh) => {
+    const far = (sh) => lodFade(sh, true);
+    this.cabinMat = atmoMat(new THREE23.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04 }), "cabinF", (sh) => {
       sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uNight;").replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * mix(0.2, 0.08, uNight);");
+      lodFade(sh, true);
     });
-    this.glowMat = atmoMat(new THREE23.MeshBasicMaterial({ vertexColors: true }), "glow");
+    this.glowMat = atmoMat(new THREE23.MeshBasicMaterial({ vertexColors: true }), "glowF", far);
     this.drivers = new DriverPool(scene);
     this.openMat = atmoMat(new THREE23.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), "opening");
-    this.interiorMat = atmoMat(new THREE23.MeshStandardMaterial({ color: 7828847, roughness: 0.92, side: THREE23.BackSide }), "interior");
+    this.interiorMat = atmoMat(new THREE23.MeshStandardMaterial({ color: 7828847, roughness: 0.92, side: THREE23.BackSide }), "interiorF", far);
     this.trimMat = atmoMat(new THREE23.MeshStandardMaterial({ vertexColors: true, metalness: 0.25, roughness: 0.55 }), "trim");
     this.lightMat = lightMaterial(false);
+    this.lightMatNear = lightMaterial(false, true);
     this.barMat = lightMaterial(true);
     this.types = {};
     for (const id of Object.keys(VTYPES)) {
@@ -19092,6 +19727,27 @@ var Fleet = class {
         g.setAttribute("aDmg", t.dmgAttr);
       };
       for (const g of [model.paint, model.glass, model.trim, dp0.door, dp0.doorR, dp0.glass, dp0.glassR, model.turret && model.turret.geo]) giveDmg(g);
+      t.fadeAttr = new THREE23.InstancedBufferAttribute(new Float32Array(CAP2), 1);
+      t.fadeAttr.setUsage(THREE23.DynamicDrawUsage);
+      for (const g of [
+        model.paint,
+        model.glass,
+        model.trim,
+        model.lights,
+        model.turret && model.turret.geo,
+        dp0.interior,
+        dp0.cabin,
+        dp0.glow,
+        dp0.door,
+        dp0.doorR,
+        dp0.glass,
+        dp0.glassR,
+        dp0.opening,
+        dp0.openingR,
+        dp0.doorIn,
+        dp0.doorInR,
+        dp0.wheel
+      ]) if (g) g.setAttribute("aFade", t.fadeAttr);
       const dim = new THREE23.Vector4(spec.W / 2, spec.L / 2, spec.gc || 0.15, 0);
       t.paintMat = apertureMat(new THREE23.MeshPhysicalMaterial({ vertexColors: true, metalness: 0.42, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.06 }), dp0.ap, "paintAp", dim, "paint");
       t.glassMat = apertureMat(new THREE23.MeshStandardMaterial({ color: new THREE23.Color(0.035, 0.045, 0.055), metalness: 0.5, roughness: 0.04, transparent: true, opacity: 0.87, side: THREE23.DoubleSide }), dp0.ap, "glassAp", dim, "glass");
@@ -19110,6 +19766,8 @@ var Fleet = class {
       mk("trim", model.trim, t.trimMatD, true);
       const dp = dp0;
       t.doorParts = dp;
+      const wp = dp.wheelPos;
+      dp.rim = wp && wp.y > -1 ? { c: [wp.x, wp.y, wp.z], a: [0, -Math.sin(wp.tilt), Math.cos(wp.tilt)], r: 0.175 } : null;
       fixWinding(dp.glass);
       fixWinding(dp.glassR);
       mk("interior", dp.interior, this.interiorMat, false);
@@ -19158,8 +19816,12 @@ var Fleet = class {
     }
     const wg = wheelGeometries();
     const WC = CAP2 * 4 * 6;
-    this.tires = new THREE23.InstancedMesh(wg.tire, atmoMat(new THREE23.MeshStandardMaterial({ color: 1381653, roughness: 0.92 })), WC);
-    this.rims = new THREE23.InstancedMesh(wg.rim, withLamps(atmoMat(new THREE23.MeshStandardMaterial({ color: 12106946, metalness: 1, roughness: 0.28 }), "rim"), 0.2, 0.1), WC);
+    this.wheelFade = new THREE23.InstancedBufferAttribute(new Float32Array(WC), 1);
+    this.wheelFade.setUsage(THREE23.DynamicDrawUsage);
+    wg.tire.setAttribute("aFade", this.wheelFade);
+    wg.rim.setAttribute("aFade", this.wheelFade);
+    this.tires = new THREE23.InstancedMesh(wg.tire, atmoMat(new THREE23.MeshStandardMaterial({ color: 1381653, roughness: 0.92 }), "tireF", far), WC);
+    this.rims = new THREE23.InstancedMesh(wg.rim, withLamps(atmoMat(new THREE23.MeshStandardMaterial({ color: 12106946, metalness: 1, roughness: 0.28 }), "rimF", far), 0.2, 0.1), WC);
     for (const m of [this.tires, this.rims]) {
       m.count = 0;
       m.frustumCulled = false;
@@ -19222,6 +19884,7 @@ var Fleet = class {
     v.look = { shirt: new THREE23.Color().setHSL(Math.random(), 0.45, 0.25 + Math.random() * 0.3), skin: new THREE23.Color(["#e8b896", "#c98f68", "#8d5b3c", "#5c3a24", "#f0cfb2"][Math.floor(Math.random() * 5)]) };
     v.seat = t.doorParts.seat;
     v.doorPoint = t.doorParts.doorPoint;
+    v.rim = t.doorParts.rim;
     v.slot = t.list.length;
     t.list.push(v);
     G.vehicles.push(v);
@@ -19234,12 +19897,14 @@ var Fleet = class {
     for (const id in this.types) {
       const t = this.types[id], mdl = t.spec.model && models[t.spec.model];
       if (!mdl || t.tier) continue;
-      t.tier = new ModelTier(this.scene, t, mdl, { cap: CAP2, lightMat: this.lightMat });
+      t.tier = new ModelTier(this.scene, t, mdl, { cap: CAP2, lightMat: this.lightMatNear });
       t.doorParts.seat = mdl.meta.seat;
       t.doorParts.doorPoint = mdl.meta.doorPoint;
+      t.doorParts.rim = mdl.rim;
       for (const v of t.list) {
         v.seat = mdl.meta.seat;
         v.doorPoint = mdl.meta.doorPoint;
+        v.rim = mdl.rim;
       }
       if (G.probe) for (const [m, k] of t.tier.probeMats()) G.probe.use(m, k);
     }
@@ -19317,6 +19982,10 @@ var Fleet = class {
       }
     }
     this.debris.update(dt);
+    for (const id in this.types) {
+      const tr = this.types[id].tier;
+      if (tr) tr.updateBits(dt);
+    }
     for (const v of vs) {
       v.age += dt;
       v.doorL += clamp((v.doorTarget || 0) - (v.doorL || 0), -dt * 3.6, dt * 3.6);
@@ -19367,6 +20036,10 @@ var Fleet = class {
     let player = null;
     let nearestCop = null, ncd = 1e9;
     const lod = G.q && G.q.carLod || 60, lod2 = lod * lod;
+    const fadeStep = Math.min(0.1, G.rawDt || dt) * 3;
+    const cut = this.lodSnap || !this._camP || this._camP.distanceToSquared(camera.position) > 64;
+    this.lodSnap = false;
+    (this._camP || (this._camP = new THREE23.Vector3())).copy(camera.position);
     camera.updateMatrixWorld();
     _fr.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const id in this.types) {
@@ -19381,19 +20054,27 @@ var Fleet = class {
         _q6.setFromEuler(_e3);
         _p4.set(v.x, y, v.z);
         _m5.compose(_p4, _q6, _s3);
-        let near = false;
+        let f = 0;
         if (tier) {
           const dx = v.x - cx, dz = v.z - cz, d2 = dx * dx + dz * dz;
-          if (d2 < 225) near = true;
-          else if (d2 < lod2) {
+          const lim = v.lodT > 0 ? lod2 * 1.17 : lod2;
+          let vis = false;
+          if (d2 < lim * 1.5) {
             _sph.center.set(v.x, y + 0.8, v.z);
             _sph.radius = v.halfL + 0.8;
-            near = _fr.intersectsSphere(_sph);
+            vis = _fr.intersectsSphere(_sph);
           }
-          if (near && tier.n >= tier.cap) near = false;
+          const want = d2 < 225 || vis && d2 < lim ? 1 : 0;
+          if (!cut && vis && v.lodVis && v.lodT !== void 0) v.lodT = want ? Math.min(1, v.lodT + fadeStep) : Math.max(0, v.lodT - fadeStep);
+          else v.lodT = want;
+          v.lodVis = vis;
+          if (v.lodT > 0 && tier.n >= tier.cap) v.lodT = 0;
+          f = v.lodT;
         }
-        for (const k in t.meshes) t.meshes[k].setMatrixAt(i, near && k !== "bar" ? ZERO : _m5);
-        if (near) {
+        const drawP = f < 1, near = f > 0;
+        t.fadeAttr.setX(i, f);
+        for (const k in t.meshes) t.meshes[k].setMatrixAt(i, !drawP && k !== "bar" ? ZERO : _m5);
+        if (!drawP) {
           for (const dm of t.doorSet) dm.setMatrixAt(i, ZERO);
         } else {
           const h = t.doorParts.hinge, ang = (v.doorL || 0) * 1.15;
@@ -19454,11 +20135,12 @@ var Fleet = class {
           _L[1] = rear;
           _L[2] = signal;
           _L[3] = v.destroyed || v.lightsBrokenR || !v.reversing ? 0 : 4.5;
-          tier.add(v, _m5, _L);
+          tier.add(v, _m5, _L, 1 - f);
         }
         const spec = v.spec;
-        if (!near) for (const w of t.model.wheels) {
+        if (drawP) for (const w of t.model.wheels) {
           if (wi >= this.tires.instanceMatrix.count) break;
+          this.wheelFade.setX(wi, f);
           _m23.identity();
           const steer = w.front ? v.steer : 0;
           _e3.set(0, steer, 0);
@@ -19524,6 +20206,7 @@ var Fleet = class {
       }
       for (const k in t.meshes) t.meshes[k].visible = list.length > 0;
       t.doorAttr.needsUpdate = true;
+      t.fadeAttr.needsUpdate = true;
       for (const a of t.dentAttrs) a.needsUpdate = true;
       t.dmgAttr.needsUpdate = true;
       if (t.turret) {
@@ -19544,6 +20227,7 @@ var Fleet = class {
     this.rims.count = wi;
     this.tires.instanceMatrix.needsUpdate = true;
     this.rims.instanceMatrix.needsUpdate = true;
+    this.wheelFade.needsUpdate = true;
     this.blobs.count = bi;
     this.blobs.instanceMatrix.needsUpdate = true;
     this.beams.count = beam;
@@ -23226,7 +23910,16 @@ var Player = class extends Actor {
     this.pos.copy(seat);
     this.heading = v.heading;
     this.hidden = false;
-    this.human.animate(dt, { speed: 0, grounded: true, sit: true, steer: v.inSteer });
+    let wheel = null;
+    if (v.rim) {
+      wheel = this.wheelGrip || (this.wheelGrip = { c: new THREE29.Vector3(), a: new THREE29.Vector3(), r: 0, turn: 0 });
+      const rc = v.rim.c, st = v.seat;
+      wheel.c.set(rc[0] - st.x, rc[1] - (st.y - 0.5), rc[2] - st.z);
+      wheel.a.fromArray(v.rim.a);
+      wheel.r = v.rim.r;
+      wheel.turn = -(v.steer || 0) * 6.5;
+    }
+    this.human.animate(dt, { speed: 0, grounded: true, sit: true, steer: v.inSteer, wheel });
     if (this.gun) this.gun.visible = false;
     this.syncMesh();
     const r = this.human.root;

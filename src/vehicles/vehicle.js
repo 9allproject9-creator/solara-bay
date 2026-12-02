@@ -342,11 +342,13 @@ export class Vehicle {
         if (cr >= 0.85) {
           this[bk] = 2;
           if (G.fleet && G.fleet.debris) {
-            const [bx, bz] = this.local(0, fr ? L + 0.1 : -L - 0.1);
-            const out = fr ? 1 : -1;
-            // (the textured models have body-coloured bumpers, the procedural ones black)
-            const t = G.fleet.types[this.type], col = t && t.tier && this.paintCol ? this.paintCol : '#0b0b0d';
-            G.fleet.debris.spawn(bx, this.y + (this.spec.gc || 0.15) + 0.2, bz, this.vx * 0.6 + fx * out * 2.2, 2.4, this.vz * 0.6 + fz * out * 2.2, this.spec.W * 0.93, 0.22, 0.26, col, 40, this.heading + Math.PI / 2);
+            const out = fr ? 1 : -1, bvx = this.vx * 0.6 + fx * out * 2.2, bvz = this.vz * 0.6 + fz * out * 2.2;
+            // a textured model throws its own bumper; the procedural bodies a black bar
+            const t = G.fleet.types[this.type];
+            if (!(t && t.tier && t.tier.dropBumper(this, fr, bvx, 2.4, bvz))) {
+              const [bx, bz] = this.local(0, fr ? L + 0.1 : -L - 0.1);
+              G.fleet.debris.spawn(bx, this.y + (this.spec.gc || 0.15) + 0.2, bz, bvx, 2.4, bvz, this.spec.W * 0.93, 0.22, 0.26, '#0b0b0d', 40, this.heading + Math.PI / 2);
+            }
           }
         } else this[bk] = Math.max(this[bk] || 0, Math.min(1, Math.max(0, (cr - 0.25) * 1.7)));
       }

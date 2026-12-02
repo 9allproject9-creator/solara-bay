@@ -387,3 +387,37 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
 - Weak spots: doors are cut from the shell with no edge thickness; brake calipers and the body MR map were dropped;
   past carLod the car switches to the procedural body (visible pop); the police two-tone band ignores panel seams;
   night gauges are unlit; hands only roughly on the rim; a fallen bumper is a box.
+
+## Round 14 (user request 2026-12-03): "fix the weak spots you reported" (car models, round 13)
+- Glow on the sports car's dash: the sun's direct highlight on chrome / clear coat stayed at radiance ~1000 and the
+  bloom made a lamp of it. softGlints caps direct specular at ATMO.uSpecMax 12 (glass: glint floor halved, cap a
+  sixth); level gloss-black plastic (the cowl) is satin, chrome keeps its shine.
+- Night gauges (carmodels DASH, uDash with the headlights): the clusters painted in the interior atlas glow where they
+  are light (per-model uv rectangle and luminance window); plain faces get two drawn dials, revs and speed, with live
+  needles (aGauge).
+- Door jambs (jambGeos): the door outline as the shaders cut it, traced at 1 cm (marching squares on its distance
+  field), strips from the outer skin in to the door card in the paint colour: on the body facing into the opening, on
+  the door facing out and swinging with it; only where the cut goes through skin.
+- Fallen bumpers: the model's own bumper (the triangles flagged aux.z 1 front / 2 rear), drawn with the body's
+  materials, tumbles, bounces, settles on its face, back or ends and sinks away (ModelTier.dropBumper / updateBits);
+  procedural bodies keep the black bar.
+- LOD cross-fade: a car changing between its model and its procedural body draws both for 1/3 s in the two halves of
+  a screen-door pattern (interleaved gradient noise fixed to the screen, aFade per instance; every pixel shows one of
+  the two). Hysteresis: a model stays one to carLod x 1.17. It snaps off screen, when coming on screen, on a camera
+  jump > 8 m or with fleet.lodSnap. Every far-body material (paint, glass, trim, lights, cabin, glow, doors, wheels)
+  has its own 'F' program key; a missing aFade attribute must never be relied on.
+- Hands on the steering wheel (realbody.solveWheel, 30 m): both hands on the rim at a quarter to three, turned with the
+  wheel (clamped +-1.2 rad), two-bone IK with the wrist a palm short of the grip. Rim (centre, column axis, tube
+  radius) from the model's steering geometry, or the procedural wheel (r 0.175).
+- Police paint: the white covers the whole roof, pillars included (uCab = the greenhouse's run along z), hood and boot
+  stay black.
+- Brakes (brakeGeo): a disc inboard of the hub face and a caliper over its rear edge fill the black gaps behind the
+  spokes; red caliper on the sports car, cast iron elsewhere; they steer with the front wheels but don't spin.
+- Van interior: the source atlas has its baked shadows painted on as smudges (read as dirt in the sun); INT_TINT 0.55
+  dims them into the range INT_GAIN lifts back, so the dash is an even mid grey by day.
+- Checked, not a bug: a lab shot with the cockpit camera behind the body was the lab pinning a van onto a static the
+  physics pushed it out of each frame (camera and body read different positions); in play the eye sits 0.1 m behind
+  the seat point as meant.
+- Weak spots: phoenix71's front bumper isn't flagged by the converter (falls back to the black bar); its gauges' chrome
+  rings still glow a little; jambs cast no shadow; the procedural far bodies have no brakes; the hands' orientation
+  follows the FK wrist (approximate); a few smudges remain in the lightest parts of the van's dash.

@@ -779,7 +779,16 @@ export class Player extends Actor {
     this.pos.copy(seat);
     this.heading = v.heading;
     this.hidden = false;
-    this.human.animate(dt, { speed: 0, grounded: true, sit: true, steer: v.inSteer });
+    // both hands on the wheel (realbody.solveWheel): its rim in the body's own frame (the body sits half a metre
+    // under the seat point, turned with the car) and how far it's turned
+    let wheel = null;
+    if (v.rim) {
+      wheel = this.wheelGrip || (this.wheelGrip = { c: new THREE.Vector3(), a: new THREE.Vector3(), r: 0, turn: 0 });
+      const rc = v.rim.c, st = v.seat;
+      wheel.c.set(rc[0] - st.x, rc[1] - (st.y - 0.5), rc[2] - st.z);
+      wheel.a.fromArray(v.rim.a); wheel.r = v.rim.r; wheel.turn = -(v.steer || 0) * 6.5;
+    }
+    this.human.animate(dt, { speed: 0, grounded: true, sit: true, steer: v.inSteer, wheel });
     if (this.gun) this.gun.visible = false;
     this.syncMesh();
     const r = this.human.root;

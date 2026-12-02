@@ -79,7 +79,7 @@ window.carLab = async (shots, name, cols = 3, W = 420, H = 300, at = [-640, 110]
     cam.position.set(v.x + Math.sin(a) * dist, v.y + hgt, v.z + Math.cos(a) * dist);
     cam.lookAt(v.x, v.y + lookY, v.z);
     cam.updateMatrixWorld();
-    G.fleet.sync(cam, 0);
+    G.fleet.lodSnap = true; G.fleet.sync(cam, 0);
     R.render();
     g.drawImage(r.domElement, (k % cols) * W, Math.floor(k / cols) * H);
     g.fillStyle = '#000a'; g.fillRect((k % cols) * W, Math.floor(k / cols) * H, W, 26);
@@ -124,4 +124,117 @@ window.cockpitLab = async (shots, name, W = 560, H = 360, hour = 13, at = [-700,
   R.resize();
   await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.85) });
   return name;
+};
+
+// dashLab([types], name, { hour, rpm, speed, pitch, crop [x0, x1, y0, y1] as parts of the frame }): the driver's
+// view of each type, cut down to the instrument cluster (shots/<name>.jpg); rpm / speed hold the needles
+window.dashLab = async (types, name, opt = {}) => {
+  const G = window.__G, R = G.renderer, r = R.r, cam = G.camera, P = G.player;
+  const W = opt.W || 1600, H = opt.H || 1030, hour = opt.hour ?? 22.5, [x, z] = opt.at || [-700, 40];
+  const [cx0, cx1, cy0, cy1] = opt.crop || [0.36, 0.68, 0.44, 0.76];
+  r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
+  G.atmos.setHour(hour); G.atmos.timeFrozen = true;
+  r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); R.composer.setSize(W, H);
+  const cw = Math.round((cx1 - cx0) * W), ch = Math.round((cy1 - cy0) * H), cols = opt.cols || 4, rows = Math.ceil(types.length / cols);
+  const c = document.createElement('canvas'); c.width = cols * cw; c.height = rows * ch;
+  const g = c.getContext('2d');
+  for (let k = 0; k < types.length; k++) {
+    const type = types[k], ox = (k % cols) * cw, oy = Math.floor(k / cols) * ch;
+    const v = G.fleet.spawn(type, x, z, 0);
+    if (opt.rpm !== undefined) Object.defineProperty(v, 'rpm', { get: () => opt.rpm, set() {}, configurable: true });
+    if (opt.speed !== undefined) Object.defineProperty(v, 'speed', { get: () => opt.speed, set() {}, configurable: true });
+    P.pos.x = x + 3; P.pos.z = z; P.enterTarget = v; P.finishEnter();
+    G.cam.mode = 2;
+    for (let i = 0; i < 100; i++) { v.x = x; v.z = z; v.heading = 0; v.vx = 0; v.vz = 0; G.cam.pitch = opt.pitch ?? 0.3; window.__frame(); }
+    g.drawImage(r.domElement, cx0 * W, cy0 * H, cw, ch, ox, oy, cw, ch);
+    g.fillStyle = '#000a'; g.fillRect(ox, oy, cw, 24);
+    g.fillStyle = '#fff'; g.font = 'bold 15px sans-serif'; g.fillText(type, ox + 8, oy + 17);
+    P.vehicle = null; P.state = 'foot'; P.hidden = false; v.driver = null;
+    delete v.rpm; delete v.speed;
+    if (G.fleet.remove) G.fleet.remove(v); else v.removed = true;
+    for (let i = 0; i < 3; i++) window.__frame();
+  }
+  G.atmos.timeFrozen = false; G.cam.mode = 0; R.resize();
+  await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.88) });
+  return name;
+};
+
+// bumperLab([[label, type, front, viewAngle, dist, height, lookY, throwSpeed]], name): parks each type, knocks a
+// bumper off (dropBumper), lets it fly and settle for `frames`, and renders the car with the piece on the ground
+window.bumperLab = async (shots, name, cols = 3, W = 560, H = 380, at = [-640, 110], frames = 210) => {
+  const G = window.__G, R = G.renderer, r = R.r, cam = G.camera;
+  const clear = () => { for (const id in G.fleet.types) { const tr = G.fleet.types[id].tier; if (tr) tr.bits.length = 0; } };
+  r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
+  G.atmos.setHour(13); G.atmos.timeFrozen = true;
+  r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); R.composer.setSize(W, H);
+  const rows = Math.ceil(shots.length / cols);
+  const c = document.createElement('canvas'); c.width = cols * W; c.height = rows * H;
+  const g = c.getContext('2d');
+  for (let k = 0; k < shots.length; k++) {
+    const [label, type, front, ang, dist, hgt, lookY, speed = 3.2] = shots[k];
+    clear();
+    const [x, z] = at;
+    const v = G.fleet.spawn(type, x, z, 0);
+    G.player.pos.x = x + 30; G.player.pos.z = z;
+    const s = front ? 1 : -1;
+    for (let i = 0; i < frames; i++) {
+      v.x = x; v.z = z; v.heading = 0; v.vx = 0; v.vz = 0;
+      if (i === 5) { if (front) v.bumperF = 2; else v.bumperR = 2; G.fleet.types[type].tier.dropBumper(v, front, (Math.random() - 0.5) * 1.5, 2.4, speed * s); }
+      window.__frame();
+    }
+    cam.position.set(v.x + Math.sin(ang) * dist, v.y + hgt, v.z + Math.cos(ang) * dist);
+    cam.lookAt(v.x, v.y + lookY, v.z + (front ? 1.8 : -1.8));
+    cam.updateMatrixWorld();
+    G.fleet.lodSnap = true; G.fleet.sync(cam, 0);
+    R.render();
+    g.drawImage(r.domElement, (k % cols) * W, Math.floor(k / cols) * H);
+    g.fillStyle = '#000a'; g.fillRect((k % cols) * W, Math.floor(k / cols) * H, W, 26);
+    g.fillStyle = '#fff'; g.font = 'bold 16px sans-serif'; g.fillText(label, (k % cols) * W + 8, Math.floor(k / cols) * H + 19);
+    if (G.fleet.remove) G.fleet.remove(v); else v.removed = true;
+  }
+  clear();
+  G.atmos.timeFrozen = false; R.resize();
+  await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.85) });
+  return name;
+};
+
+// lodLab(type, name, {dist, fov, hour, steps, ang}): one car seen from dist metres (default 90% of the switch distance)
+// through a narrow lens at each stage of the LOD cross-fade (v.lodT held), side by side (shots/<name>.jpg)
+window.lodLab = async (type, name, opt = {}) => {
+  const G = window.__G, R = G.renderer, r = R.r, cam = G.camera;
+  // (default spot: the west shore road, seen from over the beach, where nothing stands in the way)
+  const { fov = 6, hour = 13, steps = [0, 0.25, 0.5, 0.75, 1], W = 360, H = 240, at = [-700, 0], ang = -0.9, hgt = 2 } = opt;
+  const dist = opt.dist || ((G.q && G.q.carLod) || 60) * 0.9;
+  r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
+  G.atmos.setHour(hour); G.atmos.timeFrozen = true;
+  const fov0 = cam.fov;
+  r.setSize(W, H, false); R.composer.setSize(W, H);
+  const c = document.createElement('canvas'); c.width = steps.length * W; c.height = H;
+  const g = c.getContext('2d');
+  const [x, z] = at;
+  const v = G.fleet.spawn(type, x, z, 0);
+  G.player.pos.x = x + 30; G.player.pos.z = z;
+  for (let i = 0; i < 20; i++) { v.x = x; v.z = z; v.heading = 0; window.__frame(); }
+  // (the lens after the frames: the game camera sets its own)
+  cam.fov = fov; cam.aspect = W / H; cam.updateProjectionMatrix();
+  cam.position.set(v.x + Math.sin(ang) * dist, v.y + hgt, v.z + Math.cos(ang) * dist);
+  cam.lookAt(v.x, v.y + 0.8, v.z); cam.updateMatrixWorld();
+  G.fleet.sync(cam, 0);
+  const out = [];
+  for (let k = 0; k < steps.length; k++) {
+    // (no time passes: the fade holds where it is put)
+    v.lodT = steps[k]; v.lodVis = true; G.rawDt = 0;
+    G.fleet.sync(cam, 0);
+    out.push(v.lodT);
+    R.render();
+    g.drawImage(r.domElement, k * W, 0);
+    g.fillStyle = '#000a'; g.fillRect(k * W, 0, W, 26);
+    g.fillStyle = '#fff'; g.font = 'bold 16px sans-serif'; g.fillText(type + ' lodT ' + steps[k], k * W + 8, 19);
+  }
+  if (G.fleet.remove) G.fleet.remove(v); else v.removed = true;
+  cam.fov = fov0; cam.updateProjectionMatrix();
+  G.atmos.timeFrozen = false;
+  R.resize();
+  await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.9) });
+  return out;
 };

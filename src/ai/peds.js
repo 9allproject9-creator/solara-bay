@@ -120,6 +120,12 @@ export class Ped extends Actor {
     if (b) { this.state = 'walk'; this.setBlock(b); } else { this.state = 'flee'; this.timer = 3; this.threat = { x: this.pos.x - 1, z: this.pos.z }; }
   }
   calm() { this.threat = null; this.resume(); }
+  // a bystander at a safe distance gets a phone out and films what's going on
+  beginFilm(x, z) {
+    if (this.seat) { this.seat.spot.taken = null; this.seat = null; }
+    this.pose = null; this.idleStyle = undefined; this.go = null;
+    this.state = 'film'; this.timer = rand(7, 15); this.filmAt = { x, z };
+  }
   leaveScene() { const sc = this.scene; this.scene = null; if (sc && sc.onLeave) sc.onLeave(this); }
 
   onShot(by) {
@@ -457,6 +463,16 @@ export class Ped extends Actor {
         this.faceH = !moving && d < 0.45 ? Math.atan2(L.pos.x - p.x, L.pos.z - p.z) : undefined;
         break;
       }
+      case 'film': {
+        const t = this.filmAt || { x: p.x + 1, z: p.z };
+        this.faceH = Math.atan2(t.x - p.x, t.z - p.z);
+        this.timer -= dt;
+        // the player walking right up makes them back off; otherwise they film until bored
+        const P = G.player, pd = Math.hypot(P.pos.x - p.x, P.pos.z - p.z);
+        if (pd < 4 && !P.vehicle) { this.flee(P.pos.x, P.pos.z, rand(5, 8)); break; }
+        if (this.timer <= 0) this.resume();
+        break;
+      }
       case 'stare': {
         const P = G.player;
         const dx = P.pos.x - p.x, dz = P.pos.z - p.z, d = Math.hypot(dx, dz) || 1;
@@ -773,6 +789,7 @@ export class Ped extends Actor {
         const want = rain > 0.25 && this.umbSeed < 0.65 && !this.isCop && !this.dead && !this.isDown && !seated && !this.swimming
           && (WALKERS.has(this.state) || this.state === 'idle') && this.speedNow < 2.6 && this.idleStyle !== 1;
         this.human.umbrella = damp(this.human.umbrella || 0, want ? 1 : 0, want ? 2.5 : 6, dt);
+        this.human.film = damp(this.human.film || 0, this.state === 'film' && !this.isDown ? 1 : 0, 5, dt);
       }
       this.animAcc += dt;
       if (!(d2 > 55 * 55 && ((this.uid + G.frame) & 1))) {
@@ -990,9 +1007,14 @@ export class Peds {
         if (Math.hypot(p.pos.x - x, p.pos.z - z) < radius && Math.random() < 0.3) { n++; G.audio.vocal('scream', p.human.gender === 'f', p.pos.x, p.pos.y + 1.6, p.pos.z); }
       }
     }
+    let filmers = 0;
     for (const p of this.list) {
       if (p.dead || p.isCop) continue;
       const d = Math.hypot(p.pos.x - x, p.pos.z - z);
+      // onlookers far enough away (and a few braver ones inside the radius) film it on their phones instead
+      const filmer = filmers < 5 && !p.keep && !p.isDown && p.state !== 'flee' && p.state !== 'fight' && p.state !== 'film' && (WALKERS.has(p.state) || p.state === 'idle' || p.state === 'stare')
+        && d > 12 && d < radius * 1.3 && Math.random() < (d < radius ? 0.3 : 0.45);
+      if (filmer) { filmers++; p.beginFilm(x, z); continue; }
       if (d < radius && p.state !== 'flee' && p.state !== 'fight') p.flee(x, z, rand(8, 14));
     }
   }

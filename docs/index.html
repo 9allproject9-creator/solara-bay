@@ -6982,8 +6982,53 @@ var RealBody = class {
       }
     } else this.gOff = damp(this.gOff, 0, 6, dt);
     if ((human.gunPose || human.ikL) && camD2 < 30 * 30) this.solveGun(human);
-    if ((human.umbrella || 0) > 0.01 && !human.gunPose && !human.ikL) this.solveUmbrella(human, human.umbrella);
+    const filming = (human.film || 0) > 0.01 && !human.gunPose && !human.ikL;
+    if (filming) this.solveFilm(human, human.film);
+    else if (this.phoneMesh) this.phoneMesh.visible = false;
+    if (!filming && (human.umbrella || 0) > 0.01 && !human.gunPose && !human.ikL) this.solveUmbrella(human, human.umbrella);
     else if (this.umbMesh) this.umbMesh.visible = false;
+  }
+  // filming on a phone: the right hand held up at eye height, arm's length out, the phone upright with its screen
+  // to the face
+  solveFilm(human, w) {
+    const av = this.av, F = this.F, P2 = this.P, bones = this.bones, ix = av.index;
+    const iRU = ix.Bip01_R_UpperArm, iRE = ix.Bip01_R_Forearm, iRH = ix.Bip01_R_Hand, iLH = ix.Bip01_L_Hand, iHead = ix.Bip01_Head;
+    if ([iRU, iRE, iRH, iLH, iHead].some((i) => i === void 0) || av.parent[iRH] !== iRE || av.parent[iRE] !== iRU) return;
+    if (!this.armIx) {
+      const set = /* @__PURE__ */ new Set();
+      for (const i0 of [iRH, iLH, iHead]) {
+        let i = i0;
+        while (i > 0) {
+          set.add(i);
+          i = av.parent[i];
+        }
+      }
+      this.armIx = [...set].sort((a, b) => a - b);
+    }
+    P2[0].copy(bones[0].position);
+    for (const i of this.armIx) {
+      const pi = av.parent[i];
+      P2[i].copy(av.bindP[i]).applyQuaternion(F[pi]).add(P2[pi]);
+    }
+    const space = bones[0].parent;
+    const inv = _m3.copy(space.matrixWorld).invert(), rmw = human.root.matrixWorld;
+    const fwd = _b1.set(0, 0, 1).transformDirection(rmw).transformDirection(inv);
+    const up = _b2.set(0, 1, 0).transformDirection(rmw).transformDirection(inv);
+    const left = _b3.set(1, 0, 0).transformDirection(rmw).transformDirection(inv);
+    const s = this.proxy.haR.scale.x;
+    const tgt = _g7.copy(P2[iHead]).addScaledVector(fwd, 0.42 * s).addScaledVector(up, -0.06 * s).addScaledVector(left, -0.06 * s);
+    const pole = _g10.copy(up).multiplyScalar(-0.85).addScaledVector(left, -0.5);
+    this.solveArm(iRU, iRE, iRH, tgt, pole, Math.min(1, w * 1.3), null);
+    if (!this.phoneMesh) {
+      this.phoneMesh = makePhone();
+      space.add(this.phoneMesh);
+    }
+    const ph = this.phoneMesh;
+    ph.visible = w > 0.3;
+    ph.position.copy(P2[iRH]).addScaledVector(up, 0.07 * s).addScaledVector(fwd, 0.02 * s);
+    _gm.makeBasis(_g8.copy(left).negate(), _g9.copy(up), _g5.copy(fwd).negate());
+    ph.quaternion.setFromRotationMatrix(_gm);
+    ph.scale.setScalar(s);
   }
   // the right hand up in front of the chest holding the handle, the umbrella standing straight up from it
   solveUmbrella(human, w) {
@@ -7241,6 +7286,19 @@ var RealBody = class {
     this.bones[iF].quaternion.copy(_q2.copy(F[iC]).invert().multiply(F[iF]));
   }
 };
+var PHONE = null;
+function makePhone() {
+  if (!PHONE) PHONE = {
+    body: new THREE12.BoxGeometry(0.075, 0.155, 9e-3),
+    screen: new THREE12.PlaneGeometry(0.066, 0.142).translate(0, 0, 52e-4),
+    bodyMat: atmoMat(new THREE12.MeshStandardMaterial({ color: 1381914, roughness: 0.35, metalness: 0.4 }), "phoneBody"),
+    screenMat: atmoMat(new THREE12.MeshBasicMaterial({ color: 10470632 }), "phoneScreen")
+  };
+  const g = new THREE12.Group();
+  g.add(new THREE12.Mesh(PHONE.body, PHONE.bodyMat));
+  g.add(new THREE12.Mesh(PHONE.screen, PHONE.screenMat));
+  return g;
+}
 var UMB_COLS = ["#141518", "#1d2a44", "#7d1d24", "#2f4a32", "#c9b48a", "#3a3a40", "#5c2a5e"];
 var UMB = null;
 function makeUmbrella() {
@@ -9717,6 +9775,19 @@ var Ped = class extends Actor {
     this.threat = null;
     this.resume();
   }
+  // a bystander at a safe distance gets a phone out and films what's going on
+  beginFilm(x, z) {
+    if (this.seat) {
+      this.seat.spot.taken = null;
+      this.seat = null;
+    }
+    this.pose = null;
+    this.idleStyle = void 0;
+    this.go = null;
+    this.state = "film";
+    this.timer = rand(7, 15);
+    this.filmAt = { x, z };
+  }
   leaveScene() {
     const sc = this.scene;
     this.scene = null;
@@ -10223,6 +10294,18 @@ var Ped = class extends Actor {
         this.faceH = !moving && d < 0.45 ? Math.atan2(L4.pos.x - p.x, L4.pos.z - p.z) : void 0;
         break;
       }
+      case "film": {
+        const t = this.filmAt || { x: p.x + 1, z: p.z };
+        this.faceH = Math.atan2(t.x - p.x, t.z - p.z);
+        this.timer -= dt;
+        const P2 = G.player, pd = Math.hypot(P2.pos.x - p.x, P2.pos.z - p.z);
+        if (pd < 4 && !P2.vehicle) {
+          this.flee(P2.pos.x, P2.pos.z, rand(5, 8));
+          break;
+        }
+        if (this.timer <= 0) this.resume();
+        break;
+      }
       case "stare": {
         const P2 = G.player;
         const dx = P2.pos.x - p.x, dz = P2.pos.z - p.z, d = Math.hypot(dx, dz) || 1;
@@ -10691,6 +10774,7 @@ var Ped = class extends Actor {
         const rain = G.atmos && G.atmos.w ? G.atmos.w.rain || 0 : 0;
         const want = rain > 0.25 && this.umbSeed < 0.65 && !this.isCop && !this.dead && !this.isDown && !seated && !this.swimming && (WALKERS.has(this.state) || this.state === "idle") && this.speedNow < 2.6 && this.idleStyle !== 1;
         this.human.umbrella = damp(this.human.umbrella || 0, want ? 1 : 0, want ? 2.5 : 6, dt);
+        this.human.film = damp(this.human.film || 0, this.state === "film" && !this.isDown ? 1 : 0, 5, dt);
       }
       this.animAcc += dt;
       if (!(d2 > 55 * 55 && this.uid + G.frame & 1)) {
@@ -10955,9 +11039,16 @@ var Peds = class {
         }
       }
     }
+    let filmers = 0;
     for (const p of this.list) {
       if (p.dead || p.isCop) continue;
       const d = Math.hypot(p.pos.x - x, p.pos.z - z);
+      const filmer = filmers < 5 && !p.keep && !p.isDown && p.state !== "flee" && p.state !== "fight" && p.state !== "film" && (WALKERS.has(p.state) || p.state === "idle" || p.state === "stare") && d > 12 && d < radius * 1.3 && Math.random() < (d < radius ? 0.3 : 0.45);
+      if (filmer) {
+        filmers++;
+        p.beginFilm(x, z);
+        continue;
+      }
       if (d < radius && p.state !== "flee" && p.state !== "fight") p.flee(x, z, rand(8, 14));
     }
   }

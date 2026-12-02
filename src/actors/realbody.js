@@ -570,8 +570,42 @@ export class RealBody {
     } else this.gOff = damp(this.gOff, 0, 6, dt);
     if ((human.gunPose || human.ikL) && camD2 < 30 * 30) this.solveGun(human);
     // an umbrella in the rain (peds.js sets human.umbrella 0..1)
-    if ((human.umbrella || 0) > 0.01 && !human.gunPose && !human.ikL) this.solveUmbrella(human, human.umbrella);
+    const filming = (human.film || 0) > 0.01 && !human.gunPose && !human.ikL;
+    if (filming) this.solveFilm(human, human.film);
+    else if (this.phoneMesh) this.phoneMesh.visible = false;
+    if (!filming && (human.umbrella || 0) > 0.01 && !human.gunPose && !human.ikL) this.solveUmbrella(human, human.umbrella);
     else if (this.umbMesh) this.umbMesh.visible = false;
+  }
+
+  // filming on a phone: the right hand held up at eye height, arm's length out, the phone upright with its screen
+  // to the face
+  solveFilm(human, w) {
+    const av = this.av, F = this.F, P = this.P, bones = this.bones, ix = av.index;
+    const iRU = ix.Bip01_R_UpperArm, iRE = ix.Bip01_R_Forearm, iRH = ix.Bip01_R_Hand, iLH = ix.Bip01_L_Hand, iHead = ix.Bip01_Head;
+    if ([iRU, iRE, iRH, iLH, iHead].some((i) => i === undefined) || av.parent[iRH] !== iRE || av.parent[iRE] !== iRU) return;
+    if (!this.armIx) {
+      const set = new Set();
+      for (const i0 of [iRH, iLH, iHead]) { let i = i0; while (i > 0) { set.add(i); i = av.parent[i]; } }
+      this.armIx = [...set].sort((a, b) => a - b);
+    }
+    P[0].copy(bones[0].position);
+    for (const i of this.armIx) { const pi = av.parent[i]; P[i].copy(av.bindP[i]).applyQuaternion(F[pi]).add(P[pi]); }
+    const space = bones[0].parent;
+    const inv = _m.copy(space.matrixWorld).invert(), rmw = human.root.matrixWorld;
+    const fwd = _b1.set(0, 0, 1).transformDirection(rmw).transformDirection(inv);
+    const up = _b2.set(0, 1, 0).transformDirection(rmw).transformDirection(inv);
+    const left = _b3.set(1, 0, 0).transformDirection(rmw).transformDirection(inv);
+    const s = this.proxy.haR.scale.x;
+    const tgt = _g7.copy(P[iHead]).addScaledVector(fwd, 0.42 * s).addScaledVector(up, -0.06 * s).addScaledVector(left, -0.06 * s);
+    const pole = _g10.copy(up).multiplyScalar(-0.85).addScaledVector(left, -0.5);
+    this.solveArm(iRU, iRE, iRH, tgt, pole, Math.min(1, w * 1.3), null);
+    if (!this.phoneMesh) { this.phoneMesh = makePhone(); space.add(this.phoneMesh); }
+    const ph = this.phoneMesh;
+    ph.visible = w > 0.3;
+    ph.position.copy(P[iRH]).addScaledVector(up, 0.07 * s).addScaledVector(fwd, 0.02 * s);
+    _gm.makeBasis(_g8.copy(left).negate(), _g9.copy(up), _g5.copy(fwd).negate());
+    ph.quaternion.setFromRotationMatrix(_gm);
+    ph.scale.setScalar(s);
   }
 
   // the right hand up in front of the chest holding the handle, the umbrella standing straight up from it
@@ -801,6 +835,20 @@ export class RealBody {
   }
 }
 // umbrellas: canopy (8 panels) + shaft + hooked handle; origin at the hand, metres; a few canopy colours shared
+// a phone held up to film: dark body, a lit screen on the face side
+let PHONE = null;
+function makePhone() {
+  if (!PHONE) PHONE = {
+    body: new THREE.BoxGeometry(0.075, 0.155, 0.009),
+    screen: new THREE.PlaneGeometry(0.066, 0.142).translate(0, 0, 0.0052),
+    bodyMat: atmoMat(new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.35, metalness: 0.4 }), 'phoneBody'),
+    screenMat: atmoMat(new THREE.MeshBasicMaterial({ color: 0x9fc4e8 }), 'phoneScreen'),
+  };
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(PHONE.body, PHONE.bodyMat));
+  g.add(new THREE.Mesh(PHONE.screen, PHONE.screenMat));
+  return g;
+}
 const UMB_COLS = ['#141518', '#1d2a44', '#7d1d24', '#2f4a32', '#c9b48a', '#3a3a40', '#5c2a5e'];
 let UMB = null;
 function makeUmbrella() {

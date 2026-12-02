@@ -333,3 +333,30 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
   the arm chain, right arm IK to a point 0.25 m in front of / 0.15 m inside the shoulder, fingers gripped; a shared
   umbrella (8-panel cone canopy in 7 colours, shaft, hook) parented to the avatar space at the hand, tilted back
   over the head, canopy scaling open with the weight.
+
+## Round 12 (user request 2026-12-02): "hours on your own: realistic graphics, GTA6 features, then fix everything"
+- Car bodies are lofted (models.js loftBody): ~60 sections along z, each a rounded rectangle (shoulder radius 9.5 cm,
+  sill 5 cm, 3.5% tumblehome, 3 cm crown) between the bodyShape silhouette's top and bottom at that z (arches
+  included), plan taper, ends rounded off; creased normals at 0.62 rad. bodyHalfX(s, y, z) gives the surface for door
+  skins / door cards / jambs. Lamps, grille, plates, valance and exhaust sit on the curved ends via surfaceZ /
+  onEnd. About 4k triangles per body. Watch: side quads must wind outward (the flip test once flipped the caps).
+- Reflection probe (engine/probe.js): 128 px cube of sky + ground + facades + water at the player, one face every
+  other frame with only the member objects in scene.children (and all lights, so shader variants match), main
+  shadow map reused; car paint / glass / trim use it (envMap) once the first cube exists. ~free.
+- Brake lights need a driver (parked cars glowed red); daytime brake intensity 3.6 (night 9).
+- Pedestrians: 65% of spawns on the street being looked down; when fewer than 12 walkers are on it, an off-street
+  out-of-view walker past 40 m is retired every 0.5 s so the street in view fills.
+- Bystanders film incidents (peds 'film' state from alarm(): 12 m+ away, up to 5): right-arm IK holds a phone at
+  eye height (realbody solveFilm, makePhone), flee if the player walks up. The feed gets a "video" post.
+- Photo mode (ui/photo.js, P): pause, HUD hidden, free camera within 30 m, FOV / roll, 5 grade filters, [ ] time,
+  Enter saves a PNG (after the frame is drawn).
+- Social feed "솔라라 라이브" (game/feed.js + phone app): posts on gunfire / explosions / wanted level / videos and
+  ambient life every 70-130 s; posts about the player toast.
+- Lamp light cones (props.js lampConeGeo / lampConeMaterial): additive, view-facing, fade with height and distance,
+  0.075 + 0.3 x wet. GLSL: clamp before pow (pow of a hair below zero gave +inf -> white screen through bloom).
+- Night shop fronts toned down (interiors light 4.5 at night, unit emissive 0.14, ground-floor rooms 0.48, facade
+  street-light spill capped at 1.2 x 0.32).
+- Cockpit: car glass seen from inside (corrected face normal vs camera) keeps 30% of its opacity.
+- Grocery shelves in shop-front windows at real pack size; yard trees use the leaf-card tree kit (props.addTrees);
+  bark furrows; rounded cabin furniture; sunset row 18.7 desaturated a little; plaza granite rougher / darker.
+- main.frame() returns until the player / fleet / peds exist.

@@ -28914,6 +28914,7 @@ function updateCutCam(dt) {
   }
 }
 function frame() {
+  if (!G.player || !G.fleet || !G.peds) return;
   const t0 = performance.now();
   try {
     frameInner();

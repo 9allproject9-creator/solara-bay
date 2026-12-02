@@ -134,6 +134,7 @@ function updateCutCam(dt) {
 }
 
 function frame() {
+  if (!G.player || !G.fleet || !G.peds) return; // (nothing to run until the world and the cast exist)
   const t0 = performance.now();
   try { frameInner(); } catch (e) {
     frameErrors++;

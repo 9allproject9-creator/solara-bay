@@ -28,6 +28,10 @@ export class PhotoMode {
     this.flash = document.createElement('div');
     this.flash.id = 'photoFlash';
     (document.getElementById('app') || document.body).appendChild(this.flash);
+    // inside the claude.ai viewer a page may not start downloads itself: the downloads capability saves the
+    // picture there (null elsewhere, e.g. on GitHub Pages, where a plain download link works)
+    this.dl = null;
+    try { if (window.claude && window.claude.use) window.claude.use('downloads').then((d) => { this.dl = d; }, () => {}); } catch (e) { /* not in a viewer */ }
   }
 
   toggle() { if (this.on) this.exit(); else this.enter(); }
@@ -109,15 +113,26 @@ export class PhotoMode {
   // called right after the frame is drawn (the canvas still holds it)
   saveShot(canvas) {
     this.wantShot = false;
+    const t = new Date();
+    const name = `solara-bay-${t.getFullYear()}${String(t.getMonth() + 1).padStart(2, '0')}${String(t.getDate()).padStart(2, '0')}-${String(t.getHours()).padStart(2, '0')}${String(t.getMinutes()).padStart(2, '0')}${String(t.getSeconds()).padStart(2, '0')}.png`;
+    const say = (m) => { if (G.hud) G.hud.toast(m); };
+    this.flash.classList.remove('on'); void this.flash.offsetWidth; this.flash.classList.add('on');
     try {
-      const url = canvas.toDataURL('image/png');
+      if (this.dl) {
+        // (the bitmap is copied now, while the frame is still in the canvas)
+        canvas.toBlob((blob) => {
+          if (!blob) { say('사진을 저장하지 못했어요.'); return; }
+          this.dl.save({ filename: name, data: blob }).then(
+            () => say('사진을 <b>저장</b>했어요.'),
+            (err) => say(err && err.code === 'declined' ? '사진 저장을 취소했어요.' : '이 화면에서는 사진을 저장할 수 없어요.'));
+        }, 'image/png');
+        return;
+      }
       const a = document.createElement('a');
-      const t = new Date();
-      a.download = `solara-bay-${t.getFullYear()}${String(t.getMonth() + 1).padStart(2, '0')}${String(t.getDate()).padStart(2, '0')}-${String(t.getHours()).padStart(2, '0')}${String(t.getMinutes()).padStart(2, '0')}${String(t.getSeconds()).padStart(2, '0')}.png`;
-      a.href = url;
+      a.download = name;
+      a.href = canvas.toDataURL('image/png');
       a.click();
-      this.flash.classList.remove('on'); void this.flash.offsetWidth; this.flash.classList.add('on');
-      if (G.hud) G.hud.toast('사진을 <b>저장</b>했어요.');
-    } catch (e) { if (G.hud) G.hud.toast('사진을 저장하지 못했어요.'); }
+      say('사진을 <b>저장</b>했어요.');
+    } catch (e) { say('사진을 저장하지 못했어요.'); }
   }
 }

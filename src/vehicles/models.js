@@ -99,15 +99,15 @@ export function bodyHalfX(s, y, z) {
 function sectionRing(c) {
   const half = [];
   // bottom from the centre line out, round the sill, up the side, round the shoulder, across the crowned top
-  for (let i = 0; i < 3; i++) half.push([(c.w - c.rB) * (i / 3), c.B]);
-  for (let i = 0; i <= 4; i++) { const a = -Math.PI / 2 + (i / 4) * (Math.PI / 2); half.push([c.w - c.rB + Math.cos(a) * c.rB, c.B + c.rB + Math.sin(a) * c.rB]); }
+  for (let i = 0; i < 2; i++) half.push([(c.w - c.rB) * (i / 2), c.B]);
+  for (let i = 0; i <= 3; i++) { const a = -Math.PI / 2 + (i / 3) * (Math.PI / 2); half.push([c.w - c.rB + Math.cos(a) * c.rB, c.B + c.rB + Math.sin(a) * c.rB]); }
   const xs = sideX(c, c.T - c.rT);
   const cyT = topY(c, xs - c.rT) - c.rT;
   const y0 = c.B + c.rB, y1 = cyT;
-  for (let i = 1; i < 6; i++) { const y = y0 + (y1 - y0) * (i / 6); half.push([sideX(c, y), y]); }
-  for (let i = 0; i <= 5; i++) { const a = (i / 5) * (Math.PI / 2); half.push([xs - c.rT + Math.cos(a) * c.rT, cyT + Math.sin(a) * c.rT]); }
+  for (let i = 1; i < 4; i++) { const y = y0 + (y1 - y0) * (i / 4); half.push([sideX(c, y), y]); }
+  for (let i = 0; i <= 4; i++) { const a = (i / 4) * (Math.PI / 2); half.push([xs - c.rT + Math.cos(a) * c.rT, cyT + Math.sin(a) * c.rT]); }
   const xt = xs - c.rT;
-  for (let i = 1; i <= 4; i++) { const x = xt * (1 - i / 4); half.push([x, topY(c, x)]); }
+  for (let i = 1; i <= 3; i++) { const x = xt * (1 - i / 3); half.push([x, topY(c, x)]); }
   // right half runs bottom-centre -> top-centre; the left half mirrors it back down
   const ring = half.slice();
   for (let i = half.length - 2; i >= 1; i--) ring.push([-half[i][0], half[i][1]]);
@@ -136,7 +136,7 @@ function onEnd(s, x, y, front, proud = 0.004) {
 function loftBody(s) {
   const L2 = s.L / 2;
   const zs = [];
-  const n = Math.max(40, Math.round(s.L / 0.05));
+  const n = Math.max(36, Math.round(s.L / 0.075));
   for (let i = 0; i <= n; i++) zs.push(-L2 + (s.L * i) / n);
   const rings = zs.map((z) => sectionRing(sectionAt(s, z)));
   const M = rings[0].length;

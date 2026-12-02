@@ -3,7 +3,7 @@
 // aviation lights. Lamps, hydrants and bins are breakable.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { atmoMat, ATMO, GLSL_SIGNAL, GLSL_FOG_FN } from '../engine/shaderlib.js';
+import { atmoMat, ATMO, GLSL_SIGNAL, GLSL_FOG_FN, GLSL_NOISE } from '../engine/shaderlib.js';
 import { CELL, N, CURB_H, LAMP_POLE, PROM, COAST, BT, sigOffset, BLOCK_HALF, groundHeight, PORT_Q, MARINA, LAKE } from './layout.js';
 import { mulberry32, clamp } from '../core/math.js';
 import { G } from '../core/state.js';
@@ -342,7 +342,22 @@ export class Props {
     const metal = atmoMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.6 }));
     const painted = atmoMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.1 }));
     this.bulbMat = atmoMat(new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    const bark = atmoMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
+    // bark: furrows running up the trunk and blotches, from the world position (vertex colours carry the hue)
+    const bark = atmoMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), 'bark', (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vBkP;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBkP = position;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vBkP;\n' + GLSL_NOISE)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          {
+            float ang = atan(vBkP.z, vBkP.x);
+            float fur = vnoise(vec2(ang * 5.0, vBkP.y * 1.3)) * 0.6 + vnoise(vec2(ang * 13.0, vBkP.y * 4.0)) * 0.4;
+            float blot = vnoise(vec2(ang * 2.0, vBkP.y * 0.5) + 7.0);
+            diffuseColor.rgb *= (0.55 + 0.6 * fur) * (0.85 + 0.25 * blot);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33))) * vec3(1.0, 0.97, 0.92), 0.35);
+          }`);
+    });
     const leaves = swayMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), 'leaves', 0.035, 2.5);
     const leafCards = swayMat(new THREE.MeshStandardMaterial({ map: makeLeafTexture(), vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 }), 'leafCards', 0.035, 2.5);
     const frondTex = makeFrondTexture();

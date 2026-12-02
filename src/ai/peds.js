@@ -839,20 +839,28 @@ export class Peds {
   // street should look busy), kept out of view when close
   spawnOne(minD = 28, maxD = 100) {
     const p = G.player.pos;
+    const yaw = G.cam ? G.cam.yaw : 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
     const ahead = G.cam && Math.random() < 0.7 ? 40 : 0;
-    const ox = p.x - Math.sin(G.cam ? G.cam.yaw : 0) * ahead, oz = p.z - Math.cos(G.cam ? G.cam.yaw : 0) * ahead;
-    for (let t = 0; t < 10; t++) {
+    const ox = p.x + fx * ahead, oz = p.z + fz * ahead;
+    // two in three walkers go on the pavements of the street being looked down (a point near the line of sight)
+    // rather than round the back of the blocks: rings are shared by four streets, so the street in view used to
+    // get a quarter of the people
+    const onStreet = Math.random() < 0.65;
+    let fallback = null;
+    for (let t = 0; t < 16; t++) {
       const bx = Math.floor(ox / CELL) + randInt(-1, 1), bz = Math.floor(oz / CELL) + randInt(-1, 1);
       if (bx < -N || bx >= N || bz < -N || bz >= N) continue;
       const b = G.world.blocks[(bx + N) * 2 * N + (bz + N)];
       const s = rand(0, 8 * LANE_C);
       const [x, z] = ringPoint(b.cx, b.cz, LANE_C, s);
-      const d = Math.hypot(x - p.x, z - p.z);
+      const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
       if (d < minD || d > maxD) continue;
       if (d < 62 && G.traffic && G.traffic.inView(x, 1, z, 1.5)) continue;
+      const lateral = Math.abs(dx * fz - dz * fx);
+      if (onStreet && lateral > 16) { if (!fallback) fallback = [b, x, z]; continue; }
       return this.spawnAt(b, x, z);
     }
-    return null;
+    return fallback ? this.spawnAt(...fallback) : null;
   }
 
   spawnAt(b, x, z) {
@@ -1124,7 +1132,7 @@ export class Peds {
       const d = Math.hypot(p.pos.x - P.x, p.pos.z - P.z);
       if (p.keep && !p.dead) continue;
       if (p.state === 'riding' && d < 400) continue;
-      if (d > 150 || (d > 115 && !p.dead && G.traffic && !G.traffic.inView(p.pos.x, 1, p.pos.z, 1.5)) || (p.dead && (p.age > 60 || d > 80) && (p.timer -= dt) < 0) || p.pos.y < -20) {
+      if (d > 150 || (d > 85 && !p.dead && G.traffic && !G.traffic.inView(p.pos.x, 1, p.pos.z, 1.5)) || (p.dead && (p.age > 60 || d > 80) && (p.timer -= dt) < 0) || p.pos.y < -20) {
         if (!p.isCop || !G.police || !G.police.active(p)) this.remove(p);
       }
     }
@@ -1234,6 +1242,22 @@ export class Peds {
     // downtown, where nearly every block has a shop); the hard cap keeps the total in check
     for (const p of L) if (!p.isCop && !p.keep && p.state !== 'riding' && p.state !== 'clerk' && p.state !== 'patron') alive++;
     if (this.spawnT <= 0 && alive < G.q.peds && L.length < G.q.peds * 1.3) { this.spawnT = 0.1; this.spawnOne(); }
+    // keep the street in view busy: when few walkers are on it, one walker round the back of the blocks (out of
+    // view, off this street) is retired every half second so spawnOne can place someone where the player looks
+    this.busyT = (this.busyT || 0) - dt;
+    if (this.busyT <= 0 && G.cam && G.traffic) {
+      this.busyT = 0.5;
+      const yaw = G.cam.yaw, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+      let onStreet = 0, cand = null;
+      for (const p of L) {
+        if (p.isCop || p.keep || p.dead || p.group || !WALKERS.has(p.state)) continue;
+        const dx = p.pos.x - P.x, dz = p.pos.z - P.z, d = Math.hypot(dx, dz);
+        const lateral = Math.abs(dx * fz - dz * fx), along = dx * fx + dz * fz;
+        if (lateral < 16 && along > -10 && d < 90) onStreet++;
+        else if (d > 40 && !cand && !G.traffic.inView(p.pos.x, 1, p.pos.z, 1.5)) cand = p;
+      }
+      if (onStreet < 12 && cand && alive >= G.q.peds) this.remove(cand);
+    }
   }
 
   populate() {

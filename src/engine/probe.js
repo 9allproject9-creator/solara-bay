@@ -22,7 +22,7 @@ export class ReflectionProbe {
   }
 
   // objects that show up in reflections
-  include(obj) { if (obj) obj.layers.enable(PROBE_LAYER); }
+  include(obj) { if (obj) { obj.layers.enable(PROBE_LAYER); (this.members || (this.members = [])).push(obj); } }
 
   // materials that reflect the probe (switched over once the first full cube exists)
   use(mat, intensity = 1) { this.users.push([mat, intensity]); if (this.ready) this.apply(mat, intensity); }
@@ -30,15 +30,27 @@ export class ReflectionProbe {
 
   update(center) {
     const r = this.r, scene = this.scene;
+    // a face every other frame (a full refresh every 12 frames, a fifth of a second)
+    this.tick = (this.tick || 0) + 1;
+    if (this.tick & 1) return;
     if (this.face === 0) { this.cam.position.copy(center); this.cam.updateMatrixWorld(true); }
+    // render only the members (plus every light, so the shader variants match the main view) instead of walking
+    // the whole scene graph: the children list is swapped for the duration of the face
+    if (!this.list || (this.tick % 600) === 0) this.list = [...(this.members || []), ...scene.children.filter((o) => o.isLight)];
+    const kids = scene.children;
     const prevRT = r.getRenderTarget(), prevAuto = r.shadowMap.autoUpdate, prevMat = scene.matrixWorldAutoUpdate;
     r.shadowMap.autoUpdate = false;
     scene.matrixWorldAutoUpdate = false;
-    r.setRenderTarget(this.rt, this.face);
-    r.render(scene, this.cam.children[this.face]);
-    r.setRenderTarget(prevRT);
-    r.shadowMap.autoUpdate = prevAuto;
-    scene.matrixWorldAutoUpdate = prevMat;
+    scene.children = this.list;
+    try {
+      r.setRenderTarget(this.rt, this.face);
+      r.render(scene, this.cam.children[this.face]);
+    } finally {
+      scene.children = kids;
+      r.setRenderTarget(prevRT);
+      r.shadowMap.autoUpdate = prevAuto;
+      scene.matrixWorldAutoUpdate = prevMat;
+    }
     this.face = (this.face + 1) % 6;
     if (this.face === 0) {
       this.rt.texture.needsPMREMUpdate = true;

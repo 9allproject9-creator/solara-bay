@@ -4871,7 +4871,17 @@ var Props = class {
     const metal = atmoMat(new THREE8.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.6 }));
     const painted = atmoMat(new THREE8.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.1 }));
     this.bulbMat = atmoMat(new THREE8.MeshBasicMaterial({ color: 16777215 }));
-    const bark = atmoMat(new THREE8.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
+    const bark = atmoMat(new THREE8.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), "bark", (sh) => {
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vBkP;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvBkP = position;");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vBkP;\n" + GLSL_NOISE).replace("#include <color_fragment>", `#include <color_fragment>
+          {
+            float ang = atan(vBkP.z, vBkP.x);
+            float fur = vnoise(vec2(ang * 5.0, vBkP.y * 1.3)) * 0.6 + vnoise(vec2(ang * 13.0, vBkP.y * 4.0)) * 0.4;
+            float blot = vnoise(vec2(ang * 2.0, vBkP.y * 0.5) + 7.0);
+            diffuseColor.rgb *= (0.55 + 0.6 * fur) * (0.85 + 0.25 * blot);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33))) * vec3(1.0, 0.97, 0.92), 0.35);
+          }`);
+    });
     const leaves = swayMat(new THREE8.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), "leaves", 0.035, 2.5);
     const leafCards = swayMat(new THREE8.MeshStandardMaterial({ map: makeLeafTexture(), vertexColors: true, alphaTest: 0.5, side: THREE8.DoubleSide, roughness: 0.8 }), "leafCards", 0.035, 2.5);
     const frondTex = makeFrondTexture();
@@ -10769,20 +10779,28 @@ var Peds = class {
   // street should look busy), kept out of view when close
   spawnOne(minD = 28, maxD = 100) {
     const p = G.player.pos;
+    const yaw = G.cam ? G.cam.yaw : 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
     const ahead = G.cam && Math.random() < 0.7 ? 40 : 0;
-    const ox = p.x - Math.sin(G.cam ? G.cam.yaw : 0) * ahead, oz = p.z - Math.cos(G.cam ? G.cam.yaw : 0) * ahead;
-    for (let t = 0; t < 10; t++) {
+    const ox = p.x + fx * ahead, oz = p.z + fz * ahead;
+    const onStreet = Math.random() < 0.65;
+    let fallback = null;
+    for (let t = 0; t < 16; t++) {
       const bx = Math.floor(ox / CELL) + randInt(-1, 1), bz = Math.floor(oz / CELL) + randInt(-1, 1);
       if (bx < -N || bx >= N || bz < -N || bz >= N) continue;
       const b = G.world.blocks[(bx + N) * 2 * N + (bz + N)];
       const s = rand(0, 8 * LANE_C);
       const [x, z] = ringPoint(b.cx, b.cz, LANE_C, s);
-      const d = Math.hypot(x - p.x, z - p.z);
+      const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
       if (d < minD || d > maxD) continue;
       if (d < 62 && G.traffic && G.traffic.inView(x, 1, z, 1.5)) continue;
+      const lateral = Math.abs(dx * fz - dz * fx);
+      if (onStreet && lateral > 16) {
+        if (!fallback) fallback = [b, x, z];
+        continue;
+      }
       return this.spawnAt(b, x, z);
     }
-    return null;
+    return fallback ? this.spawnAt(...fallback) : null;
   }
   spawnAt(b, x, z) {
     const hour = G.atmos ? G.atmos.hour : 12;
@@ -11117,7 +11135,7 @@ var Peds = class {
       const d = Math.hypot(p.pos.x - P2.x, p.pos.z - P2.z);
       if (p.keep && !p.dead) continue;
       if (p.state === "riding" && d < 400) continue;
-      if (d > 150 || d > 115 && !p.dead && G.traffic && !G.traffic.inView(p.pos.x, 1, p.pos.z, 1.5) || p.dead && (p.age > 60 || d > 80) && (p.timer -= dt) < 0 || p.pos.y < -20) {
+      if (d > 150 || d > 85 && !p.dead && G.traffic && !G.traffic.inView(p.pos.x, 1, p.pos.z, 1.5) || p.dead && (p.age > 60 || d > 80) && (p.timer -= dt) < 0 || p.pos.y < -20) {
         if (!p.isCop || !G.police || !G.police.active(p)) this.remove(p);
       }
     }
@@ -11243,6 +11261,20 @@ var Peds = class {
     if (this.spawnT <= 0 && alive2 < G.q.peds && L4.length < G.q.peds * 1.3) {
       this.spawnT = 0.1;
       this.spawnOne();
+    }
+    this.busyT = (this.busyT || 0) - dt;
+    if (this.busyT <= 0 && G.cam && G.traffic) {
+      this.busyT = 0.5;
+      const yaw = G.cam.yaw, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+      let onStreet = 0, cand = null;
+      for (const p of L4) {
+        if (p.isCop || p.keep || p.dead || p.group || !WALKERS.has(p.state)) continue;
+        const dx = p.pos.x - P2.x, dz = p.pos.z - P2.z, d = Math.hypot(dx, dz);
+        const lateral = Math.abs(dx * fz - dz * fx), along = dx * fx + dz * fz;
+        if (lateral < 16 && along > -10 && d < 90) onStreet++;
+        else if (d > 40 && !cand && !G.traffic.inView(p.pos.x, 1, p.pos.z, 1.5)) cand = p;
+      }
+      if (onStreet < 12 && cand && alive2 >= G.q.peds) this.remove(cand);
     }
   }
   populate() {
@@ -15232,25 +15264,25 @@ function bodyHalfX(s, y, z) {
 }
 function sectionRing(c) {
   const half = [];
-  for (let i = 0; i < 3; i++) half.push([(c.w - c.rB) * (i / 3), c.B]);
-  for (let i = 0; i <= 4; i++) {
-    const a = -Math.PI / 2 + i / 4 * (Math.PI / 2);
+  for (let i = 0; i < 2; i++) half.push([(c.w - c.rB) * (i / 2), c.B]);
+  for (let i = 0; i <= 3; i++) {
+    const a = -Math.PI / 2 + i / 3 * (Math.PI / 2);
     half.push([c.w - c.rB + Math.cos(a) * c.rB, c.B + c.rB + Math.sin(a) * c.rB]);
   }
   const xs = sideX(c, c.T - c.rT);
   const cyT = topY(c, xs - c.rT) - c.rT;
   const y0 = c.B + c.rB, y1 = cyT;
-  for (let i = 1; i < 6; i++) {
-    const y = y0 + (y1 - y0) * (i / 6);
+  for (let i = 1; i < 4; i++) {
+    const y = y0 + (y1 - y0) * (i / 4);
     half.push([sideX(c, y), y]);
   }
-  for (let i = 0; i <= 5; i++) {
-    const a = i / 5 * (Math.PI / 2);
+  for (let i = 0; i <= 4; i++) {
+    const a = i / 4 * (Math.PI / 2);
     half.push([xs - c.rT + Math.cos(a) * c.rT, cyT + Math.sin(a) * c.rT]);
   }
   const xt = xs - c.rT;
-  for (let i = 1; i <= 4; i++) {
-    const x = xt * (1 - i / 4);
+  for (let i = 1; i <= 3; i++) {
+    const x = xt * (1 - i / 3);
     half.push([x, topY(c, x)]);
   }
   const ring = half.slice();
@@ -15278,7 +15310,7 @@ function onEnd(s, x, y, front, proud = 4e-3) {
 function loftBody(s) {
   const L22 = s.L / 2;
   const zs = [];
-  const n = Math.max(40, Math.round(s.L / 0.05));
+  const n = Math.max(36, Math.round(s.L / 0.075));
   for (let i = 0; i <= n; i++) zs.push(-L22 + s.L * i / n);
   const rings = zs.map((z) => sectionRing(sectionAt(s, z)));
   const M = rings[0].length;
@@ -28178,7 +28210,10 @@ var ReflectionProbe = class {
   }
   // objects that show up in reflections
   include(obj) {
-    if (obj) obj.layers.enable(PROBE_LAYER);
+    if (obj) {
+      obj.layers.enable(PROBE_LAYER);
+      (this.members || (this.members = [])).push(obj);
+    }
   }
   // materials that reflect the probe (switched over once the first full cube exists)
   use(mat, intensity = 1) {
@@ -28192,18 +28227,27 @@ var ReflectionProbe = class {
   }
   update(center) {
     const r = this.r, scene = this.scene;
+    this.tick = (this.tick || 0) + 1;
+    if (this.tick & 1) return;
     if (this.face === 0) {
       this.cam.position.copy(center);
       this.cam.updateMatrixWorld(true);
     }
+    if (!this.list || this.tick % 600 === 0) this.list = [...this.members || [], ...scene.children.filter((o) => o.isLight)];
+    const kids = scene.children;
     const prevRT = r.getRenderTarget(), prevAuto = r.shadowMap.autoUpdate, prevMat = scene.matrixWorldAutoUpdate;
     r.shadowMap.autoUpdate = false;
     scene.matrixWorldAutoUpdate = false;
-    r.setRenderTarget(this.rt, this.face);
-    r.render(scene, this.cam.children[this.face]);
-    r.setRenderTarget(prevRT);
-    r.shadowMap.autoUpdate = prevAuto;
-    scene.matrixWorldAutoUpdate = prevMat;
+    scene.children = this.list;
+    try {
+      r.setRenderTarget(this.rt, this.face);
+      r.render(scene, this.cam.children[this.face]);
+    } finally {
+      scene.children = kids;
+      r.setRenderTarget(prevRT);
+      r.shadowMap.autoUpdate = prevAuto;
+      scene.matrixWorldAutoUpdate = prevMat;
+    }
     this.face = (this.face + 1) % 6;
     if (this.face === 0) {
       this.rt.texture.needsPMREMUpdate = true;

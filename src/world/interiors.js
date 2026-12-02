@@ -314,7 +314,8 @@ export class Interiors {
     // interior light follows the nearest shop
     if (s && d < 40) {
       this.light.position.set(s.center.x, s.center.y, s.center.z);
-      this.light.intensity = 9;
+      // (softer at night: the shop light used to burn the nearest reveal and shop front white)
+      this.light.intensity = G.atmos && G.atmos.night > 0.5 ? 4.5 : 7;
     } else this.light.intensity = 0;
     if (!s) return;
     const inShop = !P.vehicle && this.inside(s, P.pos.x, P.pos.z);

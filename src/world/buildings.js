@@ -322,7 +322,7 @@ function facadeMaterial() {
             vec3 room = ground
               ? shopRoom(vec2(fract(vFac.x / (cw * 2.0)), clamp(hgt / 4.6, 0.0, 1.0)), ci, seed + 7.0, Vd, T0, Nw0, cw * 2.0, 4.6, 6.0, ceilL, shopGlow)
               : roomColor(cf, ci, seed, Vd, T0, Nw0, cw, fh, 4.0, ceilL);
-            roomLit = room * (dayAmb + lightOn * (ground ? 1.5 : 1.0) * lc) + ceilL * lightOn * lc * 2.6 + room * max(shopGlow, 0.0) * 0.9;
+            roomLit = room * (dayAmb + lightOn * (ground ? 0.48 : 0.85) * lc) + ceilL * lightOn * lc * (ground ? 0.9 : 1.6) + room * max(shopGlow, 0.0) * 0.6;
             if (shopGlow < -0.5) roomLit = room * (dayAmb * 1.6 + 0.012) + room * streetLight(vWP) * 0.35;
             float blinds = step(0.74, hash12(ci + 9.7)) * (ground ? 0.0 : 1.0);
             float bl = blinds * step(1.0 - (0.25 + 0.55 * hash12(ci + 4.4)), cf.y) * (0.8 + 0.2 * step(0.5, fract(cf.y * fh * 8.0)));
@@ -362,7 +362,8 @@ function facadeMaterial() {
           bumpN = (T * grad.x + vec3(0.0, 1.0, 0.0) * grad.y) * 0.9;
         }
         // street light spill on lower facades
-        emis += albedo * streetLight(vWP) * 0.7 * (1.0 - smoothstep(4.0, 14.0, hgt));
+        // (a pool analytic on the ground, so capped on walls: pale walls next to a lamp used to burn white)
+        emis += albedo * min(streetLight(vWP), vec3(1.2)) * 0.32 * (1.0 - smoothstep(3.0, 12.0, hgt));
         diffuseColor.rgb = albedo;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metal;')

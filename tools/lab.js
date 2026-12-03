@@ -238,3 +238,50 @@ window.lodLab = async (type, name, opt = {}) => {
   await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.9) });
   return out;
 };
+
+// fightSeq(name, { punches: {frame: 1}, caps: [[frame, label]], views: [[dx, dy, dz, lookY]], foe }): the player in
+// fists stance throws punches on the given frames (60 per second); each captured frame is drawn from every view
+// (offsets from the player, who faces +z), one column per capture (shots/<name>.jpg). foe: a pedestrian 1.2 m in
+// front to take the blows.
+window.fightSeq = async (name, opt = {}) => {
+  const G = window.__G, R = G.renderer, r = R.r, cam = G.camera, P = G.player, H = P.human;
+  const TW = opt.TW || 300, TH = opt.TH || 360;
+  r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
+  G.atmos.setHour(opt.hour ?? 13); G.atmos.timeFrozen = true;
+  r.setSize(TW, TH, false); cam.aspect = TW / TH; cam.updateProjectionMatrix(); R.composer.setSize(TW, TH);
+  const [x, z] = opt.at || [-640, 110];
+  const punches = opt.punches || { 20: 1, 36: 1, 54: 1 };
+  const caps = opt.caps || [[19, 'guard'], [23, 'jab .05'], [26, 'jab hit'], [38, 'cross .03'], [44, 'cross hit'], [58, 'hook .07'], [64, 'hook hit'], [75, 'recover']];
+  const views = opt.views || [[1.7, 1.35, 2.5, 1.05], [3.0, 1.25, 0.25, 1.0]];
+  const c = document.createElement('canvas'); c.width = caps.length * TW; c.height = views.length * TH; const g = c.getContext('2d');
+  const last = caps[caps.length - 1][0];
+  // the opponent: a pedestrian squared up in front, tough enough not to go down (the punches really land on him)
+  let foe = null;
+  const Ped = opt.foe && G.peds.list[0] && G.peds.list[0].constructor;
+  if (Ped) { foe = G.peds.add(new Ped()); foe.storyId = 'lab'; foe.health = foe.maxHealth = 5000; }
+  let ci = 0;
+  for (let f = 0; f <= last; f++) {
+    P.pos.x = x; P.pos.z = z; P.heading = 0; if (P.vel) { P.vel.x = 0; P.vel.z = 0; }
+    H.s.fightT = Math.max(H.s.fightT, 2);
+    if (foe) {
+      if (f === 0) { foe.pos.set(x, P.pos.y, z + (opt.foe.d || 1.15)); foe.heading = Math.PI; }
+      foe.state = 'script'; foe.go = null; foe.pose = 'guard'; foe.faceH = Math.PI; foe.health = 5000;
+    }
+    if (punches[f]) { const t = H.punch(); if (t >= 0 && foe) P.meleeQ = { t, w: P.weapon }; if (opt.onPunch) opt.onPunch(f, t); }
+    if (opt.each) opt.each(f);
+    window.__frame();
+    while (ci < caps.length && caps[ci][0] === f) {
+      views.forEach(([ox, oy, oz, ly], vi) => {
+        cam.position.set(P.pos.x + ox, P.pos.y + oy, P.pos.z + oz); cam.lookAt(P.pos.x, P.pos.y + ly, P.pos.z + (opt.lookZ ?? 0.25));
+        cam.updateMatrixWorld(); R.render();
+        g.drawImage(r.domElement, ci * TW, vi * TH);
+      });
+      g.fillStyle = '#000a'; g.fillRect(ci * TW, 0, TW, 22); g.fillStyle = '#fff'; g.font = 'bold 14px sans-serif'; g.fillText(caps[ci][1], ci * TW + 6, 16);
+      ci++;
+    }
+  }
+  G.atmos.timeFrozen = false; R.resize();
+  if (foe) G.peds.remove(foe);
+  await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.85) });
+  return name;
+};

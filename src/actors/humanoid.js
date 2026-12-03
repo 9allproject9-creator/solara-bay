@@ -441,30 +441,136 @@ export const COP_VARIANT = { sex: 'm', hair: 'short', top: 'uniform', bottom: 'p
 export const COP_VARIANT_F = { sex: 'f', hair: 'bun', top: 'uniform', bottom: 'pants', shoes: 'boot', beard: false, glasses: false, bag: false, heavy: false, look: 'cop' };
 export const PLAYER_VARIANT = { sex: 'm', hair: 'short', top: 'tee', bottom: 'pants', shoes: 'sneaker', beard: true, glasses: false, bag: false, heavy: false, look: 'player' };
 
-// ---------- boxing ----------
-// guard stance (procedural rig angles): torso turned so the left shoulder leads, chin tucked behind the fists
-// (arm angles: x < 0 swings the upper arm forward / up, z abducts (+ out for the left arm, - out for the right),
-//  y twists it; forearm x < 0 bends the elbow)
-const GUARD = {
-  hipYr: -0.32, chestY: -0.08, spineX: 0.24, headX: -0.1, headY: 0.36,
-  // elbows tucked to the ribs, fists in front of the chin (rear fist tighter to the face), shoulders up a touch
-  uaLx: -0.55, uaLy: 0, uaLz: -0.22, faLx: -2.45, uaRx: -0.45, uaRy: 0, uaRz: 0.22, faRx: -2.55,
-  shLy: 0, shRy: 0, shLz: 0.1, shRz: -0.1,
-  thL: -0.24, knL: 0.34, ftL: 0.02, thR: 0.2, knR: 0.4, ftR: -0.18, thLz: 0.05, thRz: -0.07, drop: 0.07,
+// ---------- fighting ----------
+// Street-fight stance (procedural rig angles, blended in while squared up). Orthodox: left side forward, the body
+// turned about 25 degrees off the opponent, leaning into him on bent knees, chin down. Fists up but off the face: the
+// lead one a forearm out in front at chin height, the rear one a hand's width in front of the chin, elbows down - not
+// fists pressed to the cheeks with the chin up, which reads as cute rather than ready.
+// (rig: spineX + leans forward, headX + drops the chin - on the realistic body a head level with the chest looks
+//  ~0.3 rad up, so the stance's headX carries that back -, hipYr - turns the left shoulder toward the opponent and
+//  headY + turns the head back left; arm x < 0 swings the upper arm forward / up, z abducts (+ out for the left arm,
+//  - out for the right), y twists it (the rear arm's twist brings its fist in to the middle with the elbow down);
+//  forearm x < 0 bends the elbow; shoulder girdle y throws a shoulder forward (left -, right +), z shrugs it (left +,
+//  right -). Leaning the chest also carries the elbows forward: arm angles were solved on the realistic body for
+//  where the fists end up.)
+const STANCE = {
+  hipYr: -0.42, chestY: -0.04, spineX: 0.26, chestX: 0.08, headX: 0.19, headY: 0.42,
+  uaLx: -0.64, uaLy: 0, uaLz: 0.11, faLx: -2.14, uaRx: -1.19, uaRy: 0.78, uaRz: 0.4, faRx: -2.01,
+  shLy: -0.06, shRy: 0.05, shLz: 0.05, shRz: -0.05,
 };
-const STANCE_LEGS = new Set(['thL', 'knL', 'ftL', 'thR', 'knR', 'ftR', 'thLz', 'thRz']);
-// punch end poses; dur = seconds, hit = fraction of dur when the fist lands (full extension), pre = wind-up.
-// Shoulders: sh?y throws the punching shoulder forward (left: -, right: +) and draws the other one back.
-const PUNCH = {
-  // lead straight: no wind-up, snaps out off the shoulder, rear fist stays on the chin
-  // (arm angles are relative to a chest leaning ~0.3 rad into the punch: -1.85 puts the fist level with the chin)
-  jab: { dur: 0.26, hit: 0.36, pre: 0, ext: { uaLx: -1.85, uaLz: -0.08, faLx: -0.06, shLy: -0.34, shRy: -0.08, hipYr: -0.46, chestY: -0.3, headY: 0.62, spineX: 0.31, fwd: 0.05 } },
-  // rear straight: hips and shoulders turn through, rear heel pivots, weight goes forward
-  cross: { dur: 0.34, hit: 0.4, pre: 0.05, ext: { uaRx: -1.85, uaRz: 0.12, faRx: -0.06, shRy: 0.4, shLy: 0.1, hipYr: 0.22, chestY: 0.32, headY: -0.36, spineX: 0.34, ftR: -0.48, knR: 0.55, thR: 0.06, fwd: 0.1 } },
-  // lead hook: upper arm level and out to the side, twisted so the 90-degree elbow swings the fist across
-  // horizontally (z abducts 90, y twists 45; derived so the elbow hinge ends up vertical); the body turn drives it
-  hook: { dur: 0.38, hit: 0.44, pre: 0.12, ext: { uaLx: 0, uaLy: -0.785, uaLz: 1.571, faLx: -1.57, shLy: -0.26, shLz: 0.2, hipYr: -0.7, chestY: -0.38, headY: 0.92, spineX: 0.3, ftL: -0.25, fwd: 0.03 } },
+// Feet in the stance, planted on the ground in the character's own frame: [x (left +), z (forward +), heel lift
+// (rad), which way the foot points (yaw)] - lead foot ahead and left, rear foot behind and right on its ball.
+// drop = how far the hips sit down.
+const FEET = { L: [0.1, 0.17, 0, -0.25], R: [-0.15, -0.2, 0.3, -0.65], drop: 0.055 };
+// Moves: per-channel keys [time (s), offset from the stance, ease into the key], every channel back to 0 by `dur`.
+// The body leads and the fist arrives last: the hips turn first, the shoulders follow, the arm straightens in the
+// last few hundredths of a second; the weight goes onto the front foot (fwd / dip move the hips, m) and the pivoting
+// heel comes up (heelL / heelR, rad). hit = when the fist lands (s); fL / fR = how far each foot turns with the
+// hips (0 = stays planted, the rear foot pivots on its ball for the cross and the uppercut, the lead for the hook).
+// The arm keys at the hit were solved on the realistic body so the fist lands on an opponent's chin a stride away
+// (straights ~0.88 m out at 1.43 m, the hook 0.73 m, the uppercut 0.72 m from below); the free hand guards the chin.
+const MOVES = {
+  // lead straight: no wind-up, the lead shoulder rolls in and up over the chin, the rear fist stays home
+  jab: { dur: 0.34, hit: 0.1, fL: 0, fR: 0.3, keys: {
+    uaLx: [[0.1, -1.36, 'i'], [0.14, -1.36]], uaLz: [[0.1, 0.48, 'i'], [0.14, 0.48]], faLx: [[0.1, 1.74, 'i'], [0.14, 1.74]],
+    shLy: [[0.09, -0.2], [0.15, -0.2]], shLz: [[0.09, 0.08], [0.15, 0.08]],
+    hipYr: [[0.08, -0.1], [0.15, -0.1]], chestY: [[0.09, -0.12], [0.15, -0.12]], spineX: [[0.09, 0.08], [0.15, 0.08]],
+    faRx: [[0.08, -0.1], [0.2, -0.1]], headX: [[0.09, 0.04], [0.16, 0.04]],
+    fwd: [[0.09, 0.04], [0.16, 0.04]], heelR: [[0.09, 0.08], [0.16, 0.08]],
+  } },
+  // rear straight: a small cock of the hips, then they open hard, the rear shoulder drives through, the rear heel
+  // turns up and out, the weight rolls onto the front foot; the lead fist comes back to the face
+  cross: { dur: 0.44, hit: 0.15, fL: 0, fR: 0.85, keys: {
+    hipYr: [[0.05, -0.02], [0.15, 0.7], [0.2, 0.7]], chestY: [[0.06, 0], [0.15, 0.22], [0.2, 0.22]],
+    spineX: [[0.06, 0], [0.15, 0.1], [0.21, 0.1]],
+    // (the in-between keys keep the fist on a straight line from the chin to the target while the elbow opens
+    // with the body turn - solved against the real avatar's arm, so it neither loops up nor pulls out first)
+    uaRx: [[0.05, 0], [0.08, -0.044], [0.11, -0.182], [0.13, -0.551], [0.15, -1.05, 'i'], [0.2, -1.05]],
+    faRx: [[0.05, 0], [0.08, 0.285], [0.11, 0.477], [0.13, 1.017], [0.15, 2.06, 'i'], [0.2, 2.06]],
+    uaRz: [[0.05, 0], [0.08, 0.2], [0.11, -0.058], [0.13, -0.54], [0.15, -0.6], [0.2, -0.6]],
+    uaRy: [[0.05, 0], [0.08, -0.338], [0.11, -0.748], [0.13, -0.632], [0.15, -0.6], [0.2, -0.6]],
+    shRy: [[0.06, 0], [0.15, 0.32], [0.2, 0.32]], shLy: [[0.15, 0.1], [0.2, 0.1]], shRz: [[0.15, -0.06], [0.2, -0.06]],
+    uaLx: [[0.14, -1.07], [0.22, -1.07]], uaLy: [[0.14, -0.84], [0.22, -0.84]], uaLz: [[0.14, -0.71], [0.22, -0.71]],
+    faLx: [[0.14, -0.06], [0.22, -0.06]], headX: [[0.15, 0.04], [0.21, 0.04]],
+    fwd: [[0.05, -0.01], [0.15, 0.06], [0.21, 0.06]], dip: [[0.15, 0.02], [0.21, 0.02]], heelR: [[0.05, 0], [0.14, 0.4], [0.21, 0.4]],
+  } },
+  // lead hook: the hips load the other way and the elbow comes up and out, then the body turns and swings the bent
+  // arm (upper arm level and out to the side, elbow a little past a right angle) across to the jaw, lead heel up
+  hook: { dur: 0.48, hit: 0.17, fL: 0.85, fR: 0, keys: {
+    hipYr: [[0.07, 0.12], [0.15, -0.3], [0.22, -0.3]], chestY: [[0.07, 0.06], [0.17, -0.13], [0.22, -0.13]],
+    spineX: [[0.07, 0.02], [0.17, 0.05], [0.22, 0.05]],
+    // (in-between keys: the fist comes up to head height early and travels across level, instead of dipping
+    // and scooping up into the jaw)
+    uaLx: [[0.07, -0.05], [0.11, 0.138], [0.14, 0.113], [0.17, 0.04, 'i'], [0.23, 0.04]],
+    uaLz: [[0.07, 0.43], [0.11, 1.59], [0.14, 1.689], [0.17, 1.59, 'i'], [0.23, 1.59]],
+    uaLy: [[0.07, -0.1], [0.11, -0.036], [0.14, 0.044], [0.17, -0.185], [0.23, -0.185]],
+    faLx: [[0.07, 0], [0.11, 0.425], [0.14, 0.758], [0.17, 0.82], [0.23, 0.82]],
+    shLy: [[0.17, -0.18], [0.23, -0.18]], shLz: [[0.17, 0.1], [0.23, 0.1]],
+    faRx: [[0.12, -0.1], [0.25, -0.1]], uaRz: [[0.12, 0.05], [0.25, 0.05]], headX: [[0.17, 0.05], [0.23, 0.05]],
+    fwd: [[0.07, 0.01], [0.17, 0.04], [0.23, 0.04]], dip: [[0.07, 0.015], [0.17, 0.01], [0.23, 0.01]],
+    heelL: [[0.07, 0], [0.15, 0.35], [0.23, 0.35]], heelR: [[0.17, 0.05], [0.23, 0.05]],
+  } },
+  // rear uppercut (the finisher): dip and turn into the rear side with the fist dropped by the ribs, then the legs
+  // drive up, the hips open and the bent arm comes up through the middle
+  upper: { dur: 0.56, hit: 0.22, fL: 0, fR: 0.85, keys: {
+    dip: [[0.1, 0.055], [0.22, -0.005], [0.27, -0.005]], fwd: [[0.1, 0.02], [0.22, 0.05], [0.27, 0.05]],
+    hipYr: [[0.1, -0.14], [0.19, 0.6], [0.26, 0.6]], chestY: [[0.1, -0.1], [0.21, 0.2], [0.26, 0.2]],
+    spineX: [[0.1, 0.1], [0.22, -0.02], [0.27, -0.02]],
+    // (the fist drops to the chest, not the belt, then travels forward low and comes up through the middle)
+    uaRx: [[0.1, 0.275], [0.14, 0.408], [0.18, 0.265], [0.22, -0.18, 'i'], [0.27, -0.18]],
+    faRx: [[0.1, 0.076], [0.14, 0.157], [0.18, 0.429], [0.22, 0.86], [0.27, 0.86]],
+    uaRz: [[0.1, 0.2], [0.14, -0.162], [0.18, -0.469], [0.22, -0.42], [0.27, -0.42]],
+    uaRy: [[0.1, -0.037], [0.14, -0.23], [0.18, -0.655], [0.22, -0.78], [0.27, -0.78]],
+    shRy: [[0.1, -0.08], [0.22, 0.25], [0.27, 0.25]], shRz: [[0.1, 0.06], [0.22, -0.08], [0.27, -0.08]],
+    uaLx: [[0.2, -0.37], [0.28, -0.37]], uaLy: [[0.2, -0.6], [0.28, -0.6]], uaLz: [[0.2, -0.71], [0.28, -0.71]],
+    faLx: [[0.2, -0.06], [0.28, -0.06]], headX: [[0.22, 0.04], [0.27, 0.04]],
+    heelR: [[0.1, 0.05], [0.2, 0.42], [0.27, 0.42]],
+  } },
 };
+const COMBO = ['jab', 'cross', 'hook', 'upper'];
+// how each punch lands: side = which way it turns the head (+ to the victim's left: a lead hook lands on the right
+// of the face), pow = how hard it rocks them, dmg = damage factor, stop / shake = hit-stop (s) and camera shake,
+// ko = chance a hurt opponent goes down, push / pushT = the stagger it carries them back with (m/s, s),
+// reach = how far apart (m, root to root) the two must be for the fist to land on the face: whoever throws it
+// steps in to that distance on the way, so a combination keeps connecting instead of punching the air
+export const BLOW = {
+  jab: { side: 0.25, pow: 0.9, dmg: 0.8, stop: 0.045, shake: 0.1, ko: 0, push: 0.75, pushT: 0.22, reach: 1.0 },
+  cross: { side: -0.45, pow: 1.4, dmg: 1.15, stop: 0.075, shake: 0.2, ko: 0.4, push: 2.1, pushT: 0.42, reach: 0.98 },
+  hook: { side: 1, pow: 1.45, dmg: 1.25, stop: 0.08, shake: 0.22, ko: 0.4, push: 1.7, pushT: 0.42, reach: 0.9 },
+  // (an uppercut snaps the head straight up and back)
+  upper: { side: 0, pow: 1.6, dmg: 1.4, stop: 0.09, shake: 0.26, ko: 0.6, push: 1.5, pushT: 0.45, reach: 0.88 },
+};
+const EASE = { l: (x) => x, i: (x) => x * x, io: (x) => x * x * (3 - 2 * x) };
+// the offsets of move M at time t (s), times f, added into O
+function addMove(M, t, f, O) {
+  for (const k in M.keys) {
+    const ks = M.keys[k];
+    let i = 0, t0 = 0, v0 = 0;
+    while (i < ks.length && t > ks[i][0]) { t0 = ks[i][0]; v0 = ks[i][1]; i++; }
+    const t1 = i < ks.length ? ks[i][0] : M.dur, v1 = i < ks.length ? ks[i][1] : 0, e = (i < ks.length && ks[i][2]) || 'io';
+    const v = (v0 + (v1 - v0) * EASE[e](t1 > t0 ? Math.min(1, (t - t0) / (t1 - t0)) : 1)) * f;
+    O[k] = (O[k] || 0) + v;
+    // (feet: the pivoting one turns with the hips)
+    if (k === 'hipYr') { O.yawL += v * M.fL; O.yawR += v * M.fR; }
+  }
+}
+const _mo = { fwd: 0, dip: 0, heelL: 0, heelR: 0, yawL: 0, yawR: 0, hipYr: 0, chestY: 0, spineX: 0, headX: 0, headY: 0 };
+// Two-bone leg: the angles that put the ankle at P (m, from the hip joint, in the pelvis frame) with the leg turned
+// `yaw` about its own axis. The thigh turns pitch (x) * yaw (y) * abduction (z), the knee bends about its x.
+// out = [thigh x, thigh z, knee]
+function legSolve(px, py, pz, L, yaw, out) {
+  const D = Math.min(Math.hypot(px, py, pz), 2 * L * 0.9995);
+  const kn = 2 * Math.acos(D / (2 * L));
+  const az = -L * Math.sin(kn);
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const w = (az - px * sy) / cy;
+  const R = Math.hypot(py, pz);
+  const p = -Math.acos(clamp(w / Math.max(R, 1e-4), -1, 1)) - Math.atan2(py, pz);
+  const v = py * Math.cos(p) + pz * Math.sin(p);
+  out[0] = p; out[1] = Math.atan2(px * cy - w * sy, -v); out[2] = kn;
+  return out;
+}
+const _leg = [0, 0, 0];
 // reload choreography for the left hand: [from, to, start, end] in reload progress. Targets are gun points
 // (fore / magwell / rack; _dn = 12 cm below, _bk = 7 cm back, _in = pushed into the port, _fw = in front) or the
 // belt (left hip).
@@ -511,17 +617,6 @@ function rlPoint(name, pts, out) {
   if (suf) out.add(RL_OFF[suf]);
   return out;
 }
-const easeOut = (x) => 1 - (1 - x) ** 3;
-const easeInOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
-// optional small wind-up, snap out, short hold at full extension, quick return to guard
-function punchCurve(t, hit, pre = 0) {
-  const a = pre > 0 ? 0.12 : 0.04, hold = 0.07;
-  if (t < a) return pre > 0 ? -pre * Math.sin((t / a) * Math.PI) : 0;
-  if (t < hit) return easeOut((t - a) / (hit - a));
-  if (t < hit + hold) return 1;
-  return 1 - easeInOut(Math.min(1, (t - hit - hold) / (1 - hit - hold)));
-}
-
 // ---------- character instance ----------
 export class Humanoid {
   constructor(pal = randomPalette(), scale = 1, variant = null) {
@@ -552,7 +647,7 @@ export class Humanoid {
       phase: Math.random() * 6, runW: 0, aimW: 0, sitW: 0, airW: 0, cowerW: 0, downW: 0, swimW: 0, punch: -1, t: Math.random() * 10,
       hit: 0, twoHand: 0, talk: 0, angry: 0, idleStyle: Math.floor(Math.random() * 5), idleT: 4 + Math.random() * 8, actW: 0, act: null, actT: 0,
       downSeed: Math.random(), look: 0, poseW: 0, poseName: null,
-      fightW: 0, fightT: 0, combo: 0, punchKind: 'jab', lastPunchT: 9,
+      fightW: 0, fightT: 0, combo: 0, punchKind: 'jab', punchT: 0, lastPunchT: 9,
       hrP: 0, hrPv: 0, hrY: 0, hrYv: 0, hitT: 9, flinch: 0, legYaw: 0, back: false,
       rc: 0, rcV: 0, carryW: 0, rlW: 0,
     };
@@ -611,17 +706,16 @@ export class Humanoid {
 
   setVisible(v) { this.root.visible = v; }
   setHeadVisible(v) { if (this.real) this.real.setHeadVisible(v); else this.bones.head.scale.setScalar(v ? 1 : 0.0001); }
-  // boxing: each call throws the next punch of a jab - cross - hook combination (back to the jab after a pause)
-  // and returns the delay until the fist lands, so the hit can be applied at the moment of impact
+  // fists: each call throws the next punch of a jab - cross - hook - uppercut combination (back to the jab after a
+  // pause) and returns the delay until the fist lands (s), so the hit can be applied at the moment of impact
   punch() {
     const s = this.s;
-    if (s.punch >= 0 && s.punch < 0.55) return -1; // still extending the previous one
-    if (s.punch >= 0) s.pp = { kind: s.punchKind, t: s.punch }; // it keeps pulling back while the next goes out
-    s.combo = s.lastPunchT > 1.1 ? 0 : (s.combo + 1) % 4;
-    s.punchKind = ['jab', 'cross', 'hook', 'cross'][s.combo];
-    s.punch = 0; s.lastPunchT = 0; s.fightT = 2.6;
-    const K = PUNCH[s.punchKind];
-    return K.dur * K.hit;
+    if (s.punch >= 0 && s.punchT < MOVES[s.punchKind].hit + 0.05) return -1; // the previous one is still landing
+    if (s.punch >= 0) s.pp = { kind: s.punchKind, t: s.punchT }; // it keeps coming back while the next goes out
+    s.combo = s.lastPunchT > 1.1 ? 0 : (s.combo + 1) % COMBO.length;
+    s.punchKind = COMBO[s.combo];
+    s.punch = 0; s.punchT = 0; s.lastPunchT = 0; s.fightT = 2.2;
+    return MOVES[s.punchKind].hit;
   }
   // side: which way the blow turns the head (+ to the character's left), pow: how hard (1 = solid punch)
   // the blow is an impulse into a stiff, damped spring (neck and spine): a quick snap, a small rebound, settled
@@ -815,36 +909,59 @@ export class Humanoid {
         if (gw > 0.01 && gunPts.fore) this.ikL = { gun: Pm.gun, a: gunPts.fore, b: gunPts.fore, k: 0, w: gw };
       }
     }
-    // ---- boxing: guard stance + jab / cross / hook ----
-    // (orthodox: left side forward; fists at the chin, elbows in; punches drive from the hips and land straight)
+    // ---- fighting: stance + jab / cross / hook / uppercut ----
     s.lastPunchT += dt;
     s.fightT = Math.max(0, s.fightT - dt);
     const fightOn = (s.fightT > 0 || Pm.pose === 'guard') && s.downW < 0.3 && s.sitW < 0.3 && s.swimW < 0.3 && s.cowerW < 0.3 && s.airW < 0.5;
-    s.fightW = damp(s.fightW, fightOn ? 1 : 0, s.punch >= 0 ? 16 : 9, dt);
-    let hipFwd = 0;
+    s.fightW = damp(s.fightW, fightOn ? 1 : 0, s.punch >= 0 ? 16 : 7, dt);
+    let hipFwd = 0, thYL = 0, thYR = 0, legW = 0;
     if (s.fightW > 0.01) {
       const w = s.fightW, still = (1 - clamp(spd / 1.4, 0, 1)) * w;
-      const V = { uaLx, uaLy, uaLz, faLx, uaRx, uaRy, uaRz, faRx, hipYr, chestY, spineX, headX, headY, thL, knL, ftL, thR, knR, ftR, thLz, thRz, shLy, shRy, shLz, shRz };
-      for (const k in GUARD) if (k in V) V[k] = lerp(V[k], GUARD[k], STANCE_LEGS.has(k) ? still : w);
-      // a slight, slow rhythm in the knees while standing in guard (not a dance)
-      const bob = (Math.sin(s.t * 4.2) * 0.5 + 0.5) * still;
-      V.knL += bob * 0.035; V.knR += bob * 0.035;
-      hipY -= (GUARD.drop + bob * 0.01) * still;
-      // the punch in flight (plus the previous one still pulling back, so nothing snaps)
-      const throwP = (kind, prog) => {
-        const K = PUNCH[kind], c = punchCurve(Math.min(1, prog), K.hit, K.pre) * w;
-        for (const k in K.ext) {
-          if (k === 'fwd') { hipFwd += K.ext.fwd * c; continue; }
-          V[k] += (K.ext[k] - V[k]) * c;
-        }
-      };
-      if (s.pp && s.pp.t < 1) { s.pp.t += dt / PUNCH[s.pp.kind].dur; throwP(s.pp.kind, s.pp.t); }
-      if (s.punch >= 0) {
-        s.punch += dt / PUNCH[s.punchKind].dur;
-        throwP(s.punchKind, s.punch);
-        if (s.punch >= 1) s.punch = -1;
+      const V = { uaLx, uaLy, uaLz, faLx, uaRx, uaRy, uaRz, faRx, hipYr, chestY, chestX, spineX, headX, headY, shLy, shRy, shLz, shRz };
+      for (const k in STANCE) V[k] = lerp(V[k], STANCE[k], w);
+      // the move under way (and the one before it, fading out underneath), as offsets from the stance
+      const O = _mo;
+      for (const k in O) O[k] = 0;
+      if (s.pp) {
+        s.pp.t += dt;
+        const f = 1 - smoothstep(0, 0.14, s.punchT);
+        if (f <= 0 || s.pp.t >= MOVES[s.pp.kind].dur) s.pp = null;
+        else addMove(MOVES[s.pp.kind], s.pp.t, f, O);
       }
-      ({ uaLx, uaLy, uaLz, faLx, uaRx, uaRy, uaRz, faRx, hipYr, chestY, spineX, headX, headY, thL, knL, ftL, thR, knR, ftR, thLz, thRz, shLy, shRy, shLz, shRz } = V);
+      if (s.punch >= 0) {
+        const M = MOVES[s.punchKind];
+        s.punchT += dt;
+        if (s.punchT >= M.dur) s.punch = -1;
+        else { s.punch = s.punchT / M.dur; addMove(M, s.punchT, 1, O); }
+      }
+      // eyes on the opponent: the head takes back most of the body's turn and lean
+      O.headY -= (O.hipYr + O.chestY) * 0.75;
+      O.headX -= O.spineX * 0.8;
+      for (const k in V) if (O[k]) V[k] += O[k] * w;
+      // between punches the weight drifts slowly from foot to foot (no bouncing)
+      const drift = Math.sin(s.t * 1.15 + s.downSeed * 6) * still;
+      V.hipYr += drift * 0.035;
+      ({ uaLx, uaLy, uaLz, faLx, uaRx, uaRy, uaRz, faRx, hipYr, chestY, chestX, spineX, headX, headY, shLy, shRy, shLz, shRz } = V);
+      // legs: the feet stay planted where the stance puts them; the hips going forward / down / round and the heels
+      // coming up are solved into hip, knee and ankle angles (the pivoting foot turns with the hips)
+      legW = still;
+      if (still > 0.01) {
+        hipFwd += (O.fwd + drift * 0.012) * still;
+        hipY -= (FEET.drop + O.dip) * still;
+        const L = (this.baseHipY - 0.1) / 2, hx = this.gender === 'f' ? 0.098 : 0.1;
+        const c = Math.cos(hipYr), sn = Math.sin(hipYr);
+        for (let i = 0; i < 2; i++) {
+          const F = i ? FEET.R : FEET.L, heel = F[2] + (i ? O.heelR : O.heelL);
+          const yaw = F[3] + (i ? O.yawR : O.yawL) - hipYr;
+          const rx = F[0] - hipShift, rz = F[1] - hipFwd;
+          const px = rx * c - rz * sn - (i ? -hx : hx), pz = rx * sn + rz * c;
+          const py = 0.06 + 0.13 * Math.sin(Math.max(0, heel)) - (hipY - 0.04);
+          const [p, a, kn] = legSolve(px, py, pz, L, yaw, _leg);
+          const ft = heel - p - kn;
+          if (i) { thR = lerp(thR, p, still); thRz = lerp(thRz, a, still); knR = lerp(knR, kn, still); ftR = lerp(ftR, ft, still); thYR = yaw; }
+          else { thL = lerp(thL, p, still); thLz = lerp(thLz, a, still); knL = lerp(knL, kn, still); ftL = lerp(ftL, ft, still); thYL = yaw; }
+        }
+      }
     } else if (s.punch >= 0) s.punch = -1;
     // ---- sit (driving) ----
     if (s.sitW > 0.01) {
@@ -1069,6 +1186,16 @@ export class Humanoid {
     headY += s.look * 0.72; chestY += s.look * 0.22;
     if (Pm.drunk && s.downW < 0.5) { const k = Math.sin(s.t * 1.25); spineZ += k * 0.12; headZ += Math.sin(s.t * 1.05 + 1) * 0.16; hipZ += k * 0.05; headX += 0.1; }
 
+    // (lab: Pm.dbg adds to any channel, e.g. { spineX: 0.4 })
+    if (Pm.dbg) {
+      const d = Pm.dbg, a = (k) => d[k] || 0;
+      hipX += a('hipX'); hipYr += a('hipYr'); hipZ += a('hipZ'); hipY += a('hipY'); hipFwd += a('hipFwd'); hipShift += a('hipShift');
+      spineX += a('spineX'); spineY += a('spineY'); spineZ += a('spineZ'); chestX += a('chestX'); chestY += a('chestY');
+      headX += a('headX'); headY += a('headY'); headZ += a('headZ');
+      thL += a('thL'); thR += a('thR'); thLz += a('thLz'); thRz += a('thRz'); knL += a('knL'); knR += a('knR'); ftL += a('ftL'); ftR += a('ftR');
+      uaLx += a('uaLx'); uaLy += a('uaLy'); uaLz += a('uaLz'); uaRx += a('uaRx'); uaRy += a('uaRy'); uaRz += a('uaRz');
+      faLx += a('faLx'); faRx += a('faRx'); shLy += a('shLy'); shRy += a('shRy'); shLz += a('shLz'); shRz += a('shRz');
+    }
     b.hips.position.y = hipY;
     b.hips.position.x = hipShift;
     b.hips.position.z = hipFwd;
@@ -1078,7 +1205,8 @@ export class Humanoid {
     b.head.rotation.set(headX, headY, headZ);
     b.neck.rotation.set(0, 0, -hipZ * 0.3);
     const thY = -(hipYr - (this.real ? 0 : s.legYaw)) * 0.5; // thighs undo half the hip sway, not the turn of travel
-    b.thL.rotation.set(thL, thY, thLz); b.thR.rotation.set(thR, thY, thRz);
+    // (squared up, each foot points its own way: planted, or pivoting with the hips)
+    b.thL.rotation.set(thL, lerp(thY, thYL, legW), thLz); b.thR.rotation.set(thR, lerp(thY, thYR, legW), thRz);
     b.shinL.rotation.set(knL, 0, 0); b.shinR.rotation.set(knR, 0, 0);
     b.ftL.rotation.set(ftL, 0, 0); b.ftR.rotation.set(ftR, 0, 0);
     b.uaL.rotation.set(uaLx, uaLy, uaLz); b.uaR.rotation.set(uaRx, uaRy, uaRz);
@@ -1088,3 +1216,5 @@ export class Humanoid {
     if (this.real && this.root.visible) this.real.update(dt, Pm, s, this);
   }
 }
+// (lab: the stance, feet and moves can be tuned live through G.player.human.constructor.FIGHT)
+Humanoid.FIGHT = { STANCE, FEET, MOVES };

@@ -428,8 +428,9 @@ export class RealBody {
     // ---- how much of the body follows motion capture ----
     const poseName = Pm.pose || null;
     const clipPose = poseName && POSE_CLIP[poseName];
-    const procPose = poseName && !clipPose ? s.poseW : 0;
-    // boxing: the stance takes the legs while standing (walking keeps the captured gait); arms always
+    // (squaring up is the fighting stance below, not a pose: circling an opponent keeps the captured gait)
+    const procPose = poseName && !clipPose && poseName !== 'guard' ? s.poseW : 0;
+    // fighting: the stance takes the legs while standing (walking keeps the captured gait); arms always
     const fightStill = (s.fightW || 0) * (1 - clamp(spd / 1.4, 0, 1));
     const block = Math.max(s.sitW, s.cowerW, s.downW, s.swimW, s.airW, s.act ? s.actW : 0, procPose, fightStill);
     const fullT = clamp(1 - block * 1.6, 0, 1);

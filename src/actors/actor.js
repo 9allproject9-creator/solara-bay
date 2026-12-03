@@ -5,6 +5,7 @@ import { G } from '../core/state.js';
 import { GRAVITY } from '../core/config.js';
 import { clamp, damp, dampAngle, wrapAngle } from '../core/math.js';
 import { groundHeight, SEA_LEVEL } from '../world/layout.js';
+import { BLOW } from './humanoid.js';
 
 const _mh = {}; // scratch raycast hit for moveSafe
 
@@ -48,10 +49,10 @@ export class Actor {
   // and the momentum dies away over the stagger (the legs walk it out backwards)
   stagger(kind, fx, fz) {
     if (this.vehicle || this.isDown) return;
-    let v = 0.75, t = 0.22, ax = fx, az = fz;
-    if (kind === 'cross') { v = 2.1; t = 0.42; }
-    else if (kind === 'hook') { v = 1.7; t = 0.42; ax = fx * 0.5 - fz * 0.85; az = fz * 0.5 + fx * 0.85; const l = Math.hypot(ax, az); ax /= l; az /= l; }
-    this.staggerT = t; this.vel.x = ax * v; this.vel.z = az * v;
+    const B = BLOW[kind] || BLOW.jab;
+    let ax = fx, az = fz;
+    if (kind === 'hook') { ax = fx * 0.5 - fz * 0.85; az = fz * 0.5 + fx * 0.85; const l = Math.hypot(ax, az); ax /= l; az /= l; }
+    this.staggerT = B.pushT; this.vel.x = ax * B.push; this.vel.z = az * B.push;
   }
 
   damage(amount, by = null, dx = 0, dz = 0) {

@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { G } from '../core/state.js';
 import { Actor } from '../actors/actor.js';
-import { Humanoid, randomPalette, randomVariant } from '../actors/humanoid.js';
+import { Humanoid, randomPalette, randomVariant, BLOW } from '../actors/humanoid.js';
 import { CELL, N, SIG_CYCLE, sigOffset, blockAt, groundHeight } from '../world/layout.js';
 import { clamp, rand, randInt, damp, dampAngle, pick, wrapAngle, smoothstep } from '../core/math.js';
 import { voiceProfile } from '../audio/speech.js';
@@ -340,6 +340,17 @@ export class Ped extends Actor {
     this.resume();
   }
 
+  // a punch on its way carries the puncher in to where it lands (as it does the player): the step closes the gap
+  // as the fist arrives, instead of a blow thrown at the air from the circling distance
+  lunge(dt, dx, dz, d, dvx, dvz, speed) {
+    if (!(this.lungeT > 0)) return [dvx, dvz, speed];
+    this.lungeT -= dt;
+    const reach = (BLOW[this.human.s.punchKind] || BLOW.jab).reach;
+    if (d <= reach + 0.02) return [dvx, dvz, speed];
+    const v = Math.min(4.5, (d - reach) / Math.max(0.06, this.lungeT + dt));
+    return [(dx / d) * v, (dz / d) * v, v];
+  }
+
   // ---------------- AI ----------------
   updateAI(dt) {
     let dvx = 0, dvz = 0, speed = 0;
@@ -351,7 +362,7 @@ export class Ped extends Actor {
       this.hitAt = null;
       if (w && !w.dead && !w.isDown && Math.hypot(w.pos.x - p.x, w.pos.z - p.z) < 1.8) {
         const k = this.human.s.punchKind, fx = Math.sin(this.heading), fz = Math.cos(this.heading);
-        const side = k === 'hook' ? 1 : k === 'cross' ? -0.45 : 0.25, pow = k === 'jab' ? 0.7 : 1.05;
+        const B = BLOW[k] || BLOW.jab, side = B.side, pow = B.pow * 0.9;
         if (w === G.player) {
           if (!w.vehicle) { w.damage(7, this, fx, fz); w.human.hitReact(side, pow); if (G.audio) G.audio.punch(w.pos.x, w.pos.z); if (G.cam) G.cam.shake(0.14); }
         } else if (Math.random() < 0.72) {
@@ -518,20 +529,21 @@ export class Ped extends Actor {
         // a gun changes most minds; a beating too
         if (pl.aiming && pl.weapon && !pl.weapon.melee && d < 25 && !this.tough && Math.random() < dt * 1.6) { this.state = 'walk'; this.flee(pl.pos.x, pl.pos.z, rand(8, 12)); break; }
         if (this.health < this.maxHealth * 0.3 && Math.random() < dt * (this.tough ? 0.15 : 0.7)) { this.state = 'walk'; this.flee(pl.pos.x, pl.pos.z, rand(8, 12)); break; }
-        if (d > 1.4) { speed = d < 3.2 ? 2.0 : 3.4; dvx = (dx / d) * speed; dvz = (dz / d) * speed; }
+        if (d > 1.2) { speed = d < 3.2 ? 2.0 : 3.4; dvx = (dx / d) * speed; dvz = (dz / d) * speed; }
         else {
           const s = Math.sin(this.age * 1.7 + this.uid) * 1.0;   // circle the opponent
           dvx = (-dz / d) * s; dvz = (dx / d) * s; speed = Math.abs(s);
           if (d < 0.8) { dvx -= (dx / d) * 1.3; dvz -= (dz / d) * 1.3; }
         }
         this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 10, dt);
-        if (d < 1.55 && this.punchCd <= 0) {
+        if (d < 1.32 && this.punchCd <= 0) { // (in close: the step-in covers the rest)
           this.punchCd = rand(0.75, 1.35);
           const ht = this.human.punch();
-          if (ht >= 0) this.hitAt = { t: ht, who: pl };
+          if (ht >= 0) { this.hitAt = { t: ht, who: pl }; this.lungeT = ht; }
           if (G.audio && G.audio.vocal && Math.random() < 0.35) G.audio.vocal('effort', this.human.gender === 'f', p.x, p.y + 1.6, p.z);
           if (Math.random() < 0.22) this.say('fightTaunt', { priority: 2, cooldown: 6000 });
         }
+        [dvx, dvz, speed] = this.lunge(dt, dx, dz, d, dvx, dvz, speed);
         break;
       }
       case 'argue': {
@@ -556,8 +568,9 @@ export class Ped extends Actor {
         if (d < 1.35 && this.punchCd <= 0) {
           this.punchCd = rand(0.75, 1.6);
           const ht = this.human.punch();
-          if (ht >= 0) this.hitAt = { t: ht, who: f };
+          if (ht >= 0) { this.hitAt = { t: ht, who: f }; this.lungeT = ht; }
         }
+        [dvx, dvz, speed] = this.lunge(dt, dx, dz, d, dvx, dvz, speed);
         break;
       }
       case 'crowd': {
@@ -764,7 +777,10 @@ export class Ped extends Actor {
       this.staggerT -= dt;
       const f = Math.exp(-6.5 * dt);
       this.physics(dt, this.vel.x * f, this.vel.z * f, 1 / Math.max(dt, 1e-3));
-    } else this.physics(dt, dvx, dvz, this.isDown ? 0 : (this.state === 'flee' || this.state === 'fight' ? 9 : 6));
+    } else {
+      const lunging = this.lungeT > 0 && (this.state === 'fight' || this.state === 'brawl');
+      this.physics(dt, dvx, dvz, this.isDown ? 0 : lunging ? 18 : (this.state === 'flee' || this.state === 'fight' ? 9 : 6));
+    }
     if (!this.isDown && !this.getup && this.state !== 'fight' && !(this.staggerT > 0)) {
       if (this.speedNow > 0.25 && this.state !== 'brawl') this.heading = dampAngle(this.heading, Math.atan2(this.vel.x, this.vel.z), this.state === 'flee' ? 9 : 5.5, dt);
       else if (this.faceH !== undefined) this.heading = dampAngle(this.heading, this.faceH, 6, dt);

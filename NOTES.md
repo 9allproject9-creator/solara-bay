@@ -469,3 +469,30 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
 - Lab: the seed tab is the user's (a reload there was refused); the lab runs in its own tab at http://localhost:5173/.
 - Weak spots: the van's passenger-side dash top shows grey streaks (other pictures of the atlas stretched over a
   sloped surface); the phoenix gauge numbers are 4-5 px tall at 1600 px wide (they read as numbers, not legible).
+
+## Round 17 (user request 2026-12-03): punches looked cutesy; make fighting natural and GTA6-like (guard: my call)
+- GTA6 (out Nov 2026) melee, from guides (no video could be watched): lock-on, punch or kick by distance, timed dodge,
+  hold to block, counters, directional grapples, sprint strike, disarm up close; rumour: Jason brawls, Lucia kickboxes.
+  Stance, punch shapes and hit reactions here come from boxing mechanics, not from footage.
+- New fighting data in humanoid.js (STANCE / FEET / MOVES / BLOW, live-tunable as Humanoid.FIGHT): a relaxed stance
+  instead of the raised "cute" guard - chin down (the realistic head looks ~0.3 rad up at headX 0), torso leaning in,
+  fists off the face at cheek height, hips bladed (hipYr -0.42), knees bent, feet planted with the rear heel up, a
+  slow weight drift and no bounce.
+- Each punch is a list of offset keys from the stance ([t, value, ease]) through a kinetic chain: the hips start,
+  chest and shoulder follow, the arm lands last; the pivoting foot turns with the hips and its heel lifts. Legs are
+  solved by IK (legSolve) so the feet stay planted while the hips go forward / down / round. The move before fades out
+  underneath the next (s.pp) and the free hand comes back to the chin.
+- In-between keys solved against the real avatar's hand and elbow (Bip01_*_Forearm, not the procedural bones): the
+  cross fist runs on a straight line from the chin (it used to loop up over the head, then pull out), the hook comes
+  up to head height early and sweeps across level (it used to dip and scoop up), the uppercut drops to the chest, not
+  the belt (it dropped 28 cm), then comes up through the middle.
+- BLOW: per punch head-turn side, pow, damage, hit-stop, shake, KO chance, push and reach. pow raised (jab 0.9, cross
+  1.4, hook 1.45, uppercut 1.6) so heads visibly snap back / round.
+- Step-in: the player's lunge closes to each punch's reach; NPCs (fight and brawl) now step in too (Ped.lunge) and
+  close to 1.2 m before punching inside 1.32 m - they used to punch the air from 1.4-1.55 m.
+- realbody: NPCs circling in guard keep the mocap gait (the guard pose isn't a procedural full-body pose).
+- Lab: fightSeq (foe, each, lookZ); arm keys were solved live in the page (__armT / __solveT), then copied in.
+- Weak spots: no block / dodge / grapple / kick yet (GTA6 has them); the cross forearm stays steep until ~0.11 s (the
+  shoulder comes forward with the body turn first); a hook at close range can clip the other's guard; NPC combos are
+  mostly jab-cross (their punch cooldown often outlasts the 1.1 s combo window); a hit is a head / neck spring plus a
+  push, not a full-body stagger animation.

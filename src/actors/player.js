@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { G } from '../core/state.js';
 import { Actor } from './actor.js';
-import { Humanoid, playerPalette, PLAYER_VARIANT } from './humanoid.js';
+import { Humanoid, playerPalette, PLAYER_VARIANT, BLOW } from './humanoid.js';
 import { Inventory, WEAPONS, WEAPON_BY_ID, makeGunMesh } from '../combat/weapons.js';
 import { clamp, damp, dampAngle, wrapAngle, lerp, smoothstep } from '../core/math.js';
 import { groundHeight } from '../world/layout.js';
@@ -609,8 +609,9 @@ export class Player extends Actor {
       // gap closes (not after: the blow then rocks them back on their own)
       const t = this.meleeLock = this.findMeleeTarget();
       const d = t ? Math.hypot(t.pos.x - this.pos.x, t.pos.z - this.pos.z) : 0;
+      const reach = this.lungeR = (BLOW[this.human.s.punchKind] || BLOW.jab).reach;
       this.lungeT = hitIn;
-      this.lungeV = t && d < 1.85 ? clamp((d - 1.0) / Math.max(0.06, hitIn), 0, 7) : 0;
+      this.lungeV = t && d < 1.85 ? clamp((d - reach) / Math.max(0.06, hitIn), 0, 7) : 0;
       return;
     }
     const inClip = this.inv.clip[w.id] || 0;
@@ -675,8 +676,9 @@ export class Player extends Actor {
     if (!t) return null;
     const dx = t.pos.x - this.pos.x, dz = t.pos.z - this.pos.z, d = Math.hypot(dx, dz);
     if (t.dead || t.vehicle || t.removed || this.isDown || d > 4 || (this.lungeT <= 0 && (!guardUp || t.isDown))) { this.meleeLock = null; return null; }
-    if (this.lungeT > 0 && this.lungeV > 0 && d > 1.0) {
-      const v = Math.min(this.lungeV * dt, d - 1.0);
+    const reach = this.lungeR || 1.0;
+    if (this.lungeT > 0 && this.lungeV > 0 && d > reach) {
+      const v = Math.min(this.lungeV * dt, d - reach);
       this.moveSafe((dx / d) * v, (dz / d) * v);
     }
     return t;
@@ -696,25 +698,24 @@ export class Player extends Actor {
       if (d < bd) { bd = d; best = a; }
     }
     if (best) {
-      // how the blow lands: a hook turns the head away, straights snap it back; heavier ones rock harder
-      const kind = this.human.s.punchKind;
-      const side = kind === 'hook' ? 1 : kind === 'cross' ? -0.45 : 0.25;
-      const pow = kind === 'jab' ? 0.75 : kind === 'cross' ? 1.1 : 1.2;
-      best.damage(w.dmg * (kind === 'jab' ? 0.8 : kind === 'cross' ? 1.15 : 1.25) * (G.cheats.superJump ? 3 : 1), this, fx, fz);
-      if (best.human) best.human.hitReact(side, pow);
+      // how the blow lands: a hook turns the head away, straights snap it back, an uppercut lifts it; heavier ones
+      // rock harder
+      const kind = this.human.s.punchKind, B = BLOW[kind] || BLOW.jab;
+      best.damage(w.dmg * B.dmg * (G.cheats.superJump ? 3 : 1), this, fx, fz);
+      if (best.human) best.human.hitReact(B.side, B.pow);
       // down when worn out: a fresh opponent soaks a couple of blows, a hurt one goes over on a heavy punch
       const hurt = best.health / (best.maxHealth || 100);
-      const down = best.health < 35 || (kind !== 'jab' && hurt < 0.6 && Math.random() < 0.4) || G.cheats.superJump;
+      const down = best.health < 35 || (hurt < 0.6 && Math.random() < B.ko) || G.cheats.superJump;
       if (down) best.knock(fx * 3.6, 1.8, fz * 3.6, 0, this);
       else if (!best.isPlayer) best.stagger(kind, fx, fz);
       // a few frames of hit-stop sell the impact
-      G.hitStop = kind === 'jab' ? 0.045 : 0.075;
+      G.hitStop = B.stop;
       if (G.audio) G.audio.punch(best.pos.x, best.pos.z);
       if (best.onPunched && !best.isCop && !best.isThug && !best.storyId) best.onPunched(this);
       else if (best.onShot) best.onShot(this);
       if (best.say && (best.isCop || best.state !== 'fight')) best.say(best.isCop ? 'copFreeze' : 'punched', { priority: 2, cooldown: 5000 });
       if (G.police) G.police.crime(best.isCop ? 'hitcop' : 'assault', best.pos.x, best.pos.z);
-      G.cam.shake(kind === 'jab' ? 0.1 : 0.2);
+      G.cam.shake(B.shake);
       return;
     }
     // punch cars

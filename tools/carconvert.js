@@ -18,15 +18,16 @@ const OUT = 'docs/assets/cars/';
 export const AUTHOR = { name: 'Daniel Zhabotinsky', url: 'https://sketchfab.com/DanielZhabotinsky' };
 // door seams (z0 rear edge, z1 front edge, y0 bottom) in the model's own length axis, read off the body mesh
 // (vertical groove columns in the side skin, see the notes). winExtra: other glass pieces that belong to the door.
-// texPatch { slot: { from: [u, v], to: [u0, v0, u1, v1] } }: a piece of the same atlas copied over a region the model
-// maps by mistake (the van's dash top and a few cabin panels sit on a steering-wheel picture, magnified into big
-// blotches; their UVs start in the plain grain tile right above it, which is what they were meant to show).
+// texPatch { slot: { from: [u, v], to: [u0, v0, u1, v1], flat } }: a region the model maps by mistake covered with a
+// piece of the same atlas (flat: with that piece's mean colour). The van's dash top and a few cabin panels sit on a
+// steering-wheel picture, magnified into big blotches; their UVs start in the plain grain tile right above it, which
+// is what they were meant to show, but magnified ~10x the grain itself is soft noise, so they get its mean colour.
 export const CARS = [
   { id: 'ace11', src: 'ace_11_-_low_poly_model.glb', title: "Ace '11 - Low Poly model", uid: '055ff8a21b8d4d279debca089e2fafcd', types: ['compact'], door: { z0: -0.30, z1: 0.70, y0: 0.40 } },
   { id: 'kiri86', src: 'kiri_86_-_low_poly_model.glb', title: "Kiri '86 - Low poly model", uid: '5c17c582ef9549798f694b660feea42a', types: ['sedan'], door: { z0: -0.155, z1: 0.835, y0: 0.35 } },
   { id: 'fair80', src: 'fairheaven_lt_80_-_low_poly_model.glb', title: "Fairheaven LT '80 - Low poly model", uid: 'e2678da920cc4be68dbc193727919ffb', types: ['taxi', 'police'], door: { z0: -0.18, z1: 0.86, y0: 0.36 } },
   { id: 'phoenix71', src: 'phoenix_455_71_-_low_poly_model.glb', title: "Phoenix 455 '71 - Low poly model", uid: '955edc733c6d44fabc0ad7c246a15896', types: ['muscle'], door: { z0: -0.72, z1: 0.65, y0: 0.34 }, bumperCut: { front: [0.42, 0.46] } },
-  { id: 'shvan92', src: 'shvan_92_-_low_poly_model.glb', title: "Shvan '92 - Low poly model", uid: '09d718c9cf72401b8534d265a06a803f', types: ['van'], door: { z0: 0.745, z1: 1.765, y0: 0.33, winExtra: /Body_glass/i }, texPatch: { intB: { from: [0.8, 0.53], to: [0.843, 0.64, 0.998, 0.721] } } },
+  { id: 'shvan92', src: 'shvan_92_-_low_poly_model.glb', title: "Shvan '92 - Low poly model", uid: '09d718c9cf72401b8534d265a06a803f', types: ['van'], door: { z0: 0.745, z1: 1.765, y0: 0.33, winExtra: /Body_glass/i }, texPatch: { intB: { from: [0.8, 0.53], to: [0.843, 0.64, 0.998, 0.721], flat: true } } },
   { id: 'urban10', src: 'urban10.glb', title: "Urban '10 - Low poly model", uid: '2866efdfa943484391ef8313768e074d', types: ['suv'], door: { z0: -0.15, z1: 0.88, y0: 0.35 } },
   { id: 'gallo99', src: 'jdm_sport_99/scene.gltf', title: "JDM Sport '99 - Low Poly model", uid: '6dd4ae19c454414d9eed2bc524515d78', types: ['sports'], door: { z0: -0.62, z1: 0.715, y0: 0.36 } },
 ];
@@ -218,12 +219,74 @@ function bakeAO(targets, occluders, glassOcc, ground = true) {
 
 // ---------------------------------------------------------------- a bumper modelled into the shell
 // Some noses are one piece with the body (phoenix71's body-colour bumper): [depth, top] takes the corner of the car
-// ahead of `depth` back from the front end and below `top` as the front bumper. Body and trim triangles there go
-// whole, by their centre (the corners they share with the rest are copied, so the piece comes away, and sags, on its
-// own), and so do lamp and glass pieces reaching down into it (the indicators). A dark panel across the nose behind
-// it stands for the bumper beam, so the car isn't hollow once the bumper is gone.
+// ahead of `depth` back from the front end and below `top` as the front bumper. Body and trim triangles crossing its
+// edges are split along them, so the piece and the hole it leaves have straight edges (the corners the two sides
+// share are copied, so the piece comes away, and sags, on its own); lamp and glass pieces reaching down into it go
+// whole (the indicators). A dark panel across the nose behind it stands for the bumper beam, so the car isn't hollow
+// once the bumper is gone.
 function cutBumper(prims, [depth, top], L2) {
   const z0 = L2 - depth;
+  // splits g's triangles along the cut (the plane z = z0 below `top`, y = top ahead of z0) and returns which of the
+  // resulting triangles are inside it. A new corner takes the attributes interpolated along the edge it cuts (the
+  // flag channels of aux from the nearer end); the inside and outside parts get corners of their own.
+  let split = 0;
+  const splitAlong = (g) => {
+    const names = Object.keys(g.attributes), src = names.map((nm) => g.attributes[nm]);
+    const data = src.map((a) => Array.from(a.array)), P = data[names.indexOf('position')];
+    const idx = g.index.array, nT = idx.length / 3;
+    const sd = (i, pl) => (pl === 0 ? P[i * 3 + 2] - z0 : top - P[i * 3 + 1]);   // > 0: inside
+    const lerpV = (i, j, t) => {
+      const nv = P.length / 3;
+      src.forEach((a, k) => {
+        const n = a.itemSize, d = data[k], fl = a.array instanceof Float32Array;
+        for (let e = 0; e < n; e++) {
+          const A = d[i * n + e], B = d[j * n + e];
+          const v = names[k] === 'aux' && e > 0 ? (t < 0.5 ? A : B) : A + (B - A) * t;
+          d.push(fl ? v : Math.round(v));
+        }
+        if (names[k] === 'normal') {
+          const o = d.length - 3, l = Math.hypot(d[o], d[o + 1], d[o + 2]) || 1;
+          d[o] /= l; d[o + 1] /= l; d[o + 2] /= l;
+        }
+      });
+      return nv;
+    };
+    // Sutherland-Hodgman against one plane (sign 1 keeps the inside); keeps the polygon's winding
+    const clip = (poly, pl, sign, cache) => {
+      const out = [];
+      for (let a = 0; a < poly.length; a++) {
+        const i = poly[a], j = poly[(a + 1) % poly.length], si = sd(i, pl) * sign, sj = sd(j, pl) * sign;
+        if (si >= 0) out.push(i);
+        if ((si >= 0) !== (sj >= 0)) {
+          const lo = Math.min(i, j), hi = Math.max(i, j), key = lo + '_' + hi + '_' + pl;
+          let v = cache.get(key);
+          if (v === undefined) { v = lerpV(lo, hi, sd(lo, pl) / (sd(lo, pl) - sd(hi, pl))); cache.set(key, v); }
+          out.push(v);
+        }
+      }
+      return out;
+    };
+    const outIdx = [], inside = [], cIn = new Map(), cOut = new Map();
+    const fan = (poly, flag) => { for (let k = 1; k + 1 < poly.length; k++) { outIdx.push(poly[0], poly[k], poly[k + 1]); inside.push(flag); } };
+    let n = 0;
+    for (let t = 0; t < nT; t++) {
+      const tri = [idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]];
+      const s0 = tri.map((i) => sd(i, 0)), s1 = tri.map((i) => sd(i, 1));
+      const allOut = s0.every((s) => s <= 0) || s1.every((s) => s <= 0);
+      const allIn = !allOut && s0.every((s) => s >= 0) && s1.every((s) => s >= 0);
+      if (allIn || allOut) { outIdx.push(...tri); inside.push(allIn ? 1 : 0); continue; }
+      n++;
+      fan(clip(clip(tri, 0, 1, cIn), 1, 1, cIn), 1);
+      fan(clip(tri, 0, -1, cOut), 0);
+      fan(clip(clip(tri, 0, 1, cOut), 1, -1, cOut), 0);
+    }
+    if (n) {
+      src.forEach((a, k) => g.setAttribute(names[k], new THREE.BufferAttribute(new a.array.constructor(data[k]), a.itemSize, a.normalized)));
+      g.setIndex(new THREE.BufferAttribute(new Uint32Array(outIdx), 1));
+      split += n;
+    }
+    return Uint8Array.from(inside);
+  };
   const flagTris = (g, inside) => {
     const pos = g.attributes.position, idx = g.index.array, nT = idx.length / 3, n0 = pos.count;
     const usedOut = new Uint8Array(n0), copy = new Map(), extra = [];
@@ -246,15 +309,12 @@ function cutBumper(prims, [depth, top], L2) {
   };
   let tris = 0;
   for (const p of prims) {
-    const g = p.geo, pos = g.attributes.position, idx = g.index.array, nT = idx.length / 3;
-    const inside = new Uint8Array(nT);
-    if (p.group === 'paint' || p.group === 'trim') {
-      for (let t = 0; t < nT; t++) {
-        let cy = 0, cz = 0;
-        for (let k = 0; k < 3; k++) { cy += pos.getY(idx[t * 3 + k]); cz += pos.getZ(idx[t * 3 + k]); }
-        if (cz / 3 > z0 && cy / 3 < top) inside[t] = 1;
-      }
-    } else if (p.group === 'lamps' || p.group === 'glass') {
+    const g = p.geo;
+    let inside;
+    if (p.group === 'paint' || p.group === 'trim') inside = splitAlong(g);
+    else if (p.group === 'lamps' || p.group === 'glass') {
+      const nT = g.index.array.length / 3;
+      inside = new Uint8Array(nT);
       const { comp, stats } = components(g);
       for (const s of stats.values()) {
         const c = s.box.getCenter(new THREE.Vector3());
@@ -287,7 +347,7 @@ function cutBumper(prims, [depth, top], L2) {
       if (d < bd) { bd = d; best = { p, u: uv.getX(i), v: uv.getY(i) }; }
     }
   }
-  if (!best || xb < 0.3) { log(`  bumper cut: ${tris} tris, no beam`); return; }
+  if (!best || xb < 0.3) { log(`  bumper cut: ${tris} tris (${split} split), no beam`); return; }
   const P = [-xb, yb0, zb, xb, yb0, zb, xb, yb1, zb, -xb, yb1, zb];
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3));
@@ -296,7 +356,7 @@ function cutBumper(prims, [depth, top], L2) {
   g.setAttribute('aux', new THREE.BufferAttribute(new Uint8Array([255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0]), 4, true));
   g.setIndex(new THREE.BufferAttribute(new Uint32Array([0, 1, 2, 0, 2, 3]), 1));
   prims.push({ name: 'BumperBeam_front', mat: best.p.mat, group: 'trim', geo: g });
-  log(`  bumper cut: ${tris} tris, beam ${(xb * 2).toFixed(2)} x ${(yb1 - yb0).toFixed(2)} m at z ${zb.toFixed(2)}`);
+  log(`  bumper cut: ${tris} tris (${split} split), beam ${(xb * 2).toFixed(2)} x ${(yb1 - yb0).toFixed(2)} m at z ${zb.toFixed(2)}`);
 }
 
 // ---------------------------------------------------------------- one car
@@ -538,7 +598,7 @@ export async function convertCar(cfg, texSaved) {
     const sha = await sha1(im.bytes);
     // a patched image gets its own name, so a car sharing the source image keeps the plain one
     const patch = cfg.texPatch && cfg.texPatch[slot];
-    const file = `${slot}_${sha.slice(0, 8)}${patch ? 'p' : ''}.webp`;
+    const file = `${slot}_${sha.slice(0, 8)}${patch ? (patch.flat ? 'f' : 'p') : ''}.webp`;
     if (!texSaved.has(file)) {
       const [size, q] = TEX_PLAN[slot];
       const blob = await shrink(im.bytes, im.mime, size, q, patch);
@@ -725,8 +785,13 @@ async function shrink(bytes, mime, size, quality, patch = null) {
   g.drawImage(src, 0, 0);
   if (patch) {   // see texPatch (glTF UVs run from the image's top left, like the canvas)
     const [fu, fv] = patch.from, [u0, v0, u1, v1] = patch.to;
-    const pw = Math.round((u1 - u0) * w), ph = Math.round((v1 - v0) * h);
-    g.drawImage(src, Math.round(fu * w), Math.round(fv * h), pw, ph, Math.round(u0 * w), Math.round(v0 * h), pw, ph);
+    const pw = Math.round((u1 - u0) * w), ph = Math.round((v1 - v0) * h), sx = Math.round(fu * w), sy = Math.round(fv * h);
+    if (patch.flat) {
+      const d = g.getImageData(sx, sy, pw, ph).data, m = [0, 0, 0];
+      for (let i = 0; i < d.length; i += 4) { m[0] += d[i]; m[1] += d[i + 1]; m[2] += d[i + 2]; }
+      g.fillStyle = `rgb(${m.map((x) => Math.round(x / (d.length / 4))).join(',')})`;
+      g.fillRect(Math.round(u0 * w), Math.round(v0 * h), pw, ph);
+    } else g.drawImage(src, sx, sy, pw, ph, Math.round(u0 * w), Math.round(v0 * h), pw, ph);
   }
   return c.convertToBlob({ type: 'image/webp', quality });
 }

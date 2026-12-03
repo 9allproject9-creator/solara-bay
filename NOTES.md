@@ -448,3 +448,24 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
 - Weak spots: the bumper's cut edge follows whole triangles (a little jagged once it falls); some neutral bits of the
   phoenix rings still light up at night; its gauge faces are low-res in the atlas (mottled when lit); the van's dash
   grain is magnified (soft noise); the jamb shadow is subtle.
+
+## Round 16 (user request 2026-12-03): "keep fixing" (the weak spots left after round 15)
+- phoenix71 gauges drawn whole (carmodels DASH .g / .gz, gaugeFace): the painted cluster has ~20 texels per gauge
+  (blotchy when lit, chrome rings as bright as the faces), so its five round gauges are drawn over it inside the
+  outer edge of each ring: cream face (darker under the bezel), ticks, 3x5-pixel numbers (revs 0-8, speed 0-240 km/h
+  by 30), a red band 6000-8000 on the rev counter, a tapering needle (dark red by day, lit orange at night) on the
+  live revs / speed, the small gauges at fixed readings; chrome ring (metal 1, rough 0.22) with a dark gap inside and
+  an outline. At night only the face (0.45, markings dark) and the needle glow; the painted-glow path (uv/t/c) is off
+  for it. Centres and radii were measured on an orthographic render of the cluster texture in local space (2000 px/m;
+  the cluster is one plane, q.z 0.219, facing -z).
+- The interior gain (min(c * 2.6, max(c, 0.3))) turns any channel between 0.115 and 0.3 into 0.3: a colour that must
+  keep its hue needs its channels outside that band (the cream face's blue is 0.104, which comes out 0.27).
+- phoenix71 bumper cut is exact (cutBumper.splitAlong): paint / trim triangles crossing z = z0 below `top` or y = top
+  ahead of z0 are clipped (Sutherland-Hodgman, winding kept; new corners interpolated along the edge they cut, the
+  aux flag channels from the nearer end; each side gets its own corners, shared along an edge within the side).
+  156 split, 1220 triangles in the bumper; the hole and the piece have straight edges.
+- Van dash top: texPatch flat (the grain tile's mean colour, file suffix 'f'): magnified ~10x the grain was soft noise.
+- Jamb shadows left as they are: a door's edge is a few cm thick, so its shadow is a thin strip, as a real one is.
+- Lab: the seed tab is the user's (a reload there was refused); the lab runs in its own tab at http://localhost:5173/.
+- Weak spots: the van's passenger-side dash top shows grey streaks (other pictures of the atlas stretched over a
+  sloped surface); the phoenix gauge numbers are 4-5 px tall at 1600 px wide (they read as numbers, not legible).

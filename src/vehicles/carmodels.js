@@ -162,16 +162,17 @@ const INT_TINT = { shvan92: 0.55 };
 // in the atlas; t: [luminance where the glow starts, where it is full, where it fades out again, strength];
 // c: [the colour level taken as white, how much of the blurred texture is taken off first, the saturation where the
 // glow starts to fade out (0: no limit)]). The dark modern faces light their thin markings (against the blurred
-// texture, so the painted shading of the faces stays dark); the '71 lights its pale faces, flood-lit, but not the
-// wood panel or the chrome rings. The rings are painted as bright as the faces (and the texture is too coarse to
-// tell them apart by shape), but the faces are dead neutral grey and the rings a touch warm (saturation 0.05-0.2),
-// so the glow keeps to the neutral texels.
+// texture, so the painted shading of the faces stays dark).
 // Plain cluster faces get two drawn dials, revs and speed, with live needles, pale by day and lit at night
 // (dial: [the face's distance ahead of the steering column point, centre x, centre y, dial radius, half spacing]).
+// The '71's round gauges are painted ~20 texels across (blotchy, and their chrome rings as bright as the faces), so
+// they are drawn whole over the paint (g: up to 5 gauges [centre x, centre y, outer radius of the chrome ring, needle:
+// -1 revs, -2 speed, else a fixed reading 0..1], gz: the cluster's plane ahead of the column point): cream faces with
+// dark ticks and numbers and an orange needle, chrome rings, flood-lit at night inside the ring only.
 const DASH = {
   ace11: { uv: [0.035, 0.315, 0.135, 0.38], t: [0.004, 0.02, 10, 2.0], c: [0.035, 1] },
   gallo99: { uv: [0.035, 0.315, 0.135, 0.38], t: [0.004, 0.02, 10, 2.0], c: [0.035, 1] },
-  phoenix71: { uv: [0.318, 0.6, 0.418, 0.635], t: [0.12, 0.2, 0.34, 0.9], c: [0.3, 0, 0.04] },
+  phoenix71: { gz: 0.219, g: [[0.1903, 0.0361, 0.0335, 0.72], [0.1168, 0.0361, 0.0335, 0.45], [0.0448, 0.0361, 0.0335, 0.6], [-0.0555, 0.0561, 0.0575, -1], [-0.196, 0.0561, 0.0595, -2]] },
   kiri86: { dial: [0.23, -0.04, 0.055, 0.046, 0.1] },
   fair80: { dial: [0.23, -0.015, 0.097, 0.048, 0.105] },
   shvan92: { dial: [0.23, -0.06, 0.052, 0.05, 0.115] },
@@ -194,6 +195,55 @@ float dialMark(vec2 d, float R, float val, float aa) {
   float hub = 1.0 - smoothstep(0.0, aa, r - 0.0035);
   float face = (1.0 - smoothstep(R - aa, R, r)) * 0.04;
   return max(max(ring * 0.5, tick * 0.85), max(max(needle * 1.5, hub), face));
+}
+// a 3 x 5 pixel digit: p 0..1 across its cell (x to the viewer's right, y up)
+float gDigit(vec2 p, int n) {
+  if (p.x < 0.0 || p.x >= 1.0 || p.y < 0.0 || p.y >= 1.0) return 0.0;
+  int bits = n == 0 ? 31599 : n == 1 ? 9362 : n == 2 ? 29671 : n == 3 ? 29647 : n == 4 ? 23497
+    : n == 5 ? 31183 : n == 6 ? 31215 : n == 7 ? 29257 : n == 8 ? 31727 : 31695;
+  return float((bits >> (int(p.y * 5.0) * 3 + 2 - int(p.x * 3.0))) & 1);
+}
+// one round gauge (DASH .g): d from its centre (x is the driver's left), Ro the outer radius of its chrome ring, val
+// the needle 0..1, sw half its scale's sweep (centred on the top, clockwise), lab the numbers (0 none, 1 revs 0-8,
+// 2 speed 0-240), aa the size of a pixel there. Returns x: the face, y: the chrome ring, z: the face's dark markings,
+// w: the needle (antialiased coverages); red: the rev counter's red band (6000-8000)
+vec4 gaugeFace(vec2 d, float Ro, float val, float sw, int lab, float aa, out float red) {
+  float r = length(d), Rf = Ro * 0.79;
+  float face = 1.0 - smoothstep(Rf - aa, Rf, r);
+  float ring = smoothstep(Ro * 0.84 - aa, Ro * 0.84, r) * (1.0 - smoothstep(Ro * 0.97 - aa, Ro * 0.97, r));
+  float ang = atan(-d.x, d.y);
+  float inS = step(abs(ang), sw + 0.02);
+  float n = lab > 0 ? 8.0 : 4.0, st = 2.0 * sw / n, a = (ang + sw) / st;
+  float fa = abs(fract(a + 0.5) - 0.5) * st * r;
+  float major = (1.0 - smoothstep(0.0, aa, fa - Ro * 0.013)) * step(Rf * 0.8, r) * step(r, Rf * 0.95);
+  float mn = lab > 0 ? 5.0 : 2.0;
+  float fm = abs(fract(a * mn + 0.5) - 0.5) * st / mn * r;
+  float minor = (1.0 - smoothstep(0.0, aa, fm - Ro * 0.006)) * step(Rf * 0.88, r) * step(r, Rf * 0.95);
+  float marks = max(major, minor * 0.85) * inS;
+  red = lab == 1 ? step(6.0, a) * step(a, 8.0) * step(Rf * 0.9, r) * step(r, Rf * 0.95) * face : 0.0;
+  if (lab > 0) {
+    // the major tick's number, upright, inside the scale
+    float k = clamp(floor(a + 0.5), 0.0, n), ka = k * st - sw;
+    vec2 pc = Rf * 0.63 * vec2(-sin(ka), cos(ka));
+    int num = lab == 1 ? int(k) : int(k) * 30;
+    int nDig = num >= 100 ? 3 : num >= 10 ? 2 : 1;
+    float h = Ro * 0.12, cw = h * 0.6, gp = h * 0.25;
+    float tw = float(nDig) * cw + float(nDig - 1) * gp;
+    vec2 lp = vec2(pc.x - d.x + tw * 0.5, d.y - pc.y + h * 0.5);
+    float di = floor(lp.x / (cw + gp));
+    if (di >= 0.0 && di < float(nDig)) {
+      int place = nDig - 1 - int(di);
+      int dv = (num / (place == 2 ? 100 : place == 1 ? 10 : 1)) % 10;
+      marks = max(marks, gDigit(vec2((lp.x - di * (cw + gp)) / cw, lp.y / h), dv) * inS);
+    }
+  }
+  float na = mix(-sw, sw, clamp(val, 0.0, 1.0));
+  vec2 nd = vec2(-sin(na), cos(na));
+  float along = dot(d, nd), across = abs(d.x * nd.y - d.y * nd.x);
+  float nw = mix(Ro * 0.026, Ro * 0.009, clamp(along / Rf, 0.0, 1.0));
+  float needle = (1.0 - smoothstep(0.0, aa, across - nw)) * step(-Ro * 0.18, along) * step(along, Rf * 0.92);
+  float hub = 1.0 - smoothstep(Ro * 0.085 - aa, Ro * 0.085, r);
+  return vec4(face, ring, max(marks, hub) * face, needle * face * (1.0 - hub));
 }`;
 
 // LOD cross-fade (Fleet.sync): a car changing between its textured model and its procedural body draws both for a
@@ -251,7 +301,7 @@ function carMat(base, key, u, o) {
       // (head lamp level: 9 with the lights on, 0.6 off, 0 broken; aGauge: speed, revs 0..1)
       vp += 'attribute vec2 aGauge;\nflat varying float vDashI;\nflat varying vec2 vGauge;\n';
       vm += 'vDashI = clamp((aLight.x - 0.6) / 8.4, 0.0, 1.0); vGauge = aGauge;\n';
-      fp += 'flat varying float vDashI;\nflat varying vec2 vGauge;\nuniform vec3 uDashP; uniform vec4 uDashUV; uniform vec4 uDashT; uniform vec3 uDashC; uniform vec4 uDial; uniform float uDialDx; uniform float uDashK;\n' + DIAL_FN;
+      fp += 'flat varying float vDashI;\nflat varying vec2 vGauge;\nuniform vec3 uDashP; uniform vec4 uDashUV; uniform vec4 uDashT; uniform vec3 uDashC; uniform vec4 uDial; uniform float uDialDx; uniform float uDashK;\nuniform vec4 uGauge[5]; uniform float uGaugeZ;\n' + DIAL_FN;
     }
     if (o.police) fp += 'uniform vec4 uTone; uniform float uRoofY; uniform vec2 uCab;\n';
     if (o.fill) fp += 'uniform float uCabFill;\n';
@@ -282,6 +332,32 @@ function carMat(base, key, u, o) {
           dashG = max(dialMark(q.xy - vec2(uDial.y + uDialDx, uDial.z), uDial.w, vGauge.y, dAA),
                       dialMark(q.xy - vec2(uDial.y - uDialDx, uDial.z), uDial.w, vGauge.x, dAA));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6), min(dashG, 1.0) * 0.8);
+        }
+      }
+      // round gauges drawn over the paint (DASH .g): inside the outer edge of the ring nothing of the texture is left
+      float gCov = 0.0, gFace = 0.0, gRing = 0.0, gMark = 0.0, gNeed = 0.0, gRed = 0.0;
+      {
+        float gAA = length(fwidth(vLoc));
+        vec3 q = vLoc - uDashP;
+        if (uGauge[0].z > 0.0 && abs(q.z - uGaugeZ) < 0.02 && normalize(vLocN).z < -0.8) {
+          for (int i = 0; i < 5; i++) {
+            vec4 G = uGauge[i];
+            if (G.z <= 0.0) break;
+            vec2 d = q.xy - G.xy;
+            float r = length(d);
+            if (r > G.z + gAA) continue;
+            float val = G.w < -1.5 ? vGauge.x : G.w < -0.5 ? vGauge.y : G.w;
+            vec4 g = gaugeFace(d, G.z, val, G.z > 0.045 ? 2.356 : 0.87, G.w < -1.5 ? 2 : G.w < -0.5 ? 1 : 0, gAA, gRed);
+            gCov = 1.0 - smoothstep(G.z - gAA, G.z, r); gFace = g.x; gRing = g.y; gMark = g.z; gNeed = g.w;
+            // cream face (its blue under 0.115: the gain lifts it to 0.27, where 0.115-0.3 would all come out 0.3), a
+            // little darker under the hood of its bezel; dark red needle (lit orange at night); the chrome brighter on
+            // the crown of its bevel
+            vec3 fc = vec3(0.4, 0.37, 0.104) * (1.0 - 0.3 * smoothstep(0.2, 1.0, d.y / (G.z * 0.79)));
+            fc = mix(mix(mix(fc, vec3(0.3, 0.012, 0.006), gRed), vec3(0.012), gMark), vec3(0.3, 0.02, 0.008), gNeed);
+            float bev = 1.0 - abs(clamp((r / G.z - 0.84) / 0.13, 0.0, 1.0) * 2.0 - 1.0);
+            vec3 gc = mix(mix(vec3(0.018), vec3(0.45 + 0.3 * bev), gRing), fc, gFace);
+            diffuseColor.rgb = mix(diffuseColor.rgb, gc, gCov);
+          }
         }
       }`;
     if (o.burnt) col += '\ndiffuseColor.rgb *= mix(1.0, 0.07, vBurnt);';
@@ -314,6 +390,8 @@ function carMat(base, key, u, o) {
         }
         #endif
         totalEmissiveRadiance += dTint * (min(dashG, 1.5) * 2.2 * uDashK * vDashI);
+        // the round gauges: the face flood-lit (its markings stay dark), the needle lit orange, the rings dark
+        totalEmissiveRadiance += (mix(dTint, vec3(1.0, 0.1, 0.04), gRed) * (gFace * (1.0 - gMark) * (1.0 - gNeed) * 0.45) + vec3(1.0, 0.32, 0.08) * (gNeed * 1.6)) * uDashK * vDashI;
       }`;
     // the cabin is lit by what comes through the windows and bounces off the seats, dash and door cards, which the
     // baked occlusion (everything it hits counts as black) can't see: inside, it only takes part of the light away
@@ -323,6 +401,12 @@ function carMat(base, key, u, o) {
     // satin, as real cowls and sills are; chrome keeps its shine
     if (o.kind === 'trim') sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
       if (metalnessFactor < 0.5) roughnessFactor = max(roughnessFactor, mix(0.2, 0.45, smoothstep(0.4, 0.8, normalize(vLocN).y)));`);
+    // the drawn gauges' own surfaces (not the atlas's): chrome rings, faces under a glass
+    if (o.dash) sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+      if (gCov > 0.0) {
+        metalnessFactor = mix(metalnessFactor, gRing, gCov);
+        roughnessFactor = mix(roughnessFactor, mix(0.4, 0.22, gRing), gCov);
+      }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + fp)
       .replace('void main() {', 'void main() {\n' + fm)
@@ -605,6 +689,8 @@ class CarModel {
       uDashC: { value: new THREE.Vector3(...[...((DASH[id] && DASH[id].c) || [1, 0]), 0].slice(0, 3)) },
       uDial: { value: new THREE.Vector4(...((DASH[id] && DASH[id].dial) || [0, 0, 0, 0]).slice(0, 4)) },
       uDialDx: { value: (DASH[id] && DASH[id].dial && DASH[id].dial[4]) || 0 },
+      uGauge: { value: [0, 1, 2, 3, 4].map((i) => new THREE.Vector4(...((DASH[id] && DASH[id].g && DASH[id].g[i]) || [0, 0, 0, 0]))) },
+      uGaugeZ: { value: (DASH[id] && DASH[id].gz) || 0 },
     };
     // police paint: the white band covers both doors (front door seam back to the rear wheel arch), below the
     // windows, and the whole roof above them, pillars and all, as a black-and-white's is (uCab: the run of the

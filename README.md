@@ -107,7 +107,8 @@ server.mjs       로컬 개발 서버
 - 자동차 3D 모델 7종 ([docs/assets/cars](docs/assets/cars)): [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky)의
   "Low poly model" 시리즈, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ko) 라이선스.
   게임에 맞게 바꿨어요: 형식을 게임용 바이너리로 변환, 텍스처 크기 축소(WebP), 문·램프·범퍼 영역 표시, 그림자(AO) 굽기, 크기·방향 맞추기,
-  머슬카 앞 범퍼를 떼어지는 조각으로 분리, 밴 실내 텍스처에서 대시보드에 잘못 입혀지던 부분을 옆의 무늬로 덮기.
+  머슬카 앞 범퍼를 떼어지는 조각으로 분리, 밴 실내 텍스처에서 대시보드에 잘못 입혀지던 부분을 옆 무늬의 평균색으로 칠하기,
+  머슬카 계기판을 코드로 다시 그리기.
   - [Ace '11 - Low Poly model](https://sketchfab.com/3d-models/ace-11-low-poly-model-055ff8a21b8d4d279debca089e2fafcd): 소형차
   - [Kiri '86 - Low poly model](https://sketchfab.com/3d-models/kiri-86-low-poly-model-5c17c582ef9549798f694b660feea42a): 세단
   - [Fairheaven LT '80 - Low poly model](https://sketchfab.com/3d-models/fairheaven-lt-80-low-poly-model-e2678da920cc4be68dbc193727919ffb): 택시, 경찰차

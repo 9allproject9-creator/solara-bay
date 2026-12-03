@@ -7334,6 +7334,17 @@ var RealBody = class {
       const f2 = ix.Bip01_L_Finger2;
       this.palm = f2 !== void 0 ? av.bindP[f2].length() * 0.65 : 0.07 / av.unit;
     }
+    if (this.gripAx === void 0) {
+      const ax = [];
+      for (const [iH, iF, iT, right] of [[iLH, ix.Bip01_L_Finger2, ix.Bip01_L_Finger0, false], [iRH, ix.Bip01_R_Finger2, ix.Bip01_R_Finger0, true]]) {
+        if (iF === void 0 || iT === void 0 || av.parent[iF] !== iH || av.parent[iT] !== iH) break;
+        const f = av.bindP[iF].clone().normalize(), t = av.bindP[iT].clone();
+        t.addScaledVector(f, -t.dot(f)).normalize();
+        const n = right ? new THREE12.Vector3().crossVectors(f, t) : new THREE12.Vector3().crossVectors(t, f);
+        ax.push(new THREE12.Quaternion().setFromRotationMatrix(new THREE12.Matrix4().makeBasis(f, new THREE12.Vector3().crossVectors(n, f), n)).invert());
+      }
+      this.gripAx = ax.length === 2 ? ax : null;
+    }
     P2[0].copy(bones[0].position);
     for (const i of this.armIx) {
       const pi = av.parent[i];
@@ -7350,9 +7361,19 @@ var RealBody = class {
       const phi = (side ? Math.PI - 0.2 : 0.2) + turn, c = Math.cos(phi) * wh.r, sn = Math.sin(phi) * wh.r;
       const tgt = _w4.copy(wh.c).addScaledVector(l, c).addScaledVector(u, sn).multiplyScalar(k).applyMatrix4(rmw).applyMatrix4(inv);
       const iU = side ? iRU : iLU, iE = side ? iRE : iLE, iH = side ? iRH : iLH;
-      tgt.addScaledVector(_w5.copy(tgt).sub(P2[iU]).normalize(), -this.palm);
+      let hq = null;
+      if (this.gripAx) {
+        const cs = Math.cos(phi), sn1 = Math.sin(phi);
+        const rad = _w6.copy(l).multiplyScalar(cs).addScaledVector(u, sn1);
+        const upR = _w7.copy(l).multiplyScalar(-sn1).addScaledVector(u, cs).multiplyScalar(side ? -1 : 1);
+        const f = _w8.copy(upR).multiplyScalar(0.85).addScaledVector(rad, -0.3).addScaledVector(A, 0.15).transformDirection(rmw).transformDirection(inv);
+        const n = _w9.copy(A).multiplyScalar(0.7).addScaledVector(rad, -0.7).transformDirection(rmw).transformDirection(inv);
+        n.addScaledVector(f, -n.dot(f)).normalize();
+        hq = _wq.setFromRotationMatrix(_wm.makeBasis(f, _w10.crossVectors(n, f), n)).multiply(this.gripAx[side]);
+        tgt.addScaledVector(f, -this.palm).addScaledVector(n, -0.028 / av.unit);
+      } else tgt.addScaledVector(_w5.copy(tgt).sub(P2[iU]).normalize(), -this.palm);
       const pole = _g10.copy(up).multiplyScalar(-0.8).addScaledVector(left, side ? -0.5 : 0.5);
-      this.solveArm(iU, iE, iH, tgt, pole, w, null);
+      this.solveArm(iU, iE, iH, tgt, pole, w, hq);
     }
   }
   // two-bone arm IK: wrist to target (law of cosines), elbow bent toward the pole direction; the hand takes the
@@ -7516,6 +7537,13 @@ var _w2 = V();
 var _w3 = V();
 var _w4 = V();
 var _w5 = V();
+var _w6 = V();
+var _w7 = V();
+var _w8 = V();
+var _w9 = V();
+var _w10 = V();
+var _wq = new THREE12.Quaternion();
+var _wm = new THREE12.Matrix4();
 var _gm = new THREE12.Matrix4();
 var _gq = new THREE12.Quaternion();
 var _g9q = new THREE12.Quaternion();
@@ -15633,8 +15661,8 @@ var cars_default = {
       types: [
         "muscle"
       ],
-      bytes: 575288,
-      tris: 25715,
+      bytes: 577012,
+      tris: 25717,
       credit: {
         title: "Phoenix 455 '71 - Low poly model",
         url: "https://sketchfab.com/3d-models/phoenix-455-71-low-poly-model-955edc733c6d44fabc0ad7c246a15896",
@@ -15949,7 +15977,7 @@ var cars_default = {
         glass: "glass_e49253c2.webp",
         trimB: "trimB_70ace1e4.webp",
         trimMR: "trimMR_5e4c4c49.webp",
-        intB: "intB_505b38d0.webp",
+        intB: "intB_505b38d0p.webp",
         intMR: "intMR_1ed083fb.webp",
         tireB: "tireB_25848d5d.webp",
         tireMR: "tireMR_6633bed6.webp",
@@ -17351,18 +17379,29 @@ function wheelGeometries() {
   const tire = new THREE21.LatheGeometry(pts, 22).rotateZ(Math.PI / 2);
   tire.deleteAttribute("uv");
   const parts = [];
-  parts.push(new THREE21.CylinderGeometry(0.62, 0.62, 0.06, 22).rotateZ(Math.PI / 2).translate(0.24, 0, 0));
+  parts.push(new THREE21.TorusGeometry(0.6, 0.045, 6, 26).rotateY(Math.PI / 2).translate(0.27, 0, 0));
   parts.push(new THREE21.CylinderGeometry(0.15, 0.17, 0.1, 10).rotateZ(Math.PI / 2).translate(0.3, 0, 0));
-  for (let k = 0; k < 5; k++) {
-    const g = new THREE21.BoxGeometry(0.06, 0.5, 0.12).translate(0.3, 0.33, 0).rotateX(k / 5 * Math.PI * 2);
-    parts.push(g);
-  }
+  for (let k = 0; k < 5; k++) parts.push(new THREE21.BoxGeometry(0.07, 0.47, 0.14).translate(0.29, 0.36, 0).rotateX(k / 5 * Math.PI * 2));
   const rim = mergeGeometries4(parts.map((g) => {
     g.deleteAttribute("uv");
     return g.toNonIndexed();
   }), false);
   rim.computeVertexNormals();
-  return { tire, rim };
+  const col = (g, c) => {
+    g.deleteAttribute("uv");
+    const n = g.toNonIndexed(), a = new Float32Array(n.attributes.position.count * 3);
+    for (let i = 0; i < a.length; i += 3) a.set(c, i);
+    n.setAttribute("color", new THREE21.BufferAttribute(a, 3));
+    return n;
+  };
+  const brake = mergeGeometries4([
+    col(new THREE21.CylinderGeometry(0.6, 0.6, 0.02, 22).rotateZ(Math.PI / 2).translate(-0.12, 0, 0), [0.03, 0.03, 0.033]),
+    col(new THREE21.CylinderGeometry(0.47, 0.47, 0.07, 26).rotateZ(Math.PI / 2).translate(0.09, 0, 0), [0.24, 0.235, 0.23]),
+    col(new THREE21.CylinderGeometry(0.13, 0.13, 0.08, 10).rotateZ(Math.PI / 2).translate(0.13, 0, 0), [0.2, 0.2, 0.2]),
+    col(new THREE21.BoxGeometry(0.17, 0.34, 0.17).translate(0.12, 0, -0.41), [0.11, 0.11, 0.115])
+  ], false);
+  brake.computeVertexNormals();
+  return { tire, rim, brake };
 }
 var sm01 = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -18457,7 +18496,7 @@ var INT_TINT = { shvan92: 0.55 };
 var DASH = {
   ace11: { uv: [0.035, 0.315, 0.135, 0.38], t: [4e-3, 0.02, 10, 2], c: [0.035, 1] },
   gallo99: { uv: [0.035, 0.315, 0.135, 0.38], t: [4e-3, 0.02, 10, 2], c: [0.035, 1] },
-  phoenix71: { uv: [0.318, 0.6, 0.418, 0.635], t: [0.12, 0.2, 0.34, 0.9], c: [0.3, 0] },
+  phoenix71: { uv: [0.318, 0.6, 0.418, 0.635], t: [0.12, 0.2, 0.34, 0.9], c: [0.3, 0, 0.04] },
   kiri86: { dial: [0.23, -0.04, 0.055, 0.046, 0.1] },
   fair80: { dial: [0.23, -0.015, 0.097, 0.048, 0.105] },
   shvan92: { dial: [0.23, -0.06, 0.052, 0.05, 0.115] },
@@ -18526,7 +18565,7 @@ function carMat(base, key, u, o) {
       if (!o.lamp) vp += "attribute vec4 aLight;\n";
       vp += "attribute vec2 aGauge;\nflat varying float vDashI;\nflat varying vec2 vGauge;\n";
       vm += "vDashI = clamp((aLight.x - 0.6) / 8.4, 0.0, 1.0); vGauge = aGauge;\n";
-      fp += "flat varying float vDashI;\nflat varying vec2 vGauge;\nuniform vec3 uDashP; uniform vec4 uDashUV; uniform vec4 uDashT; uniform vec2 uDashC; uniform vec4 uDial; uniform float uDialDx; uniform float uDashK;\n" + DIAL_FN;
+      fp += "flat varying float vDashI;\nflat varying vec2 vGauge;\nuniform vec3 uDashP; uniform vec4 uDashUV; uniform vec4 uDashT; uniform vec3 uDashC; uniform vec4 uDial; uniform float uDialDx; uniform float uDashK;\n" + DIAL_FN;
     }
     if (o.police) fp += "uniform vec4 uTone; uniform float uRoofY; uniform vec2 uCab;\n";
     if (o.fill) fp += "uniform float uCabFill;\n";
@@ -18572,6 +18611,11 @@ totalEmissiveRadiance += min(diffuseColor.rgb * ${gain}, vec3(0.08)) * (1.0 - me
           float l = dot(diffuseColor.rgb, LW);
           float lc = l - uDashC.y * lBlur;
           float m = smoothstep(uDashT.x, uDashT.y, lc) * (1.0 - smoothstep(uDashT.z, uDashT.z + 0.12, l));
+          if (uDashC.z > 0.0) {
+            float dMx = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b);
+            float dSat = (dMx - min(min(diffuseColor.r, diffuseColor.g), diffuseColor.b)) / max(dMx, 0.001);
+            m *= 1.0 - smoothstep(uDashC.z, uDashC.z + 0.12, dSat);
+          }
           totalEmissiveRadiance += min(diffuseColor.rgb, vec3(uDashC.x)) / uDashC.x * dTint * (m * uDashT.w * uDashK * vDashI);
         }
         #endif
@@ -18869,7 +18913,7 @@ var CarModel = class {
       uDashP: { value: new THREE22.Vector3(...meta.steer.p) },
       uDashUV: { value: new THREE22.Vector4(...DASH[id] && DASH[id].uv || [2, 2, 2, 2]) },
       uDashT: { value: new THREE22.Vector4(...DASH[id] && DASH[id].t || [1, 2, 10, 0]) },
-      uDashC: { value: new THREE22.Vector2(...DASH[id] && DASH[id].c || [1, 0]) },
+      uDashC: { value: new THREE22.Vector3(...[...DASH[id] && DASH[id].c || [1, 0], 0].slice(0, 3)) },
       uDial: { value: new THREE22.Vector4(...(DASH[id] && DASH[id].dial || [0, 0, 0, 0]).slice(0, 4)) },
       uDialDx: { value: DASH[id] && DASH[id].dial && DASH[id].dial[4] || 0 }
     };
@@ -18968,7 +19012,7 @@ var _mA = new THREE22.Matrix4();
 var _mB = new THREE22.Matrix4();
 var _mC = new THREE22.Matrix4();
 var _q5 = new THREE22.Quaternion();
-var _wq = new THREE22.Quaternion();
+var _wq2 = new THREE22.Quaternion();
 var _e2 = new THREE22.Euler(0, 0, 0, "YXZ");
 var _p3 = new THREE22.Vector3();
 var _one = new THREE22.Vector3(1, 1, 1);
@@ -19115,10 +19159,10 @@ var ModelTier = class {
           return g;
         };
         const mat = model.mat("jamb", variant);
-        const edge = mk(sideGeo(jb.door), mat, cap, false, true);
+        const edge = mk(sideGeo(jb.door), mat, cap, true, true);
         edge.instanceColor = out.paint.instanceColor;
         list.push(edge);
-        out.jamb = mk(sideGeo(jb.body), mat, cap, false, true);
+        out.jamb = mk(sideGeo(jb.body), mat, cap, true, true);
         out.jamb.instanceColor = out.paint.instanceColor;
       }
       return out;
@@ -19289,7 +19333,7 @@ var ModelTier = class {
       const w = W3[k];
       _e2.set(0, w.front ? v.steer || 0 : 0, 0);
       _q5.setFromEuler(_e2);
-      _q5.multiply(_wq.setFromAxisAngle(_X, v.wheelSpin || 0));
+      _q5.multiply(_wq2.setFromAxisAngle(_X, v.wheelSpin || 0));
       if (w.right) _q5.multiply(_FLIP);
       _p3.set(w.x, w.y + (v.bounce || 0) * 0.6, w.z);
       _mA.compose(_p3, _q5, _one).premultiply(m);
@@ -19829,6 +19873,12 @@ var Fleet = class {
       m.instanceMatrix.setUsage(THREE23.DynamicDrawUsage);
       scene.add(m);
     }
+    wg.brake.setAttribute("aFade", this.wheelFade);
+    this.brakes = new THREE23.InstancedMesh(wg.brake, withLamps(atmoMat(new THREE23.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.42 }), "brakeP", far), 0.2, 0.1), WC);
+    this.brakes.count = 0;
+    this.brakes.frustumCulled = false;
+    this.brakes.instanceMatrix.setUsage(THREE23.DynamicDrawUsage);
+    scene.add(this.brakes);
     const MAXV = CAP2 * 6;
     this.blobs = new THREE23.InstancedMesh(new THREE23.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), atmoMat(new THREE23.MeshBasicMaterial({ map: makeBlobTexture(), transparent: true, depthWrite: false, color: 0, opacity: 0.62, polygonOffset: true, polygonOffsetFactor: -2 })), MAXV);
     this.blobs.count = 0;
@@ -20145,10 +20195,14 @@ var Fleet = class {
           const steer = w.front ? v.steer : 0;
           _e3.set(0, steer, 0);
           _q6.setFromEuler(_e3);
-          _q6.multiply(_wq2.setFromAxisAngle(_X2, v.wheelSpin));
-          if (w.right) _q6.multiply(_FLIP2);
           _p4.set(w.x, w.y + v.bounce * 0.6, w.z);
-          _m23.compose(_p4, _q6, _s3.set(spec.wr, spec.wr, spec.wr));
+          _s3.set(spec.wr, spec.wr, spec.wr);
+          _qB.copy(_q6);
+          if (w.right) _qB.multiply(_ZF);
+          this.brakes.setMatrixAt(wi, _mB2.compose(_p4, _qB, _s3).premultiply(_m5));
+          _q6.multiply(_wq3.setFromAxisAngle(_X2, v.wheelSpin));
+          if (w.right) _q6.multiply(_FLIP2);
+          _m23.compose(_p4, _q6, _s3);
           _s3.set(1, 1, 1);
           _m23.premultiply(_m5);
           this.tires.setMatrixAt(wi, _m23);
@@ -20225,8 +20279,10 @@ var Fleet = class {
     }
     this.tires.count = wi;
     this.rims.count = wi;
+    this.brakes.count = wi;
     this.tires.instanceMatrix.needsUpdate = true;
     this.rims.instanceMatrix.needsUpdate = true;
+    this.brakes.instanceMatrix.needsUpdate = true;
     this.wheelFade.needsUpdate = true;
     this.blobs.count = bi;
     this.blobs.instanceMatrix.needsUpdate = true;
@@ -20260,9 +20316,12 @@ var _X2 = new THREE23.Vector3(1, 0, 0);
 var _dm = new THREE23.Matrix4();
 var _dr = new THREE23.Matrix4();
 var _dt = new THREE23.Matrix4();
-var _wq2 = new THREE23.Quaternion();
+var _wq3 = new THREE23.Quaternion();
 var _FLIP2 = new THREE23.Quaternion().setFromAxisAngle(new THREE23.Vector3(0, 1, 0), Math.PI);
 var _qT = new THREE23.Quaternion();
+var _ZF = new THREE23.Quaternion().setFromAxisAngle(new THREE23.Vector3(0, 0, 1), Math.PI);
+var _qB = new THREE23.Quaternion();
+var _mB2 = new THREE23.Matrix4();
 var _fr = new THREE23.Frustum();
 var _pm = new THREE23.Matrix4();
 var _sph = new THREE23.Sphere();

@@ -763,6 +763,20 @@ export class RealBody {
       this.armIx = [...set].sort((a, b) => a - b);
     }
     if (this.palm === undefined) { const f2 = ix.Bip01_L_Finger2; this.palm = f2 !== undefined ? av.bindP[f2].length() * 0.65 : 0.07 / av.unit; }
+    // each hand's own axes from the bind pose: f toward the middle finger, n out of the palm (the thumb sits on one
+    // side of f: n = f x thumb for the right hand, thumb x f for the left, its mirror image), kept as the inverse of
+    // the rotation that carries x, y, z to f, n x f, n
+    if (this.gripAx === undefined) {
+      const ax = [];
+      for (const [iH, iF, iT, right] of [[iLH, ix.Bip01_L_Finger2, ix.Bip01_L_Finger0, false], [iRH, ix.Bip01_R_Finger2, ix.Bip01_R_Finger0, true]]) {
+        if (iF === undefined || iT === undefined || av.parent[iF] !== iH || av.parent[iT] !== iH) break;
+        const f = av.bindP[iF].clone().normalize(), t = av.bindP[iT].clone();
+        t.addScaledVector(f, -t.dot(f)).normalize();
+        const n = right ? new THREE.Vector3().crossVectors(f, t) : new THREE.Vector3().crossVectors(t, f);
+        ax.push(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(f, new THREE.Vector3().crossVectors(n, f), n)).invert());
+      }
+      this.gripAx = ax.length === 2 ? ax : null;
+    }
     P[0].copy(bones[0].position);
     for (const i of this.armIx) { const pi = av.parent[i]; P[i].copy(av.bindP[i]).applyQuaternion(F[pi]).add(P[pi]); }
     const inv = _m.copy(bones[0].parent.matrixWorld).invert(), rmw = human.root.matrixWorld;
@@ -778,11 +792,24 @@ export class RealBody {
       const phi = (side ? Math.PI - 0.2 : 0.2) + turn, c = Math.cos(phi) * wh.r, sn = Math.sin(phi) * wh.r;
       const tgt = _w4.copy(wh.c).addScaledVector(l, c).addScaledVector(u, sn).multiplyScalar(k).applyMatrix4(rmw).applyMatrix4(inv);
       const iU = side ? iRU : iLU, iE = side ? iRE : iLE, iH = side ? iRH : iLH;
-      // (the palm on the rim: the wrist stops a hand's length short of it, toward the shoulder; the elbows hang
-      // down and a little out)
-      tgt.addScaledVector(_w5.copy(tgt).sub(P[iU]).normalize(), -this.palm);
+      // the hand round the rim: the fingers up the rim (and a little in and forward), the palm toward the dash and the
+      // wheel's centre, so the rim lies across it; the wrist a hand's length down the fingers from the rim and a
+      // little behind it. (Without finger bones: the wrist a hand's length short of the rim, toward the shoulder.)
+      // The elbows hang down and a little out.
+      let hq = null;
+      if (this.gripAx) {
+        const cs = Math.cos(phi), sn1 = Math.sin(phi);
+        const rad = _w6.copy(l).multiplyScalar(cs).addScaledVector(u, sn1);
+        // (phi grows from l toward u: up the rim on the left, down it on the right)
+        const upR = _w7.copy(l).multiplyScalar(-sn1).addScaledVector(u, cs).multiplyScalar(side ? -1 : 1);
+        const f = _w8.copy(upR).multiplyScalar(0.85).addScaledVector(rad, -0.3).addScaledVector(A, 0.15).transformDirection(rmw).transformDirection(inv);
+        const n = _w9.copy(A).multiplyScalar(0.7).addScaledVector(rad, -0.7).transformDirection(rmw).transformDirection(inv);
+        n.addScaledVector(f, -n.dot(f)).normalize();
+        hq = _wq.setFromRotationMatrix(_wm.makeBasis(f, _w10.crossVectors(n, f), n)).multiply(this.gripAx[side]);
+        tgt.addScaledVector(f, -this.palm).addScaledVector(n, -0.028 / av.unit);
+      } else tgt.addScaledVector(_w5.copy(tgt).sub(P[iU]).normalize(), -this.palm);
       const pole = _g10.copy(up).multiplyScalar(-0.8).addScaledVector(left, side ? -0.5 : 0.5);
-      this.solveArm(iU, iE, iH, tgt, pole, w, null);
+      this.solveArm(iU, iE, iH, tgt, pole, w, hq);
     }
   }
 
@@ -914,5 +941,6 @@ const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THRE
 const V = () => new THREE.Vector3();
 const _b1 = V(), _b2 = V(), _b3 = V(), _g1 = V(), _g2 = V(), _g3 = V(), _g4 = V(), _g5 = V(), _g6 = V(), _g7 = V(), _g8 = V(), _g9 = V(), _g10 = V();
 const _a1 = V(), _a2 = V(), _a3 = V(), _a4 = V(), _a5 = V(), _a6 = V();
-const _w1 = V(), _w2 = V(), _w3 = V(), _w4 = V(), _w5 = V();
+const _w1 = V(), _w2 = V(), _w3 = V(), _w4 = V(), _w5 = V(), _w6 = V(), _w7 = V(), _w8 = V(), _w9 = V(), _w10 = V();
+const _wq = new THREE.Quaternion(), _wm = new THREE.Matrix4();
 const _gm = new THREE.Matrix4(), _gq = new THREE.Quaternion(), _g9q = new THREE.Quaternion();

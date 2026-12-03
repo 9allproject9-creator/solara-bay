@@ -18,12 +18,15 @@ const OUT = 'docs/assets/cars/';
 export const AUTHOR = { name: 'Daniel Zhabotinsky', url: 'https://sketchfab.com/DanielZhabotinsky' };
 // door seams (z0 rear edge, z1 front edge, y0 bottom) in the model's own length axis, read off the body mesh
 // (vertical groove columns in the side skin, see the notes). winExtra: other glass pieces that belong to the door.
+// texPatch { slot: { from: [u, v], to: [u0, v0, u1, v1] } }: a piece of the same atlas copied over a region the model
+// maps by mistake (the van's dash top and a few cabin panels sit on a steering-wheel picture, magnified into big
+// blotches; their UVs start in the plain grain tile right above it, which is what they were meant to show).
 export const CARS = [
   { id: 'ace11', src: 'ace_11_-_low_poly_model.glb', title: "Ace '11 - Low Poly model", uid: '055ff8a21b8d4d279debca089e2fafcd', types: ['compact'], door: { z0: -0.30, z1: 0.70, y0: 0.40 } },
   { id: 'kiri86', src: 'kiri_86_-_low_poly_model.glb', title: "Kiri '86 - Low poly model", uid: '5c17c582ef9549798f694b660feea42a', types: ['sedan'], door: { z0: -0.155, z1: 0.835, y0: 0.35 } },
   { id: 'fair80', src: 'fairheaven_lt_80_-_low_poly_model.glb', title: "Fairheaven LT '80 - Low poly model", uid: 'e2678da920cc4be68dbc193727919ffb', types: ['taxi', 'police'], door: { z0: -0.18, z1: 0.86, y0: 0.36 } },
-  { id: 'phoenix71', src: 'phoenix_455_71_-_low_poly_model.glb', title: "Phoenix 455 '71 - Low poly model", uid: '955edc733c6d44fabc0ad7c246a15896', types: ['muscle'], door: { z0: -0.72, z1: 0.65, y0: 0.34 } },
-  { id: 'shvan92', src: 'shvan_92_-_low_poly_model.glb', title: "Shvan '92 - Low poly model", uid: '09d718c9cf72401b8534d265a06a803f', types: ['van'], door: { z0: 0.745, z1: 1.765, y0: 0.33, winExtra: /Body_glass/i } },
+  { id: 'phoenix71', src: 'phoenix_455_71_-_low_poly_model.glb', title: "Phoenix 455 '71 - Low poly model", uid: '955edc733c6d44fabc0ad7c246a15896', types: ['muscle'], door: { z0: -0.72, z1: 0.65, y0: 0.34 }, bumperCut: { front: [0.42, 0.46] } },
+  { id: 'shvan92', src: 'shvan_92_-_low_poly_model.glb', title: "Shvan '92 - Low poly model", uid: '09d718c9cf72401b8534d265a06a803f', types: ['van'], door: { z0: 0.745, z1: 1.765, y0: 0.33, winExtra: /Body_glass/i }, texPatch: { intB: { from: [0.8, 0.53], to: [0.843, 0.64, 0.998, 0.721] } } },
   { id: 'urban10', src: 'urban10.glb', title: "Urban '10 - Low poly model", uid: '2866efdfa943484391ef8313768e074d', types: ['suv'], door: { z0: -0.15, z1: 0.88, y0: 0.35 } },
   { id: 'gallo99', src: 'jdm_sport_99/scene.gltf', title: "JDM Sport '99 - Low Poly model", uid: '6dd4ae19c454414d9eed2bc524515d78', types: ['sports'], door: { z0: -0.62, z1: 0.715, y0: 0.36 } },
 ];
@@ -213,6 +216,89 @@ function bakeAO(targets, occluders, glassOcc, ground = true) {
   }
 }
 
+// ---------------------------------------------------------------- a bumper modelled into the shell
+// Some noses are one piece with the body (phoenix71's body-colour bumper): [depth, top] takes the corner of the car
+// ahead of `depth` back from the front end and below `top` as the front bumper. Body and trim triangles there go
+// whole, by their centre (the corners they share with the rest are copied, so the piece comes away, and sags, on its
+// own), and so do lamp and glass pieces reaching down into it (the indicators). A dark panel across the nose behind
+// it stands for the bumper beam, so the car isn't hollow once the bumper is gone.
+function cutBumper(prims, [depth, top], L2) {
+  const z0 = L2 - depth;
+  const flagTris = (g, inside) => {
+    const pos = g.attributes.position, idx = g.index.array, nT = idx.length / 3, n0 = pos.count;
+    const usedOut = new Uint8Array(n0), copy = new Map(), extra = [];
+    for (let t = 0; t < nT; t++) if (!inside[t]) for (let k = 0; k < 3; k++) usedOut[idx[t * 3 + k]] = 1;
+    for (let t = 0; t < nT; t++) if (inside[t]) for (let k = 0; k < 3; k++) {
+      const v = idx[t * 3 + k];
+      if (!usedOut[v]) continue;
+      let c = copy.get(v);
+      if (c === undefined) { c = n0 + extra.length; copy.set(v, c); extra.push(v); }
+      idx[t * 3 + k] = c;
+    }
+    for (const name of Object.keys(g.attributes)) {
+      const a = g.attributes[name], n = a.itemSize, arr = new a.array.constructor((n0 + extra.length) * n);
+      arr.set(a.array);
+      extra.forEach((v, j) => { for (let e = 0; e < n; e++) arr[(n0 + j) * n + e] = a.array[v * n + e]; });
+      g.setAttribute(name, new THREE.BufferAttribute(arr, n, a.normalized));
+    }
+    const aux = g.attributes.aux.array;
+    for (let t = 0; t < nT; t++) if (inside[t]) for (let k = 0; k < 3; k++) aux[idx[t * 3 + k] * 4 + 2] = 1;
+  };
+  let tris = 0;
+  for (const p of prims) {
+    const g = p.geo, pos = g.attributes.position, idx = g.index.array, nT = idx.length / 3;
+    const inside = new Uint8Array(nT);
+    if (p.group === 'paint' || p.group === 'trim') {
+      for (let t = 0; t < nT; t++) {
+        let cy = 0, cz = 0;
+        for (let k = 0; k < 3; k++) { cy += pos.getY(idx[t * 3 + k]); cz += pos.getZ(idx[t * 3 + k]); }
+        if (cz / 3 > z0 && cy / 3 < top) inside[t] = 1;
+      }
+    } else if (p.group === 'lamps' || p.group === 'glass') {
+      const { comp, stats } = components(g);
+      for (const s of stats.values()) {
+        const c = s.box.getCenter(new THREE.Vector3());
+        s.take = s.box.min.y < top && c.z > z0 && s.box.max.y < top + 0.15;
+      }
+      for (let t = 0; t < nT; t++) if (stats.get(comp[t]).take) inside[t] = 1;
+    } else continue;
+    const n = inside.reduce((s, x) => s + x, 0);
+    if (n) { flagTris(g, inside); tris += n; }
+  }
+  // the beam: across the inside of the shell, just behind the cut, from the shell's lowest point there to a little
+  // above the cut (behind the grille); flat dark plastic (the uv of the darkest trim nearby)
+  const zb = z0 + 0.03;
+  let xb = 0, yb0 = 1e9;
+  for (const p of prims) if (p.group === 'paint') {
+    const pos = p.geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i), z = pos.getZ(i);
+      if (Math.abs(z - zb) > 0.06 || y > top) continue;
+      xb = Math.max(xb, Math.abs(pos.getX(i))); yb0 = Math.min(yb0, y);
+    }
+  }
+  xb -= 0.04; yb0 += 0.02;
+  const yb1 = top + 0.04;
+  let best = null, bd = 1e9;
+  for (const p of prims) if (p.group === 'trim') {
+    const pos = p.geo.attributes.position, uv = p.geo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      const d = pos.getX(i) ** 2 + (pos.getY(i) - (yb0 + yb1) / 2) ** 2 + (pos.getZ(i) - (zb + 0.2)) ** 2;
+      if (d < bd) { bd = d; best = { p, u: uv.getX(i), v: uv.getY(i) }; }
+    }
+  }
+  if (!best || xb < 0.3) { log(`  bumper cut: ${tris} tris, no beam`); return; }
+  const P = [-xb, yb0, zb, xb, yb0, zb, xb, yb1, zb, -xb, yb1, zb];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([best.u, best.v, best.u, best.v, best.u, best.v, best.u, best.v]), 2));
+  g.setAttribute('aux', new THREE.BufferAttribute(new Uint8Array([255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0]), 4, true));
+  g.setIndex(new THREE.BufferAttribute(new Uint32Array([0, 1, 2, 0, 2, 3]), 1));
+  prims.push({ name: 'BumperBeam_front', mat: best.p.mat, group: 'trim', geo: g });
+  log(`  bumper cut: ${tris} tris, beam ${(xb * 2).toFixed(2)} x ${(yb1 - yb0).toFixed(2)} m at z ${zb.toFixed(2)}`);
+}
+
 // ---------------------------------------------------------------- one car
 export async function convertCar(cfg, texSaved) {
   const t0 = performance.now();
@@ -290,6 +376,7 @@ export async function convertCar(cfg, texSaved) {
     }
     if (part) { const aux = p.geo.attributes.aux.array; for (let i = 0; i < aux.length; i += 4) aux[i + 2] = part; }
   }
+  if (cfg.bumperCut && cfg.bumperCut.front && !bumperF.length) cutBumper(prims, cfg.bumperCut.front, L2);
 
   // ---- door region (left side; the right one is its mirror image)
   const dg = prims.filter((p) => p.group === 'glass' && /Driver/i.test(p.name));
@@ -449,10 +536,12 @@ export async function convertCar(cfg, texSaved) {
     if (!m || m[which] < 0) continue;
     const im = S.images[m[which]];
     const sha = await sha1(im.bytes);
-    const file = `${slot}_${sha.slice(0, 8)}.webp`;
+    // a patched image gets its own name, so a car sharing the source image keeps the plain one
+    const patch = cfg.texPatch && cfg.texPatch[slot];
+    const file = `${slot}_${sha.slice(0, 8)}${patch ? 'p' : ''}.webp`;
     if (!texSaved.has(file)) {
       const [size, q] = TEX_PLAN[slot];
-      const blob = await shrink(im.bytes, im.mime, size, q);
+      const blob = await shrink(im.bytes, im.mime, size, q, patch);
       await save(OUT + file, blob);
       texSaved.set(file, blob.size);
       log(`  texture ${file} ${(blob.size / 1024).toFixed(0)} KB`);
@@ -623,7 +712,7 @@ async function sha1(bytes) {
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 // halve step by step, then encode; no colour conversion (metal/roughness data stays as stored)
-async function shrink(bytes, mime, size, quality) {
+async function shrink(bytes, mime, size, quality, patch = null) {
   let src = await createImageBitmap(new Blob([bytes], { type: mime }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   let w = src.width, h = src.height;
   while (w / 2 >= size && h / 2 >= size) {
@@ -632,8 +721,13 @@ async function shrink(bytes, mime, size, quality) {
     g.drawImage(src, 0, 0, w / 2, h / 2);
     src = c; w /= 2; h /= 2;
   }
-  const c = new OffscreenCanvas(w, h);
-  c.getContext('2d').drawImage(src, 0, 0);
+  const c = new OffscreenCanvas(w, h), g = c.getContext('2d');
+  g.drawImage(src, 0, 0);
+  if (patch) {   // see texPatch (glTF UVs run from the image's top left, like the canvas)
+    const [fu, fv] = patch.from, [u0, v0, u1, v1] = patch.to;
+    const pw = Math.round((u1 - u0) * w), ph = Math.round((v1 - v0) * h);
+    g.drawImage(src, Math.round(fu * w), Math.round(fv * h), pw, ph, Math.round(u0 * w), Math.round(v0 * h), pw, ph);
+  }
   return c.convertToBlob({ type: 'image/webp', quality });
 }
 export async function save(path, blob) {
@@ -644,8 +738,13 @@ export async function save(path, blob) {
 
 export async function convertAll(ids = null) {
   const texSaved = new Map(), cars = {};
+  // converting only some of the cars keeps the others' entries in cars.json (it used to lose them)
+  let prev = null;
+  if (ids) {
+    try { prev = (await (await fetch('/assets/cars/cars.json', { cache: 'no-store' })).json()).cars; } catch (e) { throw new Error('cars.json unreadable (convert every car instead): ' + e.message); }
+  }
   for (const cfg of CARS) {
-    if (ids && !ids.includes(cfg.id)) continue;
+    if (ids && !ids.includes(cfg.id)) { if (prev[cfg.id]) cars[cfg.id] = prev[cfg.id]; continue; }
     cars[cfg.id] = await convertCar(cfg, texSaved);
   }
   const meta = { version: 1, author: AUTHOR, cars };

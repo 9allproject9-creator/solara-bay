@@ -421,3 +421,30 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
 - Weak spots: phoenix71's front bumper isn't flagged by the converter (falls back to the black bar); its gauges' chrome
   rings still glow a little; jambs cast no shadow; the procedural far bodies have no brakes; the hands' orientation
   follows the FK wrist (approximate); a few smudges remain in the lightest parts of the van's dash.
+
+## Round 15 (user request 2026-12-03): "keep fixing" (the weak spots left after round 14)
+- phoenix71 front bumper: the source has no separate bumper, so the converter cuts one (cutBumper, cfg.bumperCut.front
+  [depth, top]): paint / trim triangles in the front slab (centroid z > L2 - depth, y < top) get aux.z 1, vertices
+  shared with the rest are copied so both sides stay closed; lamp / glass pieces inside the slab go with it; a dark
+  beam quad (the trim's uv) fills the hole behind it. 1077 tris, beam 1.80 x 0.26 m. convertAll(ids) keeps the other
+  cars' entries of cars.json.
+- Night gauge chrome rings (DASH .c, third value): the rings are painted as bright as the faces, but the faces are dead
+  neutral and the rings a touch warm, so lit texels with saturation above 0.04 (smoothstep to 0.16) are dimmed.
+- Jambs cast shadows (an open door's shadow has its thickness).
+- Procedural wheels (models.wheelGeometries): open five-spoke rims (torus, hub, spokes) with a brake behind them
+  (backing plate, disc, hub cap, caliper in vertex colours; fleet.brakes): they steer with the wheel but don't spin,
+  and the right side's is turned about z (_ZF) so its caliper stays at the rear.
+- Hands on the wheel (realbody.solveWheel, gripAx): each hand's grip frame (fingers, palm normal from the thumb) is
+  read once from the bind pose; the target frame wraps the fingers round the rim (along its tangent, palm on the rim
+  facing the column) and solveArm slerps the hand to it; the grip point sits a palm and 2.8 cm off the rim.
+- Van dash smudges, the real cause: the model maps its dash top (and ~130 cabin triangles) onto a steering-wheel
+  picture in the interior atlas, magnified ~10x; their UVs start in the plain grain tile above it. Shadows, the MR map
+  and env reflections were each switched off without a change; map off made it even. The converter copies the grain
+  over the picture (cfg.texPatch; a patched image's name gets a 'p', so a car sharing the source keeps the plain one).
+  INT_TINT stays (the van's atlas is lighter than the others); round 14's "baked shadows" was wrong, and the mip-blur
+  try (INT_SMOOTH) did nothing and is gone.
+- Lab: a screen pixel's uv comes from a ray against the model's own triangles (Moller-Trumbore over the instance's
+  geometry in the page; window.THREE isn't exposed, vectors come from cam.position.constructor).
+- Weak spots: the bumper's cut edge follows whole triangles (a little jagged once it falls); some neutral bits of the
+  phoenix rings still light up at night; its gauge faces are low-res in the atlas (mottled when lit); the van's dash
+  grain is magnified (soft noise); the jamb shadow is subtle.

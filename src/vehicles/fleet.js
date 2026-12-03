@@ -410,6 +410,9 @@ export class Fleet {
     this.tires = new THREE.InstancedMesh(wg.tire, atmoMat(new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.92 }), 'tireF', far), WC);
     this.rims = new THREE.InstancedMesh(wg.rim, withLamps(atmoMat(new THREE.MeshStandardMaterial({ color: 0xb8bcc2, metalness: 1.0, roughness: 0.28 }), 'rimF', far), 0.2, 0.1), WC);
     for (const m of [this.tires, this.rims]) { m.count = 0; m.frustumCulled = false; m.castShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); }
+    wg.brake.setAttribute('aFade', this.wheelFade);
+    this.brakes = new THREE.InstancedMesh(wg.brake, withLamps(atmoMat(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.42 }), 'brakeP', far), 0.2, 0.1), WC);
+    this.brakes.count = 0; this.brakes.frustumCulled = false; this.brakes.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(this.brakes);
     // blob shadows + headlight beams
     const MAXV = CAP * 6;
     this.blobs = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), atmoMat(new THREE.MeshBasicMaterial({ map: makeBlobTexture(), transparent: true, depthWrite: false, color: 0x000000, opacity: 0.62, polygonOffset: true, polygonOffsetFactor: -2 })), MAXV);
@@ -706,10 +709,15 @@ export class Fleet {
           _m2.identity();
           const steer = w.front ? v.steer : 0;
           _e.set(0, steer, 0); _q.setFromEuler(_e);
+          _p.set(w.x, w.y + v.bounce * 0.6, w.z);
+          _s.set(spec.wr, spec.wr, spec.wr);
+          // (the brakes steer but don't spin; a right wheel's are turned over about the forward axis, so the caliper
+          // stays at the back)
+          _qB.copy(_q); if (w.right) _qB.multiply(_ZF);
+          this.brakes.setMatrixAt(wi, _mB.compose(_p, _qB, _s).premultiply(_m));
           _q.multiply(_wq.setFromAxisAngle(_X, v.wheelSpin));
           if (w.right) _q.multiply(_FLIP);
-          _p.set(w.x, w.y + v.bounce * 0.6, w.z);
-          _m2.compose(_p, _q, _s.set(spec.wr, spec.wr, spec.wr));
+          _m2.compose(_p, _q, _s);
           _s.set(1, 1, 1);
           _m2.premultiply(_m);
           this.tires.setMatrixAt(wi, _m2);
@@ -772,8 +780,8 @@ export class Fleet {
     }
     this.bustT.count = bustN; this.bustH.count = bustN;
     for (const m of [this.bustT, this.bustH]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
-    this.tires.count = wi; this.rims.count = wi;
-    this.tires.instanceMatrix.needsUpdate = true; this.rims.instanceMatrix.needsUpdate = true; this.wheelFade.needsUpdate = true;
+    this.tires.count = wi; this.rims.count = wi; this.brakes.count = wi;
+    this.tires.instanceMatrix.needsUpdate = true; this.rims.instanceMatrix.needsUpdate = true; this.brakes.instanceMatrix.needsUpdate = true; this.wheelFade.needsUpdate = true;
     this.blobs.count = bi; this.blobs.instanceMatrix.needsUpdate = true;
     this.beams.count = beam; this.beams.instanceMatrix.needsUpdate = true;
     if (this.beams.instanceColor) this.beams.instanceColor.needsUpdate = true;
@@ -809,4 +817,5 @@ const _X = new THREE.Vector3(1, 0, 0);
 const _dm = new THREE.Matrix4(), _dr = new THREE.Matrix4(), _dt = new THREE.Matrix4();
 const _wq = new THREE.Quaternion();
 const _FLIP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI), _qT = new THREE.Quaternion();
+const _ZF = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI), _qB = new THREE.Quaternion(), _mB = new THREE.Matrix4();
 const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sphere(), _L = [0, 0, 0, 0];

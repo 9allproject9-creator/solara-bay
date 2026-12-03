@@ -453,16 +453,32 @@ export function wheelGeometries() {
   const pts = [[0.6, -0.34], [0.88, -0.34], [0.97, -0.29], [1.0, -0.2], [1.0, 0.2], [0.97, 0.29], [0.88, 0.34], [0.6, 0.34]].map(([r, y]) => new THREE.Vector2(r, y));
   const tire = new THREE.LatheGeometry(pts, 22).rotateZ(Math.PI / 2);
   tire.deleteAttribute('uv');
+  // the rim (unit radius, x the axle, outward): a lip, a hub and five spokes, open between them (it used to be a
+  // solid disc, a toy wheel up close on the cars without a model)
   const parts = [];
-  parts.push(new THREE.CylinderGeometry(0.62, 0.62, 0.06, 22).rotateZ(Math.PI / 2).translate(0.24, 0, 0));
+  parts.push(new THREE.TorusGeometry(0.6, 0.045, 6, 26).rotateY(Math.PI / 2).translate(0.27, 0, 0));
   parts.push(new THREE.CylinderGeometry(0.15, 0.17, 0.1, 10).rotateZ(Math.PI / 2).translate(0.3, 0, 0));
-  for (let k = 0; k < 5; k++) {
-    const g = new THREE.BoxGeometry(0.06, 0.5, 0.12).translate(0.3, 0.33, 0).rotateX((k / 5) * Math.PI * 2);
-    parts.push(g);
-  }
+  for (let k = 0; k < 5; k++) parts.push(new THREE.BoxGeometry(0.07, 0.47, 0.14).translate(0.29, 0.36, 0).rotateX((k / 5) * Math.PI * 2));
   const rim = mergeGeometries(parts.map((g) => { g.deleteAttribute('uv'); return g.toNonIndexed(); }), false);
   rim.computeVertexNormals();
-  return { tire, rim };
+  // what shows through the spokes, turning with the steering but not with the wheel (vertex colours): a dark plate
+  // across the inside of the wheel (the tyre is open there), the disc (darker than the silver spokes, so the gaps
+  // read as depth) and a caliper at its back
+  const col = (g, c) => {
+    g.deleteAttribute('uv');
+    const n = g.toNonIndexed(), a = new Float32Array(n.attributes.position.count * 3);
+    for (let i = 0; i < a.length; i += 3) a.set(c, i);
+    n.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    return n;
+  };
+  const brake = mergeGeometries([
+    col(new THREE.CylinderGeometry(0.6, 0.6, 0.02, 22).rotateZ(Math.PI / 2).translate(-0.12, 0, 0), [0.03, 0.03, 0.033]),
+    col(new THREE.CylinderGeometry(0.47, 0.47, 0.07, 26).rotateZ(Math.PI / 2).translate(0.09, 0, 0), [0.24, 0.235, 0.23]),
+    col(new THREE.CylinderGeometry(0.13, 0.13, 0.08, 10).rotateZ(Math.PI / 2).translate(0.13, 0, 0), [0.2, 0.2, 0.2]),
+    col(new THREE.BoxGeometry(0.17, 0.34, 0.17).translate(0.12, 0, -0.41), [0.11, 0.11, 0.115]),
+  ], false);
+  brake.computeVertexNormals();
+  return { tire, rim, brake };
 }
 
 // ---- driver door, door opening, cabin interior, seat (for enter / exit / car-jack animations) ----

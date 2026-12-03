@@ -153,22 +153,25 @@ bool carDoorPart() {
 export const CAB = { uCabFill: { value: 0.5 }, day: 7, night: 0.15, uDash: { value: 1 } };
 // the source interiors are textured near black (about 1 % reflectance): brought up to dark plastic / fabric
 const INT_GAIN = 2.6;
-// except the van's, whose dash is pale grey with the source's baked shadows painted on as dark smudges (lit by the
-// real sun as well they read as dirt): dimmed, the smudges fall into the range the gain lifts back to the plastic's
-// level (it stops at 0.3), so the dash comes out an even mid grey and only the really dark details stay dark
+// except the van's, painted lighter (grey grain plastic, pale panels): dimmed so the gain brings it to the same dark
+// plastic as the others. (Its dash top used to show big dark smudges: the model maps it onto a steering-wheel
+// picture in the atlas, which the converter now covers with the grain tile above it, see texPatch in carconvert.js.)
 const INT_TINT = { shvan92: 0.55 };
 
 // Instruments. Clusters painted in the interior atlas glow at night where they are light (uv: the cluster's rectangle
 // in the atlas; t: [luminance where the glow starts, where it is full, where it fades out again, strength];
-// c: [the colour level taken as white, how much of the blurred texture is taken off first]). The dark modern faces
-// light their thin markings (against the blurred texture, so the painted shading of the faces stays dark); the '71
-// lights its pale faces, flood-lit, but not the wood panel or the chrome rings.
+// c: [the colour level taken as white, how much of the blurred texture is taken off first, the saturation where the
+// glow starts to fade out (0: no limit)]). The dark modern faces light their thin markings (against the blurred
+// texture, so the painted shading of the faces stays dark); the '71 lights its pale faces, flood-lit, but not the
+// wood panel or the chrome rings. The rings are painted as bright as the faces (and the texture is too coarse to
+// tell them apart by shape), but the faces are dead neutral grey and the rings a touch warm (saturation 0.05-0.2),
+// so the glow keeps to the neutral texels.
 // Plain cluster faces get two drawn dials, revs and speed, with live needles, pale by day and lit at night
 // (dial: [the face's distance ahead of the steering column point, centre x, centre y, dial radius, half spacing]).
 const DASH = {
   ace11: { uv: [0.035, 0.315, 0.135, 0.38], t: [0.004, 0.02, 10, 2.0], c: [0.035, 1] },
   gallo99: { uv: [0.035, 0.315, 0.135, 0.38], t: [0.004, 0.02, 10, 2.0], c: [0.035, 1] },
-  phoenix71: { uv: [0.318, 0.6, 0.418, 0.635], t: [0.12, 0.2, 0.34, 0.9], c: [0.3, 0] },
+  phoenix71: { uv: [0.318, 0.6, 0.418, 0.635], t: [0.12, 0.2, 0.34, 0.9], c: [0.3, 0, 0.04] },
   kiri86: { dial: [0.23, -0.04, 0.055, 0.046, 0.1] },
   fair80: { dial: [0.23, -0.015, 0.097, 0.048, 0.105] },
   shvan92: { dial: [0.23, -0.06, 0.052, 0.05, 0.115] },
@@ -248,7 +251,7 @@ function carMat(base, key, u, o) {
       // (head lamp level: 9 with the lights on, 0.6 off, 0 broken; aGauge: speed, revs 0..1)
       vp += 'attribute vec2 aGauge;\nflat varying float vDashI;\nflat varying vec2 vGauge;\n';
       vm += 'vDashI = clamp((aLight.x - 0.6) / 8.4, 0.0, 1.0); vGauge = aGauge;\n';
-      fp += 'flat varying float vDashI;\nflat varying vec2 vGauge;\nuniform vec3 uDashP; uniform vec4 uDashUV; uniform vec4 uDashT; uniform vec2 uDashC; uniform vec4 uDial; uniform float uDialDx; uniform float uDashK;\n' + DIAL_FN;
+      fp += 'flat varying float vDashI;\nflat varying vec2 vGauge;\nuniform vec3 uDashP; uniform vec4 uDashUV; uniform vec4 uDashT; uniform vec3 uDashC; uniform vec4 uDial; uniform float uDialDx; uniform float uDashK;\n' + DIAL_FN;
     }
     if (o.police) fp += 'uniform vec4 uTone; uniform float uRoofY; uniform vec2 uCab;\n';
     if (o.fill) fp += 'uniform float uCabFill;\n';
@@ -302,6 +305,11 @@ function carMat(base, key, u, o) {
           float l = dot(diffuseColor.rgb, LW);
           float lc = l - uDashC.y * lBlur;
           float m = smoothstep(uDashT.x, uDashT.y, lc) * (1.0 - smoothstep(uDashT.z, uDashT.z + 0.12, l));
+          if (uDashC.z > 0.0) {
+            float dMx = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b);
+            float dSat = (dMx - min(min(diffuseColor.r, diffuseColor.g), diffuseColor.b)) / max(dMx, 0.001);
+            m *= 1.0 - smoothstep(uDashC.z, uDashC.z + 0.12, dSat);
+          }
           totalEmissiveRadiance += min(diffuseColor.rgb, vec3(uDashC.x)) / uDashC.x * dTint * (m * uDashT.w * uDashK * vDashI);
         }
         #endif
@@ -594,7 +602,7 @@ class CarModel {
       uDashP: { value: new THREE.Vector3(...meta.steer.p) },
       uDashUV: { value: new THREE.Vector4(...((DASH[id] && DASH[id].uv) || [2, 2, 2, 2])) },
       uDashT: { value: new THREE.Vector4(...((DASH[id] && DASH[id].t) || [1, 2, 10, 0])) },
-      uDashC: { value: new THREE.Vector2(...((DASH[id] && DASH[id].c) || [1, 0])) },
+      uDashC: { value: new THREE.Vector3(...[...((DASH[id] && DASH[id].c) || [1, 0]), 0].slice(0, 3)) },
       uDial: { value: new THREE.Vector4(...((DASH[id] && DASH[id].dial) || [0, 0, 0, 0]).slice(0, 4)) },
       uDialDx: { value: (DASH[id] && DASH[id].dial && DASH[id].dial[4]) || 0 },
     };
@@ -793,7 +801,8 @@ export class ModelTier {
         }
         list.push(m);
       }
-      // the jambs: the door's edge swings with it, the opening's stays with the body (both in the paint colour)
+      // the jambs: the door's edge swings with it, the opening's stays with the body (both in the paint colour; they
+      // cast shadows like the panels they close, so an open door's shadow has its thickness)
       const jb = model.jamb && model.jamb[S];
       if (jb && out.paint) {
         const sideGeo = (g0) => {
@@ -803,10 +812,10 @@ export class ModelTier {
           return g;
         };
         const mat = model.mat('jamb', variant);
-        const edge = mk(sideGeo(jb.door), mat, cap, false, true);
+        const edge = mk(sideGeo(jb.door), mat, cap, true, true);
         edge.instanceColor = out.paint.instanceColor;
         list.push(edge);
-        out.jamb = mk(sideGeo(jb.body), mat, cap, false, true);
+        out.jamb = mk(sideGeo(jb.body), mat, cap, true, true);
         out.jamb.instanceColor = out.paint.instanceColor;
       }
       return out;

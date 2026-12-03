@@ -614,8 +614,8 @@
    "types": [
     "muscle"
    ],
-   "bytes": 575288,
-   "tris": 25715,
+   "bytes": 577012,
+   "tris": 25717,
    "credit": {
     "title": "Phoenix 455 '71 - Low poly model",
     "url": "https://sketchfab.com/3d-models/phoenix-455-71-low-poly-model-955edc733c6d44fabc0ad7c246a15896",
@@ -930,7 +930,7 @@
     "glass": "glass_e49253c2.webp",
     "trimB": "trimB_70ace1e4.webp",
     "trimMR": "trimMR_5e4c4c49.webp",
-    "intB": "intB_505b38d0.webp",
+    "intB": "intB_505b38d0p.webp",
     "intMR": "intMR_1ed083fb.webp",
     "tireB": "tireB_25848d5d.webp",
     "tireMR": "tireMR_6633bed6.webp",

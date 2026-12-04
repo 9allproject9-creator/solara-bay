@@ -613,7 +613,7 @@ export class RealBody {
       const tgt = _w4.copy(W).applyMatrix4(inv);
       tgt.addScaledVector(_w5.copy(tgt).sub(P[iU]).normalize(), -this.palm);
       const pole = _g10.copy(up).multiplyScalar(-0.8).addScaledVector(left, side ? -0.5 : 0.5).addScaledVector(fwd, -0.15);
-      this.solveArm(iU, iE, iH, tgt, pole, Math.min(1, g.w), null);
+      this.solveArm(iU, iE, iH, tgt, pole, Math.min(1, g.w) * ((side ? g.wR : g.wL) ?? 1), null);
     }
   }
 

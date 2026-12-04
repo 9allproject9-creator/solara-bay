@@ -37,7 +37,8 @@ export class Actor {
 
   get isDown() { return this.downT > 0 || this.dead; }
 
-  // opt: { kind: 'hit' | 'ko' | 'air' | 'spin', spin: turn rate in the air (rad/s) }
+  // opt: { kind: 'hit' | 'ko' | 'air' | 'spin', spin: turn rate in the air (rad/s), lie: -1 face down / 1 on the back
+  // (left out: whichever way the blow pushes them) }
   knock(vx, vy, vz, dmg = 0, by = null, opt = null) {
     if (this.vehicle) return;
     // (off their feet: no holding on and no being held)
@@ -49,7 +50,7 @@ export class Actor {
     this.downT = Math.max(this.downT, 2.2 + Math.random());
     if (!going) {
       const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
-      this.lieDir = (vx * fx + vz * fz) > 0 ? -1 : 1;
+      this.lieDir = opt && opt.lie ? opt.lie : (vx * fx + vz * fz) > 0 ? -1 : 1;
       this.startFall(vx, vy, vz, opt && opt.kind);
     }
     if (opt && opt.spin) this.fall.spin = opt.spin;

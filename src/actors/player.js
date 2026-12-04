@@ -7,7 +7,7 @@ import { Humanoid, playerPalette, PLAYER_VARIANT, BLOW } from './humanoid.js';
 import { Inventory, WEAPONS, WEAPON_BY_ID, makeGunMesh } from '../combat/weapons.js';
 import { clamp, damp, dampAngle, wrapAngle, lerp, smoothstep } from '../core/math.js';
 import { groundHeight } from '../world/layout.js';
-import { GRAB, grabbable, startGrab, endGrab, release, stepGrab, stepHeld, tearFree, grabKnee, grabShove, grabThrow, grabAnim, gripTargets } from '../combat/grapple.js';
+import { GRAB, grabbable, startGrab, endGrab, release, stepGrab, stepHeld, tearFree, grabStrike, grabShove, grabThrow, canSlam, grabAnim, gripTargets } from '../combat/grapple.js';
 
 const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _e = new THREE.Euler();
 const _ej = new THREE.Vector3(), _ej2 = new THREE.Vector3();
@@ -508,10 +508,11 @@ export class Player extends Actor {
   }
   // ---------------- fists: grappling ----------------
   // Q with fists reaches for whoever is in front and takes them by the collar (or grabs at the air). From the hold:
-  // click drives a knee into the body, Space shoves them off, Q again swings them round and throws them - the way
-  // WASD points, or with no keys out to whichever side has more room. Held by someone, mash Space (or click) to
-  // tear the grip off. A press made while the last move is still playing is kept for a moment. Returns true while
-  // a grapple - or being rocked back out of one - has the body.
+  // click hits them (a knee, an uppercut, a headbutt; a knee in the face once a knee has folded them), Space shoves
+  // them off - or slams them into a wall / a car right behind them - and Q puts them down: W reaps a leg, A / D
+  // swing them round and throw them, S pulls them past onto their face (no keys: whatever there's room for). Held by
+  // someone, mash Space (or click) to tear the grip off. A press made while the last move is still playing is kept
+  // for a moment. Returns true while a grapple - or being rocked back out of one - has the body.
   updateGrapple(dt, I, ui, dx, dz, dl) {
     this.grabCd = Math.max(0, (this.grabCd || 0) - dt);
     if (this.tearT !== undefined) { this.tearT += dt; if (this.tearT >= GRAB.tear) this.tearT = undefined; }
@@ -534,7 +535,7 @@ export class Player extends Actor {
     // holding someone (or the hands on their way): the move under way plays out, the next one waits for the hold
     if (this.grab) {
       if (!ui) {
-        if (I.mPressed[0]) this.grapQ = { k: 'knee', t: 0.35 };
+        if (I.mPressed[0]) this.grapQ = { k: 'strike', t: 0.35 };
         else if (I.hit('Space')) this.grapQ = { k: 'shove', t: 0.35 };
         else if (I.hit('KeyQ')) this.grapQ = { k: 'throw', t: 0.35, dir: dl > 0 ? Math.atan2(dx, dz) : null };
       }
@@ -543,11 +544,12 @@ export class Player extends Actor {
       if (q && (q.t -= dt) <= 0) this.grapQ = null;
       if (q && g && g.ph === 'hold' && g.v) {
         this.grapQ = null;
-        if (q.k === 'knee') grabKnee(this);
+        if (q.k === 'strike') grabStrike(this);
         else if (q.k === 'shove') grabShove(this);
-        else grabThrow(this, q.dir ?? this.openSide());
+        else grabThrow(this, q.dir);
       }
-      if (this.grab && this.grab.ph === 'hold' && this.grab.v) prompt('<span class="kc">클릭</span> 무릎 &nbsp; <span class="kc">Space</span> 밀치기 &nbsp; <span class="kc">Q</span> 던지기 (WASD로 방향)');
+      // (a wall or a car right behind them: Space slams them into it)
+      if (this.grab && this.grab.ph === 'hold' && this.grab.v) prompt('<span class="kc">클릭</span> 치기 &nbsp; <span class="kc">Space</span> ' + (canSlam(this) ? '처박기' : '밀치기') + ' &nbsp; <span class="kc">Q</span> 넘어뜨리기 (W 다리 걸기 · A·D 돌려 던지기 · S 엎어뜨리기)');
       if (!this.grab) { this.grabCd = 0.35; this.grapQ = null; }
       this.physics(dt, 0, 0, 14); // (the reach steps in by itself, a throw turns the body)
       return true;
@@ -586,12 +588,6 @@ export class Player extends Actor {
       if (sc < bs) { bs = sc; best = a; }
     }
     return best;
-  }
-  // a throw with no direction given goes out to whichever side has more room (not into the wall)
-  openSide() {
-    const h = this.heading, p = this.pos, hit = {};
-    const room = (a) => (G.world.statics.raycast(p.x, p.y + 1, p.z, Math.sin(a), 0, Math.cos(a), 3.5, hit) ? hit.t : 3.5);
-    return room(h - 1.9) >= room(h + 1.9) ? h - 1.9 : h + 1.9;
   }
   // the moment a punch can go past: the head is already moving, not yet back
   evading() { return !!this.dodge && this.dodge.t > 0.02 && this.dodge.t < 0.34; }

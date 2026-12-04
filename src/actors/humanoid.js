@@ -625,6 +625,59 @@ const GRAB_MOVES = {
     spineX: [[0.06, -0.06], [0.13, 0.16], [0.24, 0.16]], headX: [[0.13, -0.05], [0.24, -0.05]],
     fwd: [[0.06, -0.02], [0.13, 0.09], [0.24, 0.09]], dip: [[0.13, 0.02], [0.24, 0.02]], heelR: [[0.13, 0.35], [0.24, 0.35]],
   } },
+  // a short uppercut with the free hand, the other keeping hold: the fist drops to load and the hips turn it up
+  // through the chin, eyes staying on them (on a realistic body IK carries the fist to the chin; this is the plain
+  // body's arm)
+  punch: { dur: 0.42, fL: 0, fR: 0, keys: {
+    uaRx: [[0.07, 0.45], [0.15, -0.25, 'i'], [0.22, -0.25]], faRx: [[0.07, -0.5], [0.15, 0.15, 'i'], [0.22, 0.15]],
+    uaRz: [[0.07, 0.12], [0.15, -0.05], [0.22, -0.05]],
+    hipYr: [[0.07, -0.08], [0.15, 0.28], [0.24, 0.28]], chestY: [[0.07, -0.06], [0.15, 0.16], [0.24, 0.16]],
+    headY: [[0.07, 0.1], [0.15, -0.3], [0.24, -0.3]],
+    spineX: [[0.07, 0.05], [0.15, -0.05], [0.24, -0.05]], dip: [[0.07, 0.03], [0.15, -0.02], [0.24, -0.02]],
+    heelR: [[0.07, 0.1], [0.15, 0.35], [0.24, 0.35]],
+  } },
+  // a headbutt: the head draws back, then the collar is hauled in and the forehead driven through the nose
+  headbutt: { dur: 0.5, fL: 0, fR: 0, keys: {
+    spineX: [[0.09, -0.14], [0.17, 0.3, 'i'], [0.21, 0.25], [0.32, 0.04]], headX: [[0.09, -0.22], [0.17, 0.45, 'i'], [0.21, 0.38], [0.32, 0.06]],
+    uaLx: [[0.09, 0.05], [0.17, 0.25], [0.24, 0.2]], uaRx: [[0.09, 0.05], [0.17, 0.25], [0.24, 0.2]],
+    faLx: [[0.17, -0.45], [0.24, -0.35]], faRx: [[0.17, -0.45], [0.24, -0.35]],
+    fwd: [[0.09, -0.02], [0.17, 0.08, 'i'], [0.21, 0.06], [0.32, 0]], dip: [[0.09, 0.02], [0.17, -0.02], [0.24, -0.01]],
+    heelL: [[0.17, 0.2], [0.24, 0.15]], heelR: [[0.17, 0.25], [0.24, 0.2]],
+  } },
+  // folded over by a knee: leaning over them, the head pulled down by the collar onto the other knee, driven up
+  // high (the leg itself is posed after the planted-feet solve)
+  kneeHead: { dur: 0.6, fL: 0, fR: 0, keys: {
+    uaLx: [[0.1, 0.35], [0.22, 0.6], [0.3, 0.55]], uaRx: [[0.1, 0.35], [0.22, 0.6], [0.3, 0.55]],
+    faLx: [[0.22, -0.2], [0.3, -0.2]], faRx: [[0.22, -0.2], [0.3, -0.2]],
+    spineX: [[0.1, 0.25], [0.22, 0.1], [0.3, 0.08]], headX: [[0.1, 0.12], [0.22, 0.22], [0.3, 0.2]],
+    fwd: [[0.1, 0.02], [0.22, 0.07], [0.3, 0.07]], dip: [[0.1, 0.02], [0.22, -0.04], [0.3, -0.04]], heelL: [[0.16, 0.35], [0.32, 0.35]],
+  } },
+  // slammed back into a wall / a car (the holder is carried in behind them): a load, then the whole body drives
+  // them back into it, the arms locking out
+  slam: { dur: 0.5, fL: 0, fR: 0, keys: {
+    spineX: [[0.08, -0.04], [0.2, 0.26, 'i'], [0.3, 0.22]], headX: [[0.2, -0.14], [0.3, -0.12]],
+    uaLx: [[0.08, 0.1], [0.2, -0.25, 'i'], [0.3, -0.2]], uaRx: [[0.08, 0.1], [0.2, -0.25, 'i'], [0.3, -0.2]],
+    faLx: [[0.08, -0.2], [0.2, 0.45, 'i'], [0.3, 0.4]], faRx: [[0.08, -0.2], [0.2, 0.45, 'i'], [0.3, 0.4]],
+    fwd: [[0.08, -0.02], [0.2, 0.1, 'i'], [0.3, 0.09]], dip: [[0.08, 0.02], [0.2, 0.04], [0.3, 0.03]],
+    heelR: [[0.2, 0.35], [0.3, 0.3]],
+  } },
+  // a leg reaped: a step in, the right leg swung through outside theirs and back hard through it (posed after the
+  // planted-feet solve) while both hands drive them back and down over it
+  trip: { dur: 0.62, fL: 0, fR: 0, keys: {
+    fwd: [[0.12, 0.1], [0.3, 0.12], [0.45, 0.05]], dip: [[0.12, 0.03], [0.3, 0.07], [0.45, 0.05]],
+    spineX: [[0.12, 0.12], [0.3, 0.36], [0.45, 0.28]], headX: [[0.3, -0.22], [0.45, -0.18]],
+    uaLx: [[0.3, -0.15], [0.42, -0.35]], uaRx: [[0.3, -0.15], [0.42, -0.35]], faLx: [[0.3, 0.3], [0.42, 0.75]], faRx: [[0.3, 0.3], [0.42, 0.75]],
+    hipYr: [[0.12, 0.1], [0.3, -0.06]], heelL: [[0.12, 0.15], [0.4, 0.2]], spineZ: [[0.15, 0.06], [0.35, 0.06]],
+  } },
+  // pulled past (to the right; the actor turns the body) and down: hips sink, the chest leads round, both arms
+  // haul the collar down and across, eyes going with them
+  yank: { dur: 0.6, fL: 0, fR: 0, sided: true, keys: {
+    dip: [[0.12, 0.06], [0.3, 0.08], [0.42, 0.05]], spineX: [[0.12, 0.12], [0.3, 0.32], [0.42, 0.2]], headX: [[0.3, -0.15]],
+    chestY: [[0.12, -0.15], [0.3, -0.35], [0.42, -0.25]], hipYr: [[0.12, -0.08], [0.3, -0.18]],
+    uaLx: [[0.15, 0.3], [0.3, 0.6], [0.42, 0.35]], uaRx: [[0.15, 0.3], [0.3, 0.6], [0.42, 0.35]],
+    faLx: [[0.3, 0.25]], faRx: [[0.3, 0.25]], uaLz: [[0.3, -0.25]], uaRz: [[0.3, -0.3]],
+    spineZ: [[0.3, -0.12]], headY: [[0.3, -0.25]], heelL: [[0.2, 0.25], [0.42, 0.25]],
+  } },
   // a throw to the right (the body itself pivots - the actor turns it): hips sink to load, the chest leads round,
   // leaning away from it; after letting go both arms follow through out the way they went
   throw: { dur: 0.7, fL: 0, fR: 0, sided: true, keys: {
@@ -645,6 +698,33 @@ const GRAB_MOVES = {
   held_throw: { dur: 0.7, fL: 0, fR: 0, sided: true, keys: {
     spineZ: [[0.3, -0.2], [0.42, -0.25]], spineX: [[0.3, 0.1]], headY: [[0.42, 0.3]], dip: [[0.3, 0.04]],
   } },
+  // held while a headbutt comes: hauled in a little by the collar, then the head and chest snap back off it
+  held_headbutt: { dur: 0.5, fL: 0, fR: 0, keys: {
+    spineX: [[0.1, 0.04], [0.17, 0.04], [0.24, -0.16], [0.36, -0.05]], headX: [[0.17, 0], [0.22, -0.3], [0.34, -0.08]],
+    fwd: [[0.1, 0.03], [0.17, 0.03], [0.26, -0.03]],
+  } },
+  // folded right over and the head pulled down in front of the knee (the hips back, the knees giving), face up to it
+  held_kneeHead: { dur: 0.6, fL: 0, fR: 0, keys: {
+    spineX: [[0.1, 0.45], [0.2, 0.85], [0.22, 0.85]], headX: [[0.1, -0.05], [0.2, -0.3], [0.22, -0.3]],
+    dip: [[0.1, 0.06], [0.2, 0.13], [0.22, 0.13]], fwd: [[0.2, -0.08], [0.22, -0.08]],
+  } },
+  // driven back into the wall / the car: leaning away as it comes, the back and the head hit it, the knees buckle
+  held_slam: { dur: 0.5, fL: 0, fR: 0, keys: {
+    spineX: [[0.12, -0.1], [0.2, -0.22], [0.3, -0.1]], headX: [[0.12, 0.05], [0.2, -0.25], [0.3, 0.05]],
+    uaLz: [[0.2, 0.3], [0.32, 0.18]], uaRz: [[0.2, -0.3], [0.32, -0.18]], fwd: [[0.2, -0.05], [0.32, -0.03]], dip: [[0.2, 0.05], [0.35, 0.05]],
+  } },
+  // a leg reaped: driven back over it, the arms flying up for balance
+  held_trip: { dur: 0.62, fL: 0, fR: 0, keys: {
+    spineX: [[0.15, -0.12], [0.3, -0.35]], headX: [[0.3, 0.25]],
+    uaLx: [[0.3, -0.5]], uaRx: [[0.3, -0.5]], uaLz: [[0.3, 0.5]], uaRz: [[0.3, -0.5]], faLx: [[0.3, 0.6]], faRx: [[0.3, 0.6]],
+  } },
+  // pulled past the holder (to the holder's right = the held one's left) and down: bent over and stumbling, the
+  // arms reaching out for the ground, the head up to where it's going
+  held_yank: { dur: 0.6, fL: 0, fR: 0, sided: true, keys: {
+    spineX: [[0.15, 0.25], [0.3, 0.45]], headX: [[0.3, -0.25]], fwd: [[0.15, 0.06], [0.3, 0.1]], dip: [[0.3, 0.05]],
+    uaLx: [[0.3, -0.6]], uaRx: [[0.3, -0.5]], faLx: [[0.3, 0.7]], faRx: [[0.3, 0.7]],
+    spineZ: [[0.3, -0.15]], headY: [[0.3, 0.25]],
+  } },
   // tearing free: a dip, then both forearms drive up and out through the holder's arms
   tear: { dur: 0.4, fL: 0, fR: 0, keys: {
     uaLx: [[0.07, 0.25], [0.16, -0.75], [0.26, -0.5]], uaRx: [[0.07, 0.25], [0.16, -0.75], [0.26, -0.5]],
@@ -662,8 +742,8 @@ function mirrorMove(O) {
   for (const k of ['hipYr', 'chestY', 'spineZ', 'headY', 'shift']) if (O[k]) O[k] = -O[k];
 }
 // the joints a grappler's hands go to, on the realistic skeleton and on the plain rig
-const REAL_JOINT = { neck: 'Bip01_Neck', chest: 'Bip01_Spine2', elbowL: 'Bip01_L_Forearm', wristL: 'Bip01_L_Hand', elbowR: 'Bip01_R_Forearm', wristR: 'Bip01_R_Hand' };
-const PROC_JOINT = { neck: 'neck', chest: 'chest', elbowL: 'faL', wristL: 'haL', elbowR: 'faR', wristR: 'haR' };
+const REAL_JOINT = { head: 'Bip01_Head', neck: 'Bip01_Neck', chest: 'Bip01_Spine2', elbowL: 'Bip01_L_Forearm', wristL: 'Bip01_L_Hand', elbowR: 'Bip01_R_Forearm', wristR: 'Bip01_R_Hand' };
+const PROC_JOINT = { head: 'head', neck: 'neck', chest: 'chest', elbowL: 'faL', wristL: 'haL', elbowR: 'faR', wristR: 'haR' };
 // how a body ends up lying (one is picked per fall, maybe mirrored, then jittered): on the back the front faces up,
 // so limbs at rest lie in the body's plane or a little behind it; face down they lie in it or a little in front
 const LIE_BACK = [
@@ -1090,6 +1170,12 @@ export class Humanoid {
     s.fightT = Math.max(0, s.fightT - dt);
     // grappling (holding / held / tearing free) and the winded fold
     const GP = Pm.grab || null;
+    // the grapple move under way - and one the held one was in when they were let go (thrown, tripped, kneed in the
+    // face) plays on under the fall rather than snapping off
+    if (GP) {
+      if (GRAB_MOVES[GP.ph]) { const m = s.gm || (s.gm = {}); m.ph = GP.ph; m.t = GP.t; m.sw = GP.sw; m.role = GP.role; m.on = true; }
+      else if (s.gm) s.gm.on = false;
+    } else if (s.gm && s.gm.on) { s.gm.t += dt; if (s.gm.t >= GRAB_MOVES[s.gm.ph].dur) s.gm.on = false; }
     s.grabW = damp(s.grabW, GP && GP.role === 'att' ? 1 : 0, GP && GP.role === 'att' ? 16 : 8, dt);
     s.heldW = damp(s.heldW, GP && GP.role === 'vic' ? 1 : 0, GP && GP.role === 'vic' ? 18 : 8, dt);
     { const h = Math.min(dt, 1 / 30); s.gutV += (-49 * s.gutP - 10.5 * s.gutV) * h; s.gutP += s.gutV * h; }
@@ -1128,16 +1214,16 @@ export class Humanoid {
       for (const k in V) if (O[k]) V[k] += O[k] * w;
       spineZ += O.spineZ * w; headZ -= O.spineZ * 0.6 * w; hipShift += O.shift * w;
       // grappling: holding someone by the collar / held by them - the pose takes the arms and squares the body up;
-      // the move under way (reach, knee, shove, throw, the grip torn off / tearing free) goes on top
+      // the move under way (the reach, a blow, a shove or a slam, a throw, the grip torn off / tearing free) goes on top
       if (s.grabW > 0.01 || s.heldW > 0.01) {
         const gw = s.grabW * w, hw = s.heldW * w;
         if (gw > 0.01) for (const k in HOLD) V[k] = lerp(V[k], HOLD[k], gw);
         if (hw > 0.01) for (const k in HELD) V[k] = lerp(V[k], HELD[k], hw);
         const GO = _go;
         for (const k in GO) GO[k] = 0;
-        const M = GP && GRAB_MOVES[GP.ph];
-        if (M && GP.t < M.dur) { addMove(M, GP.t, 1, GO); if (M.sided && GP.sw > 0) mirrorMove(GO); }
-        const mw = GP && GP.role === 'att' ? gw : hw;
+        const GM = s.gm && s.gm.on ? s.gm : null, M = GM && GRAB_MOVES[GM.ph];
+        if (M && GM.t < M.dur) { addMove(M, GM.t, 1, GO); if (M.sided && GM.sw > 0) mirrorMove(GO); }
+        const mw = GM && GM.role === 'att' ? gw : hw;
         for (const k in GO) if (GO[k] && k in V) V[k] += GO[k] * mw;
         O.fwd += GO.fwd * mw; O.dip += GO.dip * mw; O.heelL += GO.heelL * mw; O.heelR += GO.heelR * mw;
         spineZ += GO.spineZ * mw; headZ -= GO.spineZ * 0.5 * mw; hipShift += GO.shift * mw;
@@ -1192,10 +1278,17 @@ export class Humanoid {
           else { thL = lerp(thL, p, still); thLz = lerp(thLz, a, still); knL = lerp(knL, kn, still); ftL = lerp(ftL, ft, still); thYL = yaw; }
         }
       }
-      // a knee from the hold: the rear leg drives up into them, thigh level, shin hanging, toes pointed
-      if (GP && GP.role === 'att' && GP.ph === 'knee') {
-        const t = GP.t, kk = (t < 0.2 ? smoothstep(0.02, 0.2, t) : 1 - smoothstep(0.28, 0.5, t)) * w * s.grabW;
-        if (kk > 0.001) { thR = lerp(thR, -1.45, kk); knR = lerp(knR, 1.75, kk); ftR = lerp(ftR, 0.5, kk); thRz = lerp(thRz, -0.04, kk); thYR *= 1 - kk; }
+      // a knee from the hold: the rear leg drives up into them, thigh level, shin hanging, toes pointed (into the
+      // face of someone folded over: higher, the thigh past level)
+      if (GP && GP.role === 'att' && (GP.ph === 'knee' || GP.ph === 'kneeHead')) {
+        const hi = GP.ph === 'kneeHead', t = GP.t, T = hi ? 0.22 : 0.2, E = hi ? 0.6 : 0.5;
+        const kk = (t < T ? smoothstep(0.02, T, t) : 1 - smoothstep(T + 0.08, E, t)) * w * s.grabW;
+        if (kk > 0.001) { thR = lerp(thR, hi ? -2.25 : -1.45, kk); knR = lerp(knR, hi ? 2.0 : 1.75, kk); ftR = lerp(ftR, 0.5, kk); thRz = lerp(thRz, -0.04, kk); thYR *= 1 - kk; }
+      } else if (GP && GP.role === 'att' && GP.ph === 'trip') {
+        // the reap: the right leg swung through outside theirs, knee soft, then back hard through it, straight,
+        // toes pointed
+        const t = GP.t, kk = (t < 0.1 ? smoothstep(0.02, 0.1, t) : 1 - smoothstep(0.4, 0.6, t)) * w * s.grabW, b = smoothstep(0.16, 0.3, t);
+        if (kk > 0.001) { thR = lerp(thR, lerp(-0.5, 0.6, b), kk); knR = lerp(knR, lerp(0.35, 0.08, b), kk); ftR = lerp(ftR, 0.45, kk); thRz = lerp(thRz, lerp(-0.22, -0.1, b), kk); thYR *= 1 - kk; }
       }
     } else if (s.punch >= 0) s.punch = -1;
     // ---- sit (driving) ----

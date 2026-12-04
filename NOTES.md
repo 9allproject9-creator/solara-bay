@@ -583,3 +583,39 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
 - Weak spots: one throw (only its angle changes), one knee, one shove; no grapples between two pedestrians; the held
   body is carried to the hold point rather than stepping, so fast turns slide its feet a little; a shove sends them
   only ~0.9 m; a missed grab leaves the arms out ~0.8 s; no sound of its own for taking the collar.
+
+## Round 20 (user request 2026-12-04): more varied grapples ("응, 다양하게", to my offer)
+- Blows from the hold (click; grapple.js pickStrike / STRIKE): the first is always a knee (it folds them over), then a
+  knee (45 %), a short uppercut with the free right hand (35 %) or a headbutt (20 %), never the same twice running.
+  Clicked again while a knee still has them folded (gutP > 0.15: within ~0.15 s of the knee ending, or queued during
+  it) the head is pulled down onto a knee to the face (22 dmg) - that ends it, snapped up and over backwards. The
+  fourth blow, or any once a pedestrian is under 30 health, still knocks them out. Damage knee 15 / uppercut 11 /
+  headbutt 13 / face 22 (pedestrians about half).
+- Space slams instead of shoving when a wall or a car is right behind them (wallBehind: two statics rays at 0.6 / 1.2 m
+  up to 1.5 m, and a point walk through nearby cars' boxes; the prompt says 처박기 then): the holder is carried in
+  behind them so their back hits it, the hold stays, a second slam (or one when hurt) and they crumple forward off it
+  face down, turning away along it, while the holder steps back.
+- Q puts them down the way WASD points relative to the holder: ahead = a leg reaped (onto the back, fast), to a side =
+  the old swing throw, back = pulled past the holder's side and down on the face. No keys: something there is room
+  for (rays ahead of them, to the sides, behind the holder), not the last one this holder used if another fits.
+- Pedestrians use all of it: two or three blows on their plan, a slam first (60 %) if the player has a wall or a car
+  right behind, a knee followed straight into the face 30 % of the time, then a put-down (75 %, any kind) or a shove.
+- Bodies: new GRAB_MOVES punch, headbutt, kneeHead, slam, trip, yank (sided) and what the one held does in them
+  (held_headbutt, held_kneeHead, held_slam, held_trip, held_yank); the knee to the face (thigh -2.25) and the reap
+  (the right leg through outside theirs, then back hard) are posed after the planted-feet solve. A move the held one
+  was in when let go keeps playing under the fall (s.gm) instead of snapping off. On a realistic body the uppercut's
+  fist is carried by the grip IK: collar -> a load in front of the belly -> the chin (kept where it was at the hit, so
+  the head snaps away from it) -> back; the held one's left hand lets go of that forearm meanwhile (per-hand IK weights
+  wL / wR in solveGrip), and both hands come off when they're reaped, pulled past or pulled down onto the knee.
+  actor.knock takes opt.lie (-1 face down / 1 on the back) so the pull-down and the slam crumple fall the right way.
+- Lab (grabSeq; it now clears presses left over from the last run, which had thrown a punch instead of the grab):
+  uppercut - the wrist reaches 0.07 m from the chin at the hit; headbutt - head to head 0.54 -> 0.27 m, then off it
+  again by 0.3 s (it had rested on the face and read as a kiss: now it bounces back and the held head snaps back);
+  knee to the face - the knee came up 0.34 m under an upright head (the fold from the first knee had worn off) ->
+  the held one folds right over (0.85), the feet kept 0.25 m back so the head comes down in front of the knee: knee
+  to head 0.21 m, the face on the knee. Slams tested into a shop window and the side of a parked car. No errors.
+- Weak spots: the reap is quick and its swing past their leg barely shows (it reads as a push-and-reap); the knee to
+  the face slides the held one's feet back 0.25 m to make room; a body crumpled against a car can lie with its feet
+  under the car's edge (lying bodies are fitted around walls, not cars) and goes down close to the holder's legs; the
+  headbutt and the slam have no effect of their own (no blood, no glass, the car doesn't rock); still no grapples
+  between two pedestrians, and size / weight differences are ignored.

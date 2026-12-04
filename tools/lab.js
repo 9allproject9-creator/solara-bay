@@ -302,6 +302,8 @@ window.grabSeq = async (name, opt = {}) => {
   const [x, z] = opt.at || [-640, 110];
   if (P.weapon.id !== 'fist') P.equip('fist');
   for (let i = 0; i < 900 && (P.isDown || P.getup); i++) window.__frame(); // (still down from the last one: let him get up)
+  I.pressed.clear(); I.mPressed[0] = false; // (a press left over from the last run would throw a punch here)
+  for (let i = 0; i < 120 && (P.human.s.punch >= 0 || P.meleeQ || P.dodge); i++) window.__frame();
   P.pos.x = x; P.pos.z = z; P.heading = 0; P.vel.set(0, 0, 0); P.health = P.maxHealth; P.counterT = 0;
   const fo = opt.foe || {};
   const foe = G.peds.add(new (G.peds.list[0].constructor)());
@@ -322,7 +324,7 @@ window.grabSeq = async (name, opt = {}) => {
         if (fo.state === 'fight') foe.human.s.fightT = Math.max(foe.human.s.fightT, 2);
       }
       if (opt.npcGrab === f) {
-        foe.grab = { v: P, ph: 'reach', t: 0, dur: 0.34, ht: 0, knees: 0, hit: false, sw: -1, h0: 0, dirH: 0 };
+        foe.grab = { v: P, ph: 'reach', t: 0, dur: 0.34, ht: 0, hits: 0, slams: 0, last: null, hit: false, sw: -1, h0: 0, dirH: 0 };
         const s = foe.human.s; s.fightT = Math.max(s.fightT, 1.5); s.punch = -1; s.pp = null;
       }
       for (const k of [].concat(keys[f] || [])) { if (k === 'click') I.mPressed[0] = true; else I.pressed.add(k); }

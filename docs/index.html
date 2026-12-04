@@ -1169,7 +1169,7 @@ var CONTROLS = [
   [["우클릭"], "가게 직원에게 총 겨누면 강도 · 행인은 손들고 도망"],
   [["마우스"], "시점 · 좌클릭 공격 · 우클릭 조준 (주먹일 땐 막기)"],
   [["우클릭", "Space"], "주먹 싸움: 우클릭 누르고 막기 · Space 피하기 (A·D로 방향) · 맞기 직전에 막거나 피하면 좌클릭 반격"],
-  [["Q"], "주먹 싸움: 멱살 잡기 → 클릭 무릎 · Space 밀치기 · Q 던지기 (WASD로 방향) · 잡히면 Space 연타로 뿌리치기"],
+  [["Q"], "주먹 싸움: 멱살 잡기 → 클릭 치기(무릎·어퍼컷·박치기, 무릎 뒤 바로 또 누르면 얼굴에 무릎) · Space 밀치기(바로 뒤에 벽·차가 있으면 처박기) · Q 넘어뜨리기 (W 다리 걸기 · A·D 돌려 던지기 · S 엎어뜨리기) · 잡히면 Space 연타로 뿌리치기"],
   [["Tab"], "누르고 있으면 무기 휠 (마우스로 고르고 떼면 선택)"],
   [["1", "–", "0"], "무기 선택 (휠도 가능) · 9 경기관총 · 0 미니건"],
   [["R"], "재장전 · 차 안에서 라디오 변경 · 스토리 임무 다시 시도"],
@@ -6827,7 +6827,7 @@ var RealBody = class {
       const tgt = _w4.copy(W3).applyMatrix4(inv);
       tgt.addScaledVector(_w5.copy(tgt).sub(P2[iU]).normalize(), -this.palm);
       const pole = _g10.copy(up).multiplyScalar(-0.8).addScaledVector(left, side ? -0.5 : 0.5).addScaledVector(fwd, -0.15);
-      this.solveArm(iU, iE, iH, tgt, pole, Math.min(1, g.w), null);
+      this.solveArm(iU, iE, iH, tgt, pole, Math.min(1, g.w) * ((side ? g.wR : g.wL) ?? 1), null);
     }
   }
   // filming on a phone: the right hand held up at eye height, arm's length out, the phone upright with its screen
@@ -8004,6 +8004,92 @@ var GRAB_MOVES = {
     dip: [[0.13, 0.02], [0.24, 0.02]],
     heelR: [[0.13, 0.35], [0.24, 0.35]]
   } },
+  // a short uppercut with the free hand, the other keeping hold: the fist drops to load and the hips turn it up
+  // through the chin, eyes staying on them (on a realistic body IK carries the fist to the chin; this is the plain
+  // body's arm)
+  punch: { dur: 0.42, fL: 0, fR: 0, keys: {
+    uaRx: [[0.07, 0.45], [0.15, -0.25, "i"], [0.22, -0.25]],
+    faRx: [[0.07, -0.5], [0.15, 0.15, "i"], [0.22, 0.15]],
+    uaRz: [[0.07, 0.12], [0.15, -0.05], [0.22, -0.05]],
+    hipYr: [[0.07, -0.08], [0.15, 0.28], [0.24, 0.28]],
+    chestY: [[0.07, -0.06], [0.15, 0.16], [0.24, 0.16]],
+    headY: [[0.07, 0.1], [0.15, -0.3], [0.24, -0.3]],
+    spineX: [[0.07, 0.05], [0.15, -0.05], [0.24, -0.05]],
+    dip: [[0.07, 0.03], [0.15, -0.02], [0.24, -0.02]],
+    heelR: [[0.07, 0.1], [0.15, 0.35], [0.24, 0.35]]
+  } },
+  // a headbutt: the head draws back, then the collar is hauled in and the forehead driven through the nose
+  headbutt: { dur: 0.5, fL: 0, fR: 0, keys: {
+    spineX: [[0.09, -0.14], [0.17, 0.3, "i"], [0.21, 0.25], [0.32, 0.04]],
+    headX: [[0.09, -0.22], [0.17, 0.45, "i"], [0.21, 0.38], [0.32, 0.06]],
+    uaLx: [[0.09, 0.05], [0.17, 0.25], [0.24, 0.2]],
+    uaRx: [[0.09, 0.05], [0.17, 0.25], [0.24, 0.2]],
+    faLx: [[0.17, -0.45], [0.24, -0.35]],
+    faRx: [[0.17, -0.45], [0.24, -0.35]],
+    fwd: [[0.09, -0.02], [0.17, 0.08, "i"], [0.21, 0.06], [0.32, 0]],
+    dip: [[0.09, 0.02], [0.17, -0.02], [0.24, -0.01]],
+    heelL: [[0.17, 0.2], [0.24, 0.15]],
+    heelR: [[0.17, 0.25], [0.24, 0.2]]
+  } },
+  // folded over by a knee: leaning over them, the head pulled down by the collar onto the other knee, driven up
+  // high (the leg itself is posed after the planted-feet solve)
+  kneeHead: { dur: 0.6, fL: 0, fR: 0, keys: {
+    uaLx: [[0.1, 0.35], [0.22, 0.6], [0.3, 0.55]],
+    uaRx: [[0.1, 0.35], [0.22, 0.6], [0.3, 0.55]],
+    faLx: [[0.22, -0.2], [0.3, -0.2]],
+    faRx: [[0.22, -0.2], [0.3, -0.2]],
+    spineX: [[0.1, 0.25], [0.22, 0.1], [0.3, 0.08]],
+    headX: [[0.1, 0.12], [0.22, 0.22], [0.3, 0.2]],
+    fwd: [[0.1, 0.02], [0.22, 0.07], [0.3, 0.07]],
+    dip: [[0.1, 0.02], [0.22, -0.04], [0.3, -0.04]],
+    heelL: [[0.16, 0.35], [0.32, 0.35]]
+  } },
+  // slammed back into a wall / a car (the holder is carried in behind them): a load, then the whole body drives
+  // them back into it, the arms locking out
+  slam: { dur: 0.5, fL: 0, fR: 0, keys: {
+    spineX: [[0.08, -0.04], [0.2, 0.26, "i"], [0.3, 0.22]],
+    headX: [[0.2, -0.14], [0.3, -0.12]],
+    uaLx: [[0.08, 0.1], [0.2, -0.25, "i"], [0.3, -0.2]],
+    uaRx: [[0.08, 0.1], [0.2, -0.25, "i"], [0.3, -0.2]],
+    faLx: [[0.08, -0.2], [0.2, 0.45, "i"], [0.3, 0.4]],
+    faRx: [[0.08, -0.2], [0.2, 0.45, "i"], [0.3, 0.4]],
+    fwd: [[0.08, -0.02], [0.2, 0.1, "i"], [0.3, 0.09]],
+    dip: [[0.08, 0.02], [0.2, 0.04], [0.3, 0.03]],
+    heelR: [[0.2, 0.35], [0.3, 0.3]]
+  } },
+  // a leg reaped: a step in, the right leg swung through outside theirs and back hard through it (posed after the
+  // planted-feet solve) while both hands drive them back and down over it
+  trip: { dur: 0.62, fL: 0, fR: 0, keys: {
+    fwd: [[0.12, 0.1], [0.3, 0.12], [0.45, 0.05]],
+    dip: [[0.12, 0.03], [0.3, 0.07], [0.45, 0.05]],
+    spineX: [[0.12, 0.12], [0.3, 0.36], [0.45, 0.28]],
+    headX: [[0.3, -0.22], [0.45, -0.18]],
+    uaLx: [[0.3, -0.15], [0.42, -0.35]],
+    uaRx: [[0.3, -0.15], [0.42, -0.35]],
+    faLx: [[0.3, 0.3], [0.42, 0.75]],
+    faRx: [[0.3, 0.3], [0.42, 0.75]],
+    hipYr: [[0.12, 0.1], [0.3, -0.06]],
+    heelL: [[0.12, 0.15], [0.4, 0.2]],
+    spineZ: [[0.15, 0.06], [0.35, 0.06]]
+  } },
+  // pulled past (to the right; the actor turns the body) and down: hips sink, the chest leads round, both arms
+  // haul the collar down and across, eyes going with them
+  yank: { dur: 0.6, fL: 0, fR: 0, sided: true, keys: {
+    dip: [[0.12, 0.06], [0.3, 0.08], [0.42, 0.05]],
+    spineX: [[0.12, 0.12], [0.3, 0.32], [0.42, 0.2]],
+    headX: [[0.3, -0.15]],
+    chestY: [[0.12, -0.15], [0.3, -0.35], [0.42, -0.25]],
+    hipYr: [[0.12, -0.08], [0.3, -0.18]],
+    uaLx: [[0.15, 0.3], [0.3, 0.6], [0.42, 0.35]],
+    uaRx: [[0.15, 0.3], [0.3, 0.6], [0.42, 0.35]],
+    faLx: [[0.3, 0.25]],
+    faRx: [[0.3, 0.25]],
+    uaLz: [[0.3, -0.25]],
+    uaRz: [[0.3, -0.3]],
+    spineZ: [[0.3, -0.12]],
+    headY: [[0.3, -0.25]],
+    heelL: [[0.2, 0.25], [0.42, 0.25]]
+  } },
   // a throw to the right (the body itself pivots - the actor turns it): hips sink to load, the chest leads round,
   // leaning away from it; after letting go both arms follow through out the way they went
   throw: { dur: 0.7, fL: 0, fR: 0, sided: true, keys: {
@@ -8042,6 +8128,53 @@ var GRAB_MOVES = {
     headY: [[0.42, 0.3]],
     dip: [[0.3, 0.04]]
   } },
+  // held while a headbutt comes: hauled in a little by the collar, then the head and chest snap back off it
+  held_headbutt: { dur: 0.5, fL: 0, fR: 0, keys: {
+    spineX: [[0.1, 0.04], [0.17, 0.04], [0.24, -0.16], [0.36, -0.05]],
+    headX: [[0.17, 0], [0.22, -0.3], [0.34, -0.08]],
+    fwd: [[0.1, 0.03], [0.17, 0.03], [0.26, -0.03]]
+  } },
+  // folded right over and the head pulled down in front of the knee (the hips back, the knees giving), face up to it
+  held_kneeHead: { dur: 0.6, fL: 0, fR: 0, keys: {
+    spineX: [[0.1, 0.45], [0.2, 0.85], [0.22, 0.85]],
+    headX: [[0.1, -0.05], [0.2, -0.3], [0.22, -0.3]],
+    dip: [[0.1, 0.06], [0.2, 0.13], [0.22, 0.13]],
+    fwd: [[0.2, -0.08], [0.22, -0.08]]
+  } },
+  // driven back into the wall / the car: leaning away as it comes, the back and the head hit it, the knees buckle
+  held_slam: { dur: 0.5, fL: 0, fR: 0, keys: {
+    spineX: [[0.12, -0.1], [0.2, -0.22], [0.3, -0.1]],
+    headX: [[0.12, 0.05], [0.2, -0.25], [0.3, 0.05]],
+    uaLz: [[0.2, 0.3], [0.32, 0.18]],
+    uaRz: [[0.2, -0.3], [0.32, -0.18]],
+    fwd: [[0.2, -0.05], [0.32, -0.03]],
+    dip: [[0.2, 0.05], [0.35, 0.05]]
+  } },
+  // a leg reaped: driven back over it, the arms flying up for balance
+  held_trip: { dur: 0.62, fL: 0, fR: 0, keys: {
+    spineX: [[0.15, -0.12], [0.3, -0.35]],
+    headX: [[0.3, 0.25]],
+    uaLx: [[0.3, -0.5]],
+    uaRx: [[0.3, -0.5]],
+    uaLz: [[0.3, 0.5]],
+    uaRz: [[0.3, -0.5]],
+    faLx: [[0.3, 0.6]],
+    faRx: [[0.3, 0.6]]
+  } },
+  // pulled past the holder (to the holder's right = the held one's left) and down: bent over and stumbling, the
+  // arms reaching out for the ground, the head up to where it's going
+  held_yank: { dur: 0.6, fL: 0, fR: 0, sided: true, keys: {
+    spineX: [[0.15, 0.25], [0.3, 0.45]],
+    headX: [[0.3, -0.25]],
+    fwd: [[0.15, 0.06], [0.3, 0.1]],
+    dip: [[0.3, 0.05]],
+    uaLx: [[0.3, -0.6]],
+    uaRx: [[0.3, -0.5]],
+    faLx: [[0.3, 0.7]],
+    faRx: [[0.3, 0.7]],
+    spineZ: [[0.3, -0.15]],
+    headY: [[0.3, 0.25]]
+  } },
   // tearing free: a dip, then both forearms drive up and out through the holder's arms
   tear: { dur: 0.4, fL: 0, fR: 0, keys: {
     uaLx: [[0.07, 0.25], [0.16, -0.75], [0.26, -0.5]],
@@ -8071,8 +8204,8 @@ function mirrorMove(O) {
   sw("shLz", "shRz", true);
   for (const k of ["hipYr", "chestY", "spineZ", "headY", "shift"]) if (O[k]) O[k] = -O[k];
 }
-var REAL_JOINT = { neck: "Bip01_Neck", chest: "Bip01_Spine2", elbowL: "Bip01_L_Forearm", wristL: "Bip01_L_Hand", elbowR: "Bip01_R_Forearm", wristR: "Bip01_R_Hand" };
-var PROC_JOINT = { neck: "neck", chest: "chest", elbowL: "faL", wristL: "haL", elbowR: "faR", wristR: "haR" };
+var REAL_JOINT = { head: "Bip01_Head", neck: "Bip01_Neck", chest: "Bip01_Spine2", elbowL: "Bip01_L_Forearm", wristL: "Bip01_L_Hand", elbowR: "Bip01_R_Forearm", wristR: "Bip01_R_Hand" };
+var PROC_JOINT = { head: "head", neck: "neck", chest: "chest", elbowL: "faL", wristL: "haL", elbowR: "faR", wristR: "haR" };
 var LIE_BACK = [
   // arms out to the sides, one knee a little up
   { uaLx: 0.12, uaLz: 1.25, faLx: -0.35, uaRx: 0.1, uaRz: -1.05, faRx: -0.55, thL: -0.05, thR: -0.35, thLz: 0.16, thRz: -0.12, knL: 0.12, knR: 0.6, headY: 0.55, headX: -0.05 },
@@ -8635,6 +8768,19 @@ var Humanoid = class {
     s.lastPunchT += dt;
     s.fightT = Math.max(0, s.fightT - dt);
     const GP = Pm.grab || null;
+    if (GP) {
+      if (GRAB_MOVES[GP.ph]) {
+        const m = s.gm || (s.gm = {});
+        m.ph = GP.ph;
+        m.t = GP.t;
+        m.sw = GP.sw;
+        m.role = GP.role;
+        m.on = true;
+      } else if (s.gm) s.gm.on = false;
+    } else if (s.gm && s.gm.on) {
+      s.gm.t += dt;
+      if (s.gm.t >= GRAB_MOVES[s.gm.ph].dur) s.gm.on = false;
+    }
     s.grabW = damp(s.grabW, GP && GP.role === "att" ? 1 : 0, GP && GP.role === "att" ? 16 : 8, dt);
     s.heldW = damp(s.heldW, GP && GP.role === "vic" ? 1 : 0, GP && GP.role === "vic" ? 18 : 8, dt);
     {
@@ -8684,12 +8830,12 @@ var Humanoid = class {
         if (hw > 0.01) for (const k in HELD) V2[k] = lerp(V2[k], HELD[k], hw);
         const GO = _go;
         for (const k in GO) GO[k] = 0;
-        const M = GP && GRAB_MOVES[GP.ph];
-        if (M && GP.t < M.dur) {
-          addMove(M, GP.t, 1, GO);
-          if (M.sided && GP.sw > 0) mirrorMove(GO);
+        const GM = s.gm && s.gm.on ? s.gm : null, M = GM && GRAB_MOVES[GM.ph];
+        if (M && GM.t < M.dur) {
+          addMove(M, GM.t, 1, GO);
+          if (M.sided && GM.sw > 0) mirrorMove(GO);
         }
-        const mw = GP && GP.role === "att" ? gw : hw;
+        const mw = GM && GM.role === "att" ? gw : hw;
         for (const k in GO) if (GO[k] && k in V2) V2[k] += GO[k] * mw;
         O.fwd += GO.fwd * mw;
         O.dip += GO.dip * mw;
@@ -8768,13 +8914,23 @@ var Humanoid = class {
           }
         }
       }
-      if (GP && GP.role === "att" && GP.ph === "knee") {
-        const t = GP.t, kk = (t < 0.2 ? smoothstep(0.02, 0.2, t) : 1 - smoothstep(0.28, 0.5, t)) * w * s.grabW;
+      if (GP && GP.role === "att" && (GP.ph === "knee" || GP.ph === "kneeHead")) {
+        const hi = GP.ph === "kneeHead", t = GP.t, T2 = hi ? 0.22 : 0.2, E = hi ? 0.6 : 0.5;
+        const kk = (t < T2 ? smoothstep(0.02, T2, t) : 1 - smoothstep(T2 + 0.08, E, t)) * w * s.grabW;
         if (kk > 1e-3) {
-          thR = lerp(thR, -1.45, kk);
-          knR = lerp(knR, 1.75, kk);
+          thR = lerp(thR, hi ? -2.25 : -1.45, kk);
+          knR = lerp(knR, hi ? 2 : 1.75, kk);
           ftR = lerp(ftR, 0.5, kk);
           thRz = lerp(thRz, -0.04, kk);
+          thYR *= 1 - kk;
+        }
+      } else if (GP && GP.role === "att" && GP.ph === "trip") {
+        const t = GP.t, kk = (t < 0.1 ? smoothstep(0.02, 0.1, t) : 1 - smoothstep(0.4, 0.6, t)) * w * s.grabW, b2 = smoothstep(0.16, 0.3, t);
+        if (kk > 1e-3) {
+          thR = lerp(thR, lerp(-0.5, 0.6, b2), kk);
+          knR = lerp(knR, lerp(0.35, 0.08, b2), kk);
+          ftR = lerp(ftR, 0.45, kk);
+          thRz = lerp(thRz, lerp(-0.22, -0.1, b2), kk);
           thYR *= 1 - kk;
         }
       }
@@ -9320,25 +9476,45 @@ var GRAB = {
   // the hands going out (s); a pedestrian's is slower, so the player can see it coming
   miss: 0.5,
   // a grab at nothing, or one that was slipped: the arms come back empty
-  knee: 0.5,
-  kneeHit: 0.2,
   shove: 0.44,
   shoveHit: 0.13,
+  slam: 0.5,
+  slamHit: 0.2,
+  // driven back into a wall / a car right behind them (the hold is kept)
   throw: 0.7,
   throwRel: 0.42,
+  // to a side: swung round and let go
+  trip: 0.62,
+  tripRel: 0.3,
+  // ahead: a leg reaped from under them
+  yank: 0.6,
+  yankRel: 0.3,
+  // back: pulled past and down
   broken: 0.42,
   // the grip torn off: the holder rocks back
   tear: 0.4
   // the held one tearing free
 };
+var STRIKE = {
+  knee: { dur: 0.5, hit: 0.2 },
+  punch: { dur: 0.42, hit: 0.15 },
+  // a short uppercut with the free hand, the other keeping the grip
+  headbutt: { dur: 0.5, hit: 0.17 },
+  kneeHead: { dur: 0.6, hit: 0.22 }
+  // folded over: the head pulled down onto a knee
+};
+var HOLDING = /* @__PURE__ */ new Set(["reach", "hold", "knee", "punch", "headbutt", "kneeHead", "shove", "slam", "throw", "trip", "yank"]);
+var VIC = { throw: "held_throw", trip: "held_trip", yank: "held_yank", slam: "held_slam", kneeHead: "held_kneeHead", headbutt: "held_headbutt" };
 var _a = new THREE13.Vector3();
 var _b = new THREE13.Vector3();
+var _c = new THREE13.Vector3();
+var _hit = {};
 function grabbable(t) {
   return !!t && !t.dead && !t.isDown && !t.getup && !t.vehicle && !t.removed && !t.hidden && !t.heldBy && !t.swimming && !t.keep && !t.isCop && (!t.isPlayer || t.state === "foot") && t.state !== "sit" && t.state !== "car" && t.state !== "riding" && t.state !== "jacked" && t.state !== "clerk" && t.state !== "patron";
 }
 function startGrab(a, t) {
   const dur = a.isPlayer ? GRAB.reach : GRAB.reachNpc;
-  a.grab = { v: t || null, ph: "reach", t: 0, dur, ht: 0, knees: 0, hit: false, sw: -1, h0: 0, dirH: 0 };
+  a.grab = { v: t || null, ph: "reach", t: 0, dur, ht: 0, hits: 0, slams: 0, last: null, hit: false, sw: -1, h0: 0, dirH: 0 };
   const s = a.human.s;
   s.fightT = Math.max(s.fightT, 1.5);
   s.punch = -1;
@@ -9370,10 +9546,25 @@ function stepGrab(a, dt) {
   if (v && g.ph !== "reach" && (v.dead || v.removed || v.vehicle || v.isDown || v.heldBy !== a || Math.hypot(v.pos.x - a.pos.x, v.pos.z - a.pos.z) > 2.5)) {
     if (v.heldBy === a) release(v);
     g.v = null;
-    if (g.ph === "hold" || g.ph === "knee") {
+    if (g.ph === "hold" || STRIKE[g.ph] || g.ph === "slam") {
       endGrab(a);
       return;
     }
+  }
+  const S = STRIKE[g.ph];
+  if (S) {
+    g.ht += dt;
+    if (!g.hit && g.t >= S.hit) {
+      g.hit = true;
+      strikeLands(a, g.v, g.ph);
+    }
+    if (a.grab === g && g.t >= S.dur) {
+      if (g.v) {
+        g.ph = "hold";
+        g.t = 0;
+      } else endGrab(a);
+    }
+    return;
   }
   switch (g.ph) {
     case "reach": {
@@ -9406,19 +9597,6 @@ function stepGrab(a, dt) {
     case "hold":
       g.ht += dt;
       break;
-    case "knee":
-      g.ht += dt;
-      if (!g.hit && g.t >= GRAB.kneeHit) {
-        g.hit = true;
-        kneeLands(a, g.v);
-      }
-      if (a.grab === g && g.t >= GRAB.knee) {
-        if (g.v) {
-          g.ph = "hold";
-          g.t = 0;
-        } else endGrab(a);
-      }
-      break;
     case "shove":
       if (!g.hit && g.t >= GRAB.shoveHit) {
         g.hit = true;
@@ -9426,19 +9604,52 @@ function stepGrab(a, dt) {
       }
       if (g.t >= GRAB.shove) endGrab(a);
       break;
-    case "throw": {
-      const T2 = GRAB.throwRel;
+    case "slam": {
+      g.ht += dt;
+      if (g.v && g.t <= GRAB.slamHit) {
+        const want = g.slamD * smoothstep(0.04, GRAB.slamHit, g.t), step = want - g.slamGone;
+        if (step > 1e-4) {
+          a.moveSafe(Math.sin(a.heading) * step, Math.cos(a.heading) * step);
+          g.slamGone = want;
+        }
+      }
+      if (!g.hit && g.t >= GRAB.slamHit) {
+        g.hit = true;
+        slamLands(a, g.v, g.car);
+      }
+      if (a.grab === g && g.t >= GRAB.slam) {
+        if (g.v) {
+          g.ph = "hold";
+          g.t = 0;
+        } else endGrab(a);
+      }
+      break;
+    }
+    case "throw":
+    case "yank": {
+      const T2 = g.ph === "throw" ? GRAB.throwRel : GRAB.yankRel;
       if (g.t < T2) {
         const x = g.t / T2;
         a.heading = g.h0 + g.sw * x * x * (1.6 - 0.6 * x);
-      } else a.heading = g.h0 + g.sw * (1 + 0.25 * (1 - Math.exp(-(g.t - T2) / 0.07)));
+      } else a.heading = g.h0 + g.sw * (1 + (g.ph === "throw" ? 0.25 : 0.12) * (1 - Math.exp(-(g.t - T2) / 0.07)));
+      if (g.ph === "yank" && g.t < T2) {
+        const k = 0.22 * dt / T2;
+        a.moveSafe(-Math.sin(g.h0) * k, -Math.cos(g.h0) * k);
+      }
       if (!g.hit && g.t >= T2) {
         g.hit = true;
-        throwLands(a, g.v);
+        (g.ph === "throw" ? throwLands : yankLands)(a, g.v);
       }
-      if (g.t >= GRAB.throw) endGrab(a);
+      if (g.t >= (g.ph === "throw" ? GRAB.throw : GRAB.yank)) endGrab(a);
       break;
     }
+    case "trip":
+      if (!g.hit && g.t >= GRAB.tripRel) {
+        g.hit = true;
+        tripLands(a, g.v);
+      }
+      if (g.t >= GRAB.trip) endGrab(a);
+      break;
   }
 }
 function connect(a, v) {
@@ -9478,59 +9689,136 @@ function connect(a, v) {
     if (a.defTips) a.defTips.grab = (a.defTips.grab || 0) + 1;
   }
 }
-function grabKnee(a) {
+function pickStrike(a, v) {
+  const g = a.grab;
+  if (g.last === "knee" && v.human && v.human.s.gutP > (a.isPlayer ? 0.15 : 0.22) && (a.isPlayer || Math.random() < 0.5)) return "kneeHead";
+  if (!g.last || g.last === "kneeHead") return "knee";
+  const W3 = { knee: 0.45, punch: 0.35, headbutt: 0.2 };
+  const opts = Object.keys(W3).filter((k) => k !== g.last);
+  let r = Math.random() * opts.reduce((s, k) => s + W3[k], 0);
+  for (const k of opts) {
+    r -= W3[k];
+    if (r <= 0) return k;
+  }
+  return opts[0];
+}
+function grabStrike(a, kind) {
   const g = a.grab;
   if (!g || g.ph !== "hold" || !g.v) return false;
-  g.ph = "knee";
+  const k = STRIKE[kind] ? kind : pickStrike(a, g.v);
+  g.ph = k;
   g.t = 0;
   g.hit = false;
+  g.last = k;
   if (G.audio && G.audio.vocal && Math.random() < 0.5) G.audio.vocal("effort", a.human.gender === "f", a.pos.x, a.pos.y + 1.6, a.pos.z);
   return true;
+}
+function wallBehind(a, v) {
+  const fx = Math.sin(a.heading), fz = Math.cos(a.heading), p = v.pos, R2 = 1.5;
+  let t = 9, car2 = null;
+  for (const hy of [0.6, 1.2]) if (G.world.statics.raycast(p.x, p.y + hy, p.z, fx, 0, fz, R2, _hit)) t = Math.min(t, _hit.t);
+  for (const c of G.vehicles || []) {
+    if (c.destroyed || c.removed || !c.halfL || Math.abs(c.x - p.x) > 7 || Math.abs(c.z - p.z) > 7) continue;
+    const cx = Math.sin(c.heading), cz = Math.cos(c.heading);
+    for (let s = 0.05; s < Math.min(t, R2); s += 0.08) {
+      const dx = p.x + fx * s - c.x, dz = p.z + fz * s - c.z;
+      if (Math.abs(dx * cz - dz * cx) < c.halfW && Math.abs(dx * cx + dz * cz) < c.halfL) {
+        t = s;
+        car2 = c;
+        break;
+      }
+    }
+  }
+  return t <= R2 ? { t, car: car2 } : null;
+}
+function canSlam(a) {
+  return !!(a.grab && a.grab.ph === "hold" && a.grab.v && wallBehind(a, a.grab.v));
 }
 function grabShove(a) {
   const g = a.grab;
   if (!g || g.ph !== "hold" || !g.v) return false;
-  g.ph = "shove";
+  const w = wallBehind(a, g.v);
   g.t = 0;
   g.hit = false;
+  if (w) {
+    g.ph = "slam";
+    g.slamD = Math.max(0, w.t - (g.v.radius || 0.3) - 0.03);
+    g.slamGone = 0;
+    g.car = w.car;
+  } else g.ph = "shove";
   return true;
 }
 function grabThrow(a, dirH) {
   const g = a.grab;
   if (!g || g.ph !== "hold" || !g.v) return false;
-  const d = wrapAngle(dirH - a.heading), s = d > 0.25 ? 1 : -1;
-  g.ph = "throw";
+  let kind, s, ad = Math.PI / 2;
+  if (dirH === null || dirH === void 0) ({ kind, s } = pickThrow(a));
+  else {
+    const d = wrapAngle(dirH - a.heading);
+    ad = Math.abs(d);
+    s = d > 0 ? 1 : -1;
+    kind = ad < 0.9 ? "trip" : ad > 2.3 ? "yank" : "throw";
+  }
+  g.ph = kind;
   g.t = 0;
   g.hit = false;
   g.h0 = a.heading;
-  g.sw = s * clamp(Math.abs(d) - Math.PI / 4, 0.6, 1.9);
-  g.dirH = g.h0 + g.sw + s * Math.PI / 4;
+  a.lastThrow = kind;
+  if (kind === "throw") {
+    g.sw = s * clamp(ad - Math.PI / 4, 0.6, 1.9);
+    g.dirH = g.h0 + g.sw + s * Math.PI / 4;
+  } else if (kind === "yank") {
+    g.sw = s * 1.15;
+    g.dirH = g.h0 + Math.PI - s * 0.3;
+  } else {
+    g.sw = 0;
+    g.dirH = g.h0;
+  }
   if (G.audio && G.audio.vocal) G.audio.vocal("effort", a.human.gender === "f", a.pos.x, a.pos.y + 1.6, a.pos.z);
   return true;
 }
-function kneeLands(a, v) {
+function pickThrow(a) {
+  const h = a.heading, p = a.pos, v = a.grab.v;
+  const room = (ang, o) => G.world.statics.raycast(o.x, o.y + 1, o.z, Math.sin(ang), 0, Math.cos(ang), 3, _hit) ? _hit.t : 3;
+  const L4 = room(h + 1.9, p), R2 = room(h - 1.9, p), bL = room(h + Math.PI - 0.3, p), bR = room(h + Math.PI + 0.3, p);
+  const opts = [];
+  if (room(h, v.pos) > 2.2) opts.push({ kind: "trip", s: 1 });
+  if (Math.max(L4, R2) > 1.8) opts.push({ kind: "throw", s: L4 >= R2 ? 1 : -1 });
+  if (Math.max(bL, bR) > 2.4) opts.push({ kind: "yank", s: bL >= bR ? 1 : -1 });
+  if (!opts.length) return { kind: "throw", s: L4 >= R2 ? 1 : -1 };
+  const fresh = opts.filter((o) => o.kind !== a.lastThrow), pool = fresh.length ? fresh : opts;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+function strikeLands(a, v, kind) {
   if (!v || v.heldBy !== a) return;
-  const fx = Math.sin(a.heading), fz = Math.cos(a.heading);
-  v.damage(a.isPlayer ? 15 * (G.cheats.superJump ? 3 : 1) : 8, a, fx, fz);
+  const g = a.grab, fx = Math.sin(a.heading), fz = Math.cos(a.heading);
+  const dmg = (a.isPlayer ? { knee: 15, punch: 11, headbutt: 13, kneeHead: 22 } : { knee: 8, punch: 6, headbutt: 7, kneeHead: 12 })[kind];
+  v.damage(dmg * (a.isPlayer && G.cheats.superJump ? 3 : 1), a, fx, fz);
   if (v.human) {
-    v.human.gutHit(1);
-    v.human.hitReact(0, 0.12);
+    if (kind === "knee") {
+      v.human.gutHit(1);
+      v.human.hitReact(0, 0.12);
+    } else v.human.hitReact(0, kind === "punch" ? 1 : 1.45);
   }
-  a.grab.knees++;
-  if (v.held) v.held.max += 0.45;
-  G.hitStop = 0.06;
+  g.hits++;
+  if (v.held) v.held.max += kind === "headbutt" ? 0.6 : 0.45;
+  G.hitStop = kind === "kneeHead" ? 0.09 : 0.06;
   if (G.audio) {
     G.audio.punch(v.pos.x, v.pos.z);
     if (G.audio.vocal && !v.isPlayer) G.audio.vocal("pain", v.human.gender === "f", v.pos.x, v.pos.y + 1.4, v.pos.z);
   }
-  if (G.cam && (a.isPlayer || v.isPlayer)) G.cam.shake(0.13);
+  if (G.cam && (a.isPlayer || v.isPlayer)) G.cam.shake(kind === "kneeHead" ? 0.2 : 0.13);
   if (a.isPlayer && G.police) G.police.crime(v.isCop ? "hitcop" : "assault", v.pos.x, v.pos.z);
-  if (!v.dead && !v.isPlayer && (v.health < 30 || a.grab.knees >= 3)) {
+  if (v.dead) return;
+  if (kind === "kneeHead" || !v.isPlayer && (v.health < 30 || g.hits >= 4)) {
     release(v);
-    a.grab.v = null;
-    v.knock(fx * 1.5, 0.8, fz * 1.5, 0, a, { kind: "ko" });
-    v.downT = Math.max(v.downT, 4 + Math.random() * 2);
-    if (v.scene && v.scene.onKO) v.scene.onKO(v, a);
+    g.v = null;
+    if (kind === "kneeHead") v.knock(fx * 1.8, 1.3, fz * 1.8, 0, a, { kind: "hit" });
+    else v.knock(fx * 1.5, 0.8, fz * 1.5, 0, a, { kind: "ko" });
+    if (!v.isPlayer) {
+      v.downT = Math.max(v.downT, 4 + Math.random() * 2);
+      if (v.scene && v.scene.onKO) v.scene.onKO(v, a);
+    }
   }
 }
 function shoveLands(a, v) {
@@ -9551,6 +9839,35 @@ function shoveLands(a, v) {
   }
   if (a.isPlayer && G.police) G.police.crime(v.isCop ? "hitcop" : "assault", v.pos.x, v.pos.z);
 }
+function slamLands(a, v, car2) {
+  if (!v || v.heldBy !== a) return;
+  const g = a.grab, fx = Math.sin(a.heading), fz = Math.cos(a.heading);
+  v.damage((a.isPlayer ? 16 : 9) * (a.isPlayer && G.cheats.superJump ? 3 : 1), a, fx, fz);
+  if (v.human) v.human.hitReact(0, 1.15);
+  g.hits++;
+  g.slams++;
+  if (v.held) v.held.max += 0.6;
+  G.hitStop = 0.08;
+  if (G.audio) {
+    G.audio.impact(car2 ? 0.4 : 0.45, v.pos.x, v.pos.y + 1.1, v.pos.z, car2 ? "car" : "body");
+    if (G.audio.vocal && !v.isPlayer) G.audio.vocal("pain", v.human.gender === "f", v.pos.x, v.pos.y + 1.4, v.pos.z);
+  }
+  if (G.cam && (a.isPlayer || v.isPlayer)) G.cam.shake(0.18);
+  if (a.isPlayer && G.police) G.police.crime(v.isCop ? "hitcop" : "assault", v.pos.x, v.pos.z);
+  if (!v.dead && (g.slams >= 2 || !v.isPlayer && (v.health < 30 || g.hits >= 4))) {
+    release(v);
+    g.v = null;
+    v.knock(-fx * 0.7, 0, -fz * 0.7, 0, a, { kind: "ko", lie: -1, spin: (Math.random() < 0.5 ? -1 : 1) * (2.2 + Math.random() * 0.8) });
+    a.vel.x = -fx * 2.4;
+    a.vel.z = -fz * 2.4;
+    if (a.isPlayer) a.stunT = Math.max(a.stunT || 0, 0.2);
+    else a.staggerT = Math.max(a.staggerT || 0, 0.25);
+    if (!v.isPlayer) {
+      v.downT = Math.max(v.downT, 4 + Math.random() * 2);
+      if (v.scene && v.scene.onKO) v.scene.onKO(v, a);
+    }
+  }
+}
 function throwLands(a, v) {
   if (!v || v.heldBy !== a) return;
   release(v);
@@ -9558,8 +9875,31 @@ function throwLands(a, v) {
   const g = a.grab, dx = Math.sin(g.dirH), dz = Math.cos(g.dirH);
   v.knock(dx * 4.6, 2.4, dz * 4.6, a.isPlayer ? 10 : 6, a, { kind: "air", spin: Math.sign(g.sw) * (2.5 + Math.random() * 1.5) });
   if (!v.isPlayer) v.downT = Math.max(v.downT, 3.2 + Math.random() * 1.5);
+  landed(a, v, 0.12);
+}
+function tripLands(a, v) {
+  if (!v || v.heldBy !== a) return;
+  release(v);
+  a.grab.v = null;
+  const fx = Math.sin(a.heading), fz = Math.cos(a.heading);
+  v.knock(fx * 2.2, 1.5, fz * 2.2, a.isPlayer ? 10 : 6, a, { kind: "hit" });
+  if (v.fall) v.fall.v = Math.max(v.fall.v, 4.2 + Math.random());
+  if (!v.isPlayer) v.downT = Math.max(v.downT, 3.4 + Math.random() * 1.5);
+  landed(a, v, 0.1);
+}
+function yankLands(a, v) {
+  if (!v || v.heldBy !== a) return;
+  release(v);
+  a.grab.v = null;
+  const g = a.grab, dx = Math.sin(g.dirH), dz = Math.cos(g.dirH);
+  v.knock(dx * 3.4, 0.5, dz * 3.4, a.isPlayer ? 8 : 5, a, { kind: "hit", lie: -1, spin: wrapAngle(g.dirH - v.heading) * 1.8 });
+  if (v.fall) v.fall.v = Math.max(v.fall.v, 2.8);
+  if (!v.isPlayer) v.downT = Math.max(v.downT, 3.2 + Math.random() * 1.5);
+  landed(a, v, 0.1);
+}
+function landed(a, v, shake) {
   if (G.audio) G.audio.whoosh(v.pos.x, v.pos.y + 1.2, v.pos.z);
-  if (G.cam && (a.isPlayer || v.isPlayer)) G.cam.shake(0.12);
+  if (G.cam && (a.isPlayer || v.isPlayer)) G.cam.shake(shake);
   if (a.isPlayer && G.police) G.police.crime(v.isCop ? "hitcop" : "assault", v.pos.x, v.pos.z);
 }
 function stepHeld(v, dt) {
@@ -9570,7 +9910,8 @@ function stepHeld(v, dt) {
   }
   h.t += dt;
   const fx = Math.sin(a.heading), fz = Math.cos(a.heading);
-  const gap = GRAB.gap * ((a.human.scale || 1) + (v.human.scale || 1)) / 2;
+  let gap = GRAB.gap * ((a.human.scale || 1) + (v.human.scale || 1)) / 2;
+  if (a.grab.ph === "kneeHead") gap += 0.25 * smoothstep(0, 0.14, a.grab.t);
   const k = 1 / Math.max(dt, 1 / 240);
   let dvx = (a.pos.x + fx * gap - v.pos.x) * k, dvz = (a.pos.z + fz * gap - v.pos.z) * k;
   const sp = Math.hypot(dvx, dvz);
@@ -9611,10 +9952,23 @@ function tearFree(v) {
 function npcHoldAI(a) {
   const g = a.grab;
   if (!g || g.ph !== "hold" || !g.v) return;
-  const plan = g.plan || (g.plan = a.tough || a.isThug ? [0.42, 1.05, 1.75] : [0.5, 1.3, 2.15]);
-  if (g.knees < 2 && g.ht >= plan[g.knees]) grabKnee(a);
-  else if (g.knees >= 2 && g.ht >= plan[2]) {
-    if (Math.random() < 0.6) grabThrow(a, a.heading + (Math.random() < 0.5 ? 1 : -1) * Math.PI / 2);
+  if (!g.plan) {
+    g.plan = a.tough || a.isThug ? [0.4, 1, 1.6] : [0.5, 1.2, 1.9];
+    g.blows = Math.random() < 0.5 ? 2 : 3;
+  }
+  const n = g.hits, P2 = g.plan;
+  if (g.last === "knee" && g.kh !== n) {
+    g.kh = n;
+    if (Math.random() < 0.3 && g.v.human && g.v.human.s.gutP > 0.15) {
+      grabStrike(a, "kneeHead");
+      return;
+    }
+  }
+  if (n < g.blows && g.ht >= P2[Math.min(n, P2.length - 1)]) {
+    if (!g.slams && Math.random() < 0.6 && wallBehind(a, g.v)) grabShove(a);
+    else grabStrike(a);
+  } else if (n >= g.blows && g.ht >= P2[P2.length - 1] + 0.35) {
+    if (Math.random() < 0.75) grabThrow(a, null);
     else grabShove(a);
   }
 }
@@ -9624,16 +9978,17 @@ function grabAnim(c) {
   const a = c.heldBy;
   if (a && c.held) {
     const ag = a.grab;
-    return { role: "vic", ph: ag && ag.ph === "throw" ? "held_throw" : "held", t: ag ? ag.t : 0, sw: ag ? ag.sw : -1, str: c.held.t };
+    return { role: "vic", ph: ag && VIC[ag.ph] || "held", t: ag ? ag.t : 0, sw: ag ? ag.sw : -1, str: c.held.t };
   }
   if (c.tearT !== void 0 && c.tearT < GRAB.tear) return { role: "vic", ph: "tear", t: c.tearT, str: 0 };
   return void 0;
 }
 function gripTargets(c, dt) {
-  const T2 = c.gripT || (c.gripT = { L: new THREE13.Vector3(), R: new THREE13.Vector3(), w: 0 });
-  let want = 0;
+  const T2 = c.gripT || (c.gripT = { L: new THREE13.Vector3(), R: new THREE13.Vector3(), w: 0, wL: 1, wR: 1 });
+  let want = 0, wL = 1, wR = 1;
   const g = c.grab;
-  if (g && g.v && (g.ph === "reach" || g.ph === "hold" || g.ph === "knee" || g.ph === "throw" || g.ph === "shove")) {
+  const free = (t) => 1 - smoothstep(0, 0.05, t) * (1 - smoothstep(0.26, 0.4, t));
+  if (g && g.v && HOLDING.has(g.ph)) {
     const v = g.v;
     want = g.ph === "reach" ? smoothstep(0.05, 0.8, g.t / g.dur) : 1;
     const vh = v.heading, fx = Math.sin(vh), fz = Math.cos(vh), lx = Math.cos(vh), lz = -Math.sin(vh);
@@ -9641,9 +9996,29 @@ function gripTargets(c, dt) {
     const sc = v.human.scale || 1;
     T2.L.set(_a.x + (fx * 0.07 - lx * 0.085) * sc, _a.y - 0.1 * sc, _a.z + (fz * 0.07 - lz * 0.085) * sc);
     T2.R.set(_a.x + (fx * 0.07 + lx * 0.085) * sc, _a.y - 0.1 * sc, _a.z + (fz * 0.07 + lz * 0.085) * sc);
+    if (g.ph === "punch") {
+      const t = g.t, hit = STRIKE.punch.hit, h = c.heading, cs = c.human.scale || 1;
+      if (t <= hit || !T2.chin) {
+        v.human.jointWorld("head", _b);
+        (T2.chin || (T2.chin = new THREE13.Vector3())).set(_b.x + fx * 0.085 * sc, _b.y - 0.02 * sc, _b.z + fz * 0.085 * sc);
+      }
+      c.human.jointWorld("chest", _c);
+      _c.x += (Math.sin(h) * 0.2 - Math.cos(h) * 0.12) * cs;
+      _c.y -= 0.16 * cs;
+      _c.z += (Math.cos(h) * 0.2 + Math.sin(h) * 0.12) * cs;
+      if (t < 0.07) T2.R.lerp(_c, smoothstep(0, 0.07, t));
+      else if (t < hit) {
+        const x = (t - 0.07) / (hit - 0.07);
+        T2.R.copy(_c.lerp(T2.chin, x * x));
+      } else if (t < 0.24) T2.R.copy(T2.chin);
+      else T2.R.copy(_c.copy(T2.chin).lerp(T2.R, smoothstep(0.24, 0.4, t)));
+    }
   } else if (c.heldBy && c.held) {
     const a = c.heldBy;
     want = smoothstep(0, 0.15, c.held.t) * (1 - clamp(c.human.s.gutP * 1.3, 0, 0.85));
+    if (a.grab && a.grab.ph === "punch") wL = free(a.grab.t);
+    if (a.grab && (a.grab.ph === "trip" || a.grab.ph === "yank")) want *= 1 - smoothstep(0.1, 0.24, a.grab.t);
+    if (a.grab && a.grab.ph === "kneeHead") want *= 1 - smoothstep(0.02, 0.12, a.grab.t);
     a.human.jointWorld("wristR", _a);
     a.human.jointWorld("elbowR", _b);
     T2.L.copy(_a).lerp(_b, 0.32);
@@ -9654,6 +10029,8 @@ function gripTargets(c, dt) {
     T2.R.y += 0.035 * (a.human.scale || 1);
   }
   T2.w = damp(T2.w, want, want > T2.w ? g && g.ph === "reach" ? 60 : 16 : 22, dt);
+  T2.wL = damp(T2.wL, wL, 40, dt);
+  T2.wR = damp(T2.wR, wR, 40, dt);
   c.human.grip = T2.w > 0.01 ? T2 : null;
 }
 
@@ -9686,7 +10063,8 @@ var Actor = class {
   get isDown() {
     return this.downT > 0 || this.dead;
   }
-  // opt: { kind: 'hit' | 'ko' | 'air' | 'spin', spin: turn rate in the air (rad/s) }
+  // opt: { kind: 'hit' | 'ko' | 'air' | 'spin', spin: turn rate in the air (rad/s), lie: -1 face down / 1 on the back
+  // (left out: whichever way the blow pushes them) }
   knock(vx, vy, vz, dmg = 0, by = null, opt = null) {
     if (this.vehicle) return;
     if (this.grab) endGrab(this);
@@ -9697,7 +10075,7 @@ var Actor = class {
     this.downT = Math.max(this.downT, 2.2 + Math.random());
     if (!going) {
       const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
-      this.lieDir = vx * fx + vz * fz > 0 ? -1 : 1;
+      this.lieDir = opt && opt.lie ? opt.lie : vx * fx + vz * fz > 0 ? -1 : 1;
       this.startFall(vx, vy, vz, opt && opt.kind);
     }
     if (opt && opt.spin) this.fall.spin = opt.spin;
@@ -12869,10 +13247,10 @@ var BUILD_R = 62;
 var DROP_R = 95;
 var MAX_ACTIVE = 12;
 var PEOPLE_R = 36;
-var _c = new THREE16.Color();
+var _c2 = new THREE16.Color();
 var rgb = (hex) => {
-  _c.set(hex);
-  return [_c.r, _c.g, _c.b];
+  _c2.set(hex);
+  return [_c2.r, _c2.g, _c2.b];
 };
 var Buf = class {
   constructor() {
@@ -13929,10 +14307,10 @@ var _Y = new THREE16.Vector3(0, 1, 0);
 
 // src/world/landmarks.js
 import * as THREE17 from "three";
-var _c2 = new THREE17.Color();
+var _c3 = new THREE17.Color();
 var rgb2 = (hex) => {
-  _c2.set(hex);
-  return [_c2.r, _c2.g, _c2.b];
+  _c3.set(hex);
+  return [_c3.r, _c3.g, _c3.b];
 };
 var Acc2 = class {
   constructor() {
@@ -14413,10 +14791,10 @@ var _s2 = new THREE17.Vector3(1, 1, 1);
 
 // src/world/harbor.js
 import * as THREE18 from "three";
-var _c3 = new THREE18.Color();
+var _c4 = new THREE18.Color();
 var rgb3 = (hex) => {
-  _c3.set(hex);
-  return [_c3.r, _c3.g, _c3.b];
+  _c4.set(hex);
+  return [_c4.r, _c4.g, _c4.b];
 };
 var CONT = ["#b8312f", "#2a6db0", "#e0a526", "#2f8f4e", "#d6d6d0", "#7a3f8c", "#d9622b", "#1f4e79", "#8c8c86", "#c0392b", "#16a085", "#6d4c41", "#f2f2ee", "#34495e"];
 var CL = 12.19;
@@ -15364,10 +15742,10 @@ function swanBoat() {
 // src/world/streetdetail.js
 import * as THREE19 from "three";
 var CHUNK3 = 350;
-var _c4 = new THREE19.Color();
+var _c5 = new THREE19.Color();
 var rgb4 = (hex) => {
-  _c4.set(hex);
-  return [_c4.r, _c4.g, _c4.b];
+  _c5.set(hex);
+  return [_c5.r, _c5.g, _c5.b];
 };
 var NS_NAMES = [
   ["웨스트엔드 로", "WESTEND RD"],
@@ -16168,7 +16546,7 @@ var Input = class {
 
 // src/engine/camera.js
 import * as THREE21 from "three";
-var _hit = {};
+var _hit2 = {};
 var CameraRig = class {
   constructor(camera) {
     this.cam = camera;
@@ -16321,8 +16699,8 @@ var CameraRig = class {
   }
   collide(from, dir, want) {
     const st = G.world.statics;
-    const o = st.raycast(from.x, from.y, from.z, dir.x, dir.y, dir.z, want + 0.4, _hit);
-    if (o) return Math.max(0.5, _hit.t - 0.35);
+    const o = st.raycast(from.x, from.y, from.z, dir.x, dir.y, dir.z, want + 0.4, _hit2);
+    if (o) return Math.max(0.5, _hit2.t - 0.35);
     return want;
   }
 };
@@ -19397,7 +19775,7 @@ var Vehicle = class {
     return out;
   }
 };
-var _c5 = new Float32Array(8);
+var _c6 = new Float32Array(8);
 var _c22 = new Float32Array(8);
 function projectOBB(c, ax, az) {
   let mn = Infinity, mx = -Infinity;
@@ -19410,7 +19788,7 @@ function projectOBB(c, ax, az) {
 }
 function collideBox(v, o) {
   if (v.y > o.maxY - 0.2 || v.y + 1.4 < o.minY) return false;
-  const c = v.corners(_c5);
+  const c = v.corners(_c6);
   const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
   const axes = [[1, 0], [0, 1], [fx, fz], [-fz, fx]];
   let best = Infinity, bnx = 0, bnz = 0;
@@ -19479,7 +19857,7 @@ function collideVehicles(a, b) {
   const rr = a.halfL + b.halfL;
   if (dx * dx + dz * dz > rr * rr) return false;
   if (Math.abs(a.y - b.y) > 1.6) return false;
-  const ca = a.corners(_c5), cb = b.corners(_c22);
+  const ca = a.corners(_c6), cb = b.corners(_c22);
   const axes = [[Math.sin(a.heading), Math.cos(a.heading)], [-Math.cos(a.heading), Math.sin(a.heading)], [Math.sin(b.heading), Math.cos(b.heading)], [-Math.cos(b.heading), Math.sin(b.heading)]];
   let best = Infinity, nx = 0, nz = 0;
   for (const [ax, az] of axes) {
@@ -20799,7 +21177,7 @@ var _q6 = new THREE24.Quaternion();
 var _e3 = new THREE24.Euler(0, 0, 0, "YXZ");
 var _p4 = new THREE24.Vector3();
 var _s3 = new THREE24.Vector3(1, 1, 1);
-var _c6 = new THREE24.Color();
+var _c7 = new THREE24.Color();
 var ZERO = new THREE24.Matrix4().makeScale(0, 0, 0);
 function lightMaterial(isBar, near = false) {
   const uniforms = THREE24.UniformsUtils.merge([THREE24.UniformsLib.fog, {}]);
@@ -21347,17 +21725,17 @@ var Fleet = class {
   }
   applyColor(v) {
     const t = this.types[v.type];
-    _c6.set(v.color);
-    if (v.destroyed) _c6.setRGB(0.04, 0.035, 0.03);
-    v.paintCol = (v.paintCol || new THREE24.Color()).copy(_c6);
-    t.meshes.paint.setColorAt(v.slot, _c6);
+    _c7.set(v.color);
+    if (v.destroyed) _c7.setRGB(0.04, 0.035, 0.03);
+    v.paintCol = (v.paintCol || new THREE24.Color()).copy(_c7);
+    t.meshes.paint.setColorAt(v.slot, _c7);
     t.meshes.paint.instanceColor.needsUpdate = true;
-    t.doorMesh.setColorAt(v.slot, _c6);
+    t.doorMesh.setColorAt(v.slot, _c7);
     t.doorMesh.instanceColor.needsUpdate = true;
-    t.doorMeshR.setColorAt(v.slot, _c6);
+    t.doorMeshR.setColorAt(v.slot, _c7);
     t.doorMeshR.instanceColor.needsUpdate = true;
     if (t.turret) {
-      t.turret.setColorAt(v.slot, _c6);
+      t.turret.setColorAt(v.slot, _c7);
       t.turret.instanceColor.needsUpdate = true;
     }
   }
@@ -21604,7 +21982,7 @@ var Fleet = class {
             _p4.set(bx, groundHeight(bx, bz) + 0.04, bz);
             _m23.compose(_p4, _q6, _s3.set(8.5, 1, 26 * (1 + wet * 0.6)));
             _s3.set(1, 1, 1);
-            this.beams.setColorAt(beam, _c6.setRGB(1 + wet * 0.5, 0.9 + wet * 0.45, 0.72 + wet * 0.36));
+            this.beams.setColorAt(beam, _c7.setRGB(1 + wet * 0.5, 0.9 + wet * 0.45, 0.72 + wet * 0.36));
             this.beams.setMatrixAt(beam++, _m23);
             const br = (v.braking ? 0.7 : 0.26) * wet;
             for (const sx of [-0.36, 0.36]) {
@@ -21615,7 +21993,7 @@ var Fleet = class {
               _qT.setFromEuler(_e3);
               _m23.compose(_p4, _qT, _s3.set(0.6, 1, 6.5 * wet));
               _s3.set(1, 1, 1);
-              this.beams.setColorAt(beam, _c6.setRGB(1.1 * br, 0.05 * br, 0.035 * br));
+              this.beams.setColorAt(beam, _c7.setRGB(1.1 * br, 0.05 * br, 0.035 * br));
               this.beams.setMatrixAt(beam++, _m23);
             }
           }
@@ -22006,7 +22384,7 @@ var Inventory = class {
     return WEAPON_BY_ID[this.current];
   }
 };
-var _hit2 = {};
+var _hit3 = {};
 var _ray = new THREE25.Vector3();
 var _dq2 = new THREE25.Quaternion();
 var _de2 = new THREE25.Euler();
@@ -22095,10 +22473,10 @@ var Weapons = class {
   // generic hitscan; ignore = shooter actor/vehicle. returns {t, kind, obj, x,y,z, nx,ny,nz}
   trace(ox, oy, oz, dx, dy, dz, maxT, ignore, ignoreVeh) {
     let best = maxT, res = null;
-    const o = G.world.statics.raycast(ox, oy, oz, dx, dy, dz, maxT, _hit2);
+    const o = G.world.statics.raycast(ox, oy, oz, dx, dy, dz, maxT, _hit3);
     if (o) {
-      best = _hit2.t;
-      res = { kind: o.prop ? "prop" : "static", obj: o, t: best, nx: _hit2.nx, ny: _hit2.ny, nz: _hit2.nz };
+      best = _hit3.t;
+      res = { kind: o.prop ? "prop" : "static", obj: o, t: best, nx: _hit3.nx, ny: _hit3.ny, nz: _hit3.nz };
     }
     if (dy < -1e-4) {
       let t = (0.15 - oy) / dy;
@@ -25003,10 +25381,11 @@ var Player = class extends Actor {
   }
   // ---------------- fists: grappling ----------------
   // Q with fists reaches for whoever is in front and takes them by the collar (or grabs at the air). From the hold:
-  // click drives a knee into the body, Space shoves them off, Q again swings them round and throws them - the way
-  // WASD points, or with no keys out to whichever side has more room. Held by someone, mash Space (or click) to
-  // tear the grip off. A press made while the last move is still playing is kept for a moment. Returns true while
-  // a grapple - or being rocked back out of one - has the body.
+  // click hits them (a knee, an uppercut, a headbutt; a knee in the face once a knee has folded them), Space shoves
+  // them off - or slams them into a wall / a car right behind them - and Q puts them down: W reaps a leg, A / D
+  // swing them round and throw them, S pulls them past onto their face (no keys: whatever there's room for). Held by
+  // someone, mash Space (or click) to tear the grip off. A press made while the last move is still playing is kept
+  // for a moment. Returns true while a grapple - or being rocked back out of one - has the body.
   updateGrapple(dt, I, ui, dx, dz, dl) {
     this.grabCd = Math.max(0, (this.grabCd || 0) - dt);
     if (this.tearT !== void 0) {
@@ -25034,7 +25413,7 @@ var Player = class extends Actor {
     }
     if (this.grab) {
       if (!ui) {
-        if (I.mPressed[0]) this.grapQ = { k: "knee", t: 0.35 };
+        if (I.mPressed[0]) this.grapQ = { k: "strike", t: 0.35 };
         else if (I.hit("Space")) this.grapQ = { k: "shove", t: 0.35 };
         else if (I.hit("KeyQ")) this.grapQ = { k: "throw", t: 0.35, dir: dl > 0 ? Math.atan2(dx, dz) : null };
       }
@@ -25043,11 +25422,11 @@ var Player = class extends Actor {
       if (q && (q.t -= dt) <= 0) this.grapQ = null;
       if (q && g && g.ph === "hold" && g.v) {
         this.grapQ = null;
-        if (q.k === "knee") grabKnee(this);
+        if (q.k === "strike") grabStrike(this);
         else if (q.k === "shove") grabShove(this);
-        else grabThrow(this, q.dir ?? this.openSide());
+        else grabThrow(this, q.dir);
       }
-      if (this.grab && this.grab.ph === "hold" && this.grab.v) prompt('<span class="kc">클릭</span> 무릎 &nbsp; <span class="kc">Space</span> 밀치기 &nbsp; <span class="kc">Q</span> 던지기 (WASD로 방향)');
+      if (this.grab && this.grab.ph === "hold" && this.grab.v) prompt('<span class="kc">클릭</span> 치기 &nbsp; <span class="kc">Space</span> ' + (canSlam(this) ? "처박기" : "밀치기") + ' &nbsp; <span class="kc">Q</span> 넘어뜨리기 (W 다리 걸기 · A·D 돌려 던지기 · S 엎어뜨리기)');
       if (!this.grab) {
         this.grabCd = 0.35;
         this.grapQ = null;
@@ -25091,12 +25470,6 @@ var Player = class extends Actor {
       }
     }
     return best;
-  }
-  // a throw with no direction given goes out to whichever side has more room (not into the wall)
-  openSide() {
-    const h = this.heading, p = this.pos, hit = {};
-    const room = (a) => G.world.statics.raycast(p.x, p.y + 1, p.z, Math.sin(a), 0, Math.cos(a), 3.5, hit) ? hit.t : 3.5;
-    return room(h - 1.9) >= room(h + 1.9) ? h - 1.9 : h + 1.9;
   }
   // the moment a punch can go past: the head is already moving, not yet back
   evading() {

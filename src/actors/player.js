@@ -40,6 +40,7 @@ export class Player extends Actor {
     this.deadT = 0;
     this.stats = { kills: 0, stunts: 0, distance: 0 };
     this.voice = { gender: 'm', pitch: 0.9, rate: 1.05, seed: 0.73, label: '나', id: 'player' };
+    this.defTips = { block: 0, dodge: 0, counter: 0 }; // (how often each has been used: the hints stop after a few)
     this.equip('fist');
   }
 
@@ -72,9 +73,10 @@ export class Player extends Actor {
 
   // invincible: shots, rockets and blasts no longer throw you around (at 6 stars the gunship kept you flying and
   // helpless); jumping out of a moving car still tumbles you
-  knock(vx, vy, vz, dmg = 0, by = null) {
+  knock(vx, vy, vz, dmg = 0, by = null, opt = null) {
     if (G.cheats.god && !this.bailing) return;
-    super.knock(vx, vy, vz, dmg, by);
+    this.dodge = null; this.blocking = false;
+    super.knock(vx, vy, vz, dmg, by, opt);
   }
 
   damage(amount, by = null, dx = 0, dz = 0) {
@@ -114,7 +116,7 @@ export class Player extends Actor {
     this.health = 100;
     this.dead = false;
     this.downT = 0;
-    this.lie = 0;
+    this.lie = 0; this.fall = null;
     this.state = 'foot';
     const fee = Math.min(this.money, kind === 'busted' ? 1000 : 500);
     this.money -= fee;
@@ -375,14 +377,18 @@ export class Player extends Actor {
     if (dl > 0) { dx /= dl; dz /= dl; }
     const sprint = I.isDown('ShiftLeft') || I.isDown('ShiftRight');
     const w = this.weapon;
-    this.aiming = !ui && I.mb[2] && !this.swimming && !this.isDown;
+    // (with fists the right button is the block, not an aim)
+    this.aiming = !ui && I.mb[2] && !this.swimming && !this.isDown && !w.melee;
     // fists: no sprinting through a punch; with the guard up you move in a shuffle (sprinting drops the guard)
     const hs = this.human.s;
     if (sprint && dl > 0) hs.fightT = 0;
+    this.updateDefence(dt, I, ui, w);
     const guardUp = w.melee && hs.fightT > 0 && !this.swimming;
     let speed = this.swimming ? 2.3 : this.aiming ? 2.6 : sprint ? 7.4 : 4.6;
     if (hs.punch >= 0 && !this.swimming) speed = Math.min(speed, 1.5);
+    else if (this.blocking) speed = Math.min(speed, 1.7);
     else if (guardUp) speed = Math.min(speed, 2.6);
+    if (this.dodge) speed = 0; // (the dodge carries the body itself)
     if (G.cheats.superJump && sprint) speed *= 1.25;
     this.physics(dt, dx * speed * (dl > 0 ? 1 : 0), dz * speed * (dl > 0 ? 1 : 0), this.isDown ? 0 : 14);
     const lock = this.updateMeleeLock(dt, guardUp);
@@ -392,13 +398,19 @@ export class Player extends Actor {
         this.heading = dampAngle(this.heading, cam.yaw + Math.PI, 18, dt);
       } else if (lock) {
         this.heading = dampAngle(this.heading, Math.atan2(lock.pos.x - this.pos.x, lock.pos.z - this.pos.z), this.lungeT > 0 ? 22 : 12, dt);
-      } else if (dl > 0) {
+      } else if (this.blocking) {
+        this.heading = dampAngle(this.heading, cam.yaw + Math.PI, 12, dt);
+      } else if (dl > 0 && !this.dodge) {
         this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 11, dt);
       }
+      // (squared up with fists, Space is the dodge)
       if (!ui && I.hit('Space') && this.grounded && !this.swimming) {
-        this.vel.y = G.cheats.superJump ? 17 : 6.6;
-        this.grounded = false;
-        if (G.audio) G.audio.jump();
+        if (w.melee && hs.fightW > 0.5) this.startDodge(dx, dz, dl);
+        else {
+          this.vel.y = G.cheats.superJump ? 17 : 6.6;
+          this.grounded = false;
+          if (G.audio) G.audio.jump();
+        }
       }
       if (!ui && I.hit('KeyF')) {
         const v = this.findEnterable();
@@ -415,8 +427,14 @@ export class Player extends Actor {
         for (const ww of WEAPONS) if (I.hit('Digit' + ww.key) && this.inv.has(ww.id)) this.equip(ww.id);
         if (I.wheel) this.cycleWeapon(I.wheel > 0 ? 1 : -1);
         if (I.hit('KeyR')) this.reload();
-        if (this.meleeQ) { this.meleeQ.t -= dt; if (this.meleeQ.t <= 0) { const q = this.meleeQ; this.meleeQ = null; this.meleeHit(q.w); } }
+        if (this.meleeQ) { this.meleeQ.t -= dt; if (this.meleeQ.t <= 0) { const q = this.meleeQ; this.meleeQ = null; this.meleeHit(q.w, q.counter); } }
         this.handleFire(dt, I);
+      }
+      // fists: what the right button and Space do now (until they've been used a few times), and the counter
+      if (G.hud && w.melee && !G.hud.actionPrompt) {
+        const tips = this.defTips;
+        if (this.counterT > 0 && tips.counter < 4) G.hud.actionPrompt = '<span class="kc">클릭</span> 반격!';
+        else if (guardUp && (tips.block < 2 || tips.dodge < 2)) G.hud.actionPrompt = '<span class="kc">우클릭</span> 막기 &nbsp; <span class="kc">Space</span> 피하기 (A·D로 방향)';
       }
     }
     this.stats.distance += this.speedNow * dt;
@@ -427,13 +445,87 @@ export class Player extends Actor {
       // aiming or squared up, the body keeps facing forward and the legs strafe / back-pedal
       moveYaw: (this.aiming || guardUp) && !this.swimming ? wrapAngle(Math.atan2(this.vel.x, this.vel.z) - this.heading) : undefined,
       // the gun in hand (its shape tells the left hand where to go) and the reload under way
-      gun: this.gun && this.gun.visible !== false && !this.swimming ? this.gun : null,
+      gun: this.gun && this.gun.visible !== false && !this.swimming ? this.gun : null, block: this.blocking,
       reload: this.reloadT > 0 ? this.reloadP || 0 : undefined, reloadKind: this.reloadKind,
     });
     this.updateGunParts(dt);
     if (this.gun) this.gun.visible = !this.swimming && !this.isDown;
     this.syncMesh();
     if (G.fx && !this.swimming) G.fx.charBlob(this.pos.x, this.pos.y, this.pos.z, 0.9 + this.lie * 0.8);
+  }
+
+  // ---------------- fists: defence ----------------
+  // Hold the right button to block: the arms come up into a shell, a blow on it does next to nothing, and one
+  // taken just as the guard came up (a parry) knocks the attacker back and opens a counter. Space in the fight
+  // stance slips the way you push (or sways back with no push), and a punch slipped that way opens a counter too.
+  // The counter is the next click: a heavy shot they can't read, thrown with the world slowed for a beat.
+  updateDefence(dt, I, ui, w) {
+    const hs = this.human.s;
+    this.dodgeCd = Math.max(0, (this.dodgeCd || 0) - dt);
+    this.counterT = Math.max(0, (this.counterT || 0) - dt);
+    const want = !!w.melee && !ui && I.mb[2] && !this.swimming && !this.isDown && !this.getup && this.grounded && !this.dodge && hs.punch < 0;
+    // (a guard flicked up again straight after dropping it doesn't count as freshly raised: no parry by spamming)
+    if (want && !this.blocking) { this.blockStart = G.time - (G.time - (this.blockEnd ?? -9) < 0.3 ? 1 : 0); this.defTips.block++; }
+    if (!want && this.blocking) this.blockEnd = G.time;
+    this.blocking = want;
+    if (want) { hs.fightT = Math.max(hs.fightT, 0.8); if (!this.meleeLock) this.meleeLock = this.findMeleeTarget(); }
+    const q = this.dodge;
+    if (q) {
+      q.t += dt;
+      // a short step goes with it: back, out of reach, for a sway; a little to the side for a slip
+      const k = smoothstep(0.03, 0.2, q.t), step = (k - q.k) * (q.kind === 'sway' ? 0.16 : 0.1);
+      q.k = k;
+      const h = this.heading, s = q.kind === 'slipL' ? 1 : -1;
+      if (step > 0) {
+        if (q.kind === 'sway') this.moveSafe(-Math.sin(h) * step, -Math.cos(h) * step);
+        else this.moveSafe(Math.cos(h) * step * s, -Math.sin(h) * step * s);
+      }
+      if (q.t >= q.dur || this.isDown) this.dodge = null;
+    }
+  }
+  startDodge(dx, dz, dl) {
+    const hs = this.human.s;
+    if (this.dodge || this.dodgeCd > 0 || hs.punch >= 0) return;
+    // which way: the push on the keys, against the way the body faces (no push, or straight back: a sway)
+    const h = this.heading, side = dl > 0 ? dx * Math.cos(h) - dz * Math.sin(h) : 0;
+    const kind = side > 0.45 ? 'slipL' : side < -0.45 ? 'slipR' : 'sway';
+    const dur = this.human.dodge(kind);
+    this.dodge = { kind, t: 0, k: 0, dur };
+    this.dodgeCd = dur + 0.12;
+    this.blocking = false;
+    this.defTips.dodge++;
+  }
+  // the moment a punch can go past: the head is already moving, not yet back
+  evading() { return !!this.dodge && this.dodge.t > 0.02 && this.dodge.t < 0.34; }
+  blockingFrom(p) { return !!this.blocking && Math.abs(wrapAngle(Math.atan2(p.x - this.pos.x, p.z - this.pos.z) - this.heading)) < 1.25; }
+  // an attacker's punch went past
+  onEvade(by) {
+    if (G.audio) G.audio.whoosh(this.pos.x, this.pos.y + 1.55, this.pos.z);
+    this.openCounter(by, this.dodge && this.dodge.kind === 'slipR' ? 'hook' : 'cross');
+  }
+  // a punch taken on the guard: the arms knock back into the face, a step back; a parry rocks the attacker
+  onBlock(by, B) {
+    const perfect = G.time - (this.blockStart ?? -9) < 0.25;
+    if (!G.cheats.god && !perfect) { this.health = Math.max(1, this.health - 1.5); this.lastDamage = G.time; }
+    this.human.blockHit(B.pow * (perfect ? 0.7 : 1));
+    const fx = Math.sin(by.heading), fz = Math.cos(by.heading);
+    this.vel.x += fx * 0.9; this.vel.z += fz * 0.9;
+    if (G.audio) G.audio.impact(perfect ? 0.32 : 0.22, this.pos.x, this.pos.y + 1.4, this.pos.z, 'body');
+    if (G.cam) G.cam.shake(0.05);
+    if (perfect) { if (by.stagger) by.stagger('jab', -fx, -fz); this.openCounter(by, 'upper'); }
+  }
+  openCounter(by, kind) {
+    this.counterT = 0.8; this.counterOn = by; this.counterKind = kind;
+    G.fightSlow = 0.3; G.fightSlowK = 0.35;
+    if (by && !by.dead) this.meleeLock = by;
+  }
+  // how a knockout punch puts them down: a hook turns them round on the way, an uppercut (or any big one, now and
+  // then) switches the lights off - a limp drop - otherwise they topple over backwards
+  koFall(kind) {
+    const r = Math.random();
+    if (kind === 'hook') return { kind: r < 0.3 ? 'ko' : 'spin', spin: BLOW.hook.side * (2.2 + Math.random() * 1.6) };
+    if (kind === 'upper') return { kind: r < 0.55 ? 'ko' : 'hit' };
+    return { kind: r < 0.25 ? 'ko' : 'hit', spin: (Math.random() - 0.5) * 1.2 };
   }
 
   // ---------------- looting bodies ----------------
@@ -599,19 +691,24 @@ export class Player extends Actor {
     if (!trigger || this.cooldown > 0 || this.swimming) return;
     this.cooldown = 1 / w.rate;
     if (w.melee) {
-      // the hit lands when the fist reaches full extension (game time, so slow motion / pause stay in sync)
-      const hitIn = this.human.punch();
+      // the hit lands when the fist reaches full extension (game time, so slow motion / pause stay in sync); in the
+      // counter window after a slip or a parry the click is the counter (the punch the opening calls for)
+      const co = this.counterOn, counter = this.counterT > 0 && co && !co.dead && !co.isDown && !co.removed;
+      const hitIn = this.human.punch(counter ? this.counterKind : undefined);
       if (hitIn < 0) { this.cooldown = 0.04; return; }
       this.punchBuf = 0;
       if (G.audio) G.audio.whoosh(this.pos.x, this.pos.y + 1.4, this.pos.z);
-      this.meleeQ = { t: hitIn, w };
+      this.meleeQ = { t: hitIn, w, counter };
+      if (counter) { this.counterT = 0; this.defTips.counter++; G.fightSlow = hitIn / 0.55 + 0.08; G.fightSlowK = 0.55; }
       // square up to whoever is in front and, if they are just out of reach, step in so the fist arrives as the
       // gap closes (not after: the blow then rocks them back on their own)
-      const t = this.meleeLock = this.findMeleeTarget();
+      const t = this.meleeLock = counter ? co : this.findMeleeTarget();
       const d = t ? Math.hypot(t.pos.x - this.pos.x, t.pos.z - this.pos.z) : 0;
       const reach = this.lungeR = (BLOW[this.human.s.punchKind] || BLOW.jab).reach;
       this.lungeT = hitIn;
       this.lungeV = t && d < 1.85 ? clamp((d - reach) / Math.max(0.06, hitIn), 0, 7) : 0;
+      // a fighter squared up to you may read it coming: get the guard up, or slip it (never a counter)
+      if (t && !counter && d < 2.2 && t.onIncoming) t.onIncoming(this, hitIn, this.human.s.punchKind);
       return;
     }
     const inClip = this.inv.clip[w.id] || 0;
@@ -684,7 +781,7 @@ export class Player extends Actor {
     return t;
   }
 
-  meleeHit(w) {
+  meleeHit(w, counter = false) {
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     let best = null, bd = 99;
     for (const a of G.chars) {
@@ -701,21 +798,40 @@ export class Player extends Actor {
       // how the blow lands: a hook turns the head away, straights snap it back, an uppercut lifts it; heavier ones
       // rock harder
       const kind = this.human.s.punchKind, B = BLOW[kind] || BLOW.jab;
-      best.damage(w.dmg * B.dmg * (G.cheats.superJump ? 3 : 1), this, fx, fz);
-      if (best.human) best.human.hitReact(B.side, B.pow);
-      // down when worn out: a fresh opponent soaks a couple of blows, a hurt one goes over on a heavy punch
+      // read in time (not a counter): slipped - a miss, and they come straight back at you - or taken on the guard,
+      // which does next to nothing
+      if (!counter && best.evading && best.evading()) {
+        if (G.audio) G.audio.whoosh(best.pos.x, best.pos.y + 1.5, best.pos.z);
+        if (best.onEvaded) best.onEvaded(this);
+        return;
+      }
+      if (!counter && best.blockingFrom && best.blockingFrom(this.pos)) {
+        best.health = Math.max(1, best.health - w.dmg * B.dmg * 0.12);
+        if (best.human) best.human.blockHit(B.pow);
+        G.hitStop = 0.03;
+        if (G.audio) G.audio.impact(0.25, best.pos.x, best.pos.y + 1.4, best.pos.z, 'body');
+        G.cam.shake(0.05);
+        if (best.onBlocked) best.onBlocked(this, kind);
+        if (G.police) G.police.crime(best.isCop ? 'hitcop' : 'assault', best.pos.x, best.pos.z);
+        return;
+      }
+      best.damage(w.dmg * B.dmg * (counter ? 2.3 : 1) * (G.cheats.superJump ? 3 : 1), this, fx, fz);
+      if (best.human) best.human.hitReact(B.side, B.pow * (counter ? 1.35 : 1));
+      // down when worn out: a fresh opponent soaks a couple of blows, a hurt one goes over on a heavy punch (a
+      // clean counter drops most people); each knockout goes down its own way
       const hurt = best.health / (best.maxHealth || 100);
-      const down = best.health < 35 || (hurt < 0.6 && Math.random() < B.ko) || G.cheats.superJump;
-      if (down) best.knock(fx * 3.6, 1.8, fz * 3.6, 0, this);
+      const down = best.health < 35 || (hurt < 0.6 && Math.random() < B.ko) || G.cheats.superJump || (counter && (hurt < 0.8 || Math.random() < 0.45));
+      const kb = counter ? 4.4 : 3.6;
+      if (down) best.knock(fx * kb, kind === 'upper' ? 2.5 : 1.8, fz * kb, 0, this, this.koFall(kind));
       else if (!best.isPlayer) best.stagger(kind, fx, fz);
       // a few frames of hit-stop sell the impact
-      G.hitStop = B.stop;
+      G.hitStop = B.stop * (counter ? 1.9 : 1);
       if (G.audio) G.audio.punch(best.pos.x, best.pos.z);
       if (best.onPunched && !best.isCop && !best.isThug && !best.storyId) best.onPunched(this);
       else if (best.onShot) best.onShot(this);
       if (best.say && (best.isCop || best.state !== 'fight')) best.say(best.isCop ? 'copFreeze' : 'punched', { priority: 2, cooldown: 5000 });
       if (G.police) G.police.crime(best.isCop ? 'hitcop' : 'assault', best.pos.x, best.pos.z);
-      G.cam.shake(B.shake);
+      G.cam.shake(B.shake * (counter ? 1.6 : 1));
       return;
     }
     // punch cars

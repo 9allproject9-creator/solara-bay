@@ -173,7 +173,10 @@ function frameInner() {
   // hit-stop: a punch that connects freezes the action for a few frames
   let hs = 1;
   if (G.hitStop > 0) { G.hitStop -= raw; hs = 0.12; }
-  const dt = sim ? Math.min(raw, 0.05) * G.timeScale * G.slowmo * hs * (G.mcSlow || 1) * (G.wheelSlow || 1) : 0;
+  // a punch slipped or parried (and the counter after it) slows the world for a moment, easing back (real time)
+  let fs = 1;
+  if (G.fightSlow > 0) { G.fightSlow -= raw; fs = 1 - (1 - (G.fightSlowK || 0.35)) * Math.min(1, Math.max(0, G.fightSlow) / 0.12); }
+  const dt = sim ? Math.min(raw, 0.05) * G.timeScale * G.slowmo * hs * fs * (G.mcSlow || 1) * (G.wheelSlow || 1) : 0;
   G.dt = dt;
   G.simTime += dt;
 

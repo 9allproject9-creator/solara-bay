@@ -1163,11 +1163,12 @@ var CAR_GRAVITY = 14;
 var CONTROLS = [
   [["W", "A", "S", "D"], "이동 / 운전"],
   [["Shift"], "전력질주 · 차량 부스트(치트)"],
-  [["Space"], "점프 · 핸드브레이크 · 컷신 대사 넘기기"],
+  [["Space"], "점프 (주먹 싸움 중엔 피하기) · 핸드브레이크 · 컷신 대사 넘기기"],
   [["F"], "차량 타기 / 내리기 (빼앗기)"],
   [["E"], "가게 메뉴 · 엘리베이터(스카이 타워 · 화물선) · 시체 주머니 뒤지기"],
   [["우클릭"], "가게 직원에게 총 겨누면 강도 · 행인은 손들고 도망"],
-  [["마우스"], "시점 · 좌클릭 공격 · 우클릭 조준"],
+  [["마우스"], "시점 · 좌클릭 공격 · 우클릭 조준 (주먹일 땐 막기)"],
+  [["우클릭", "Space"], "주먹 싸움: 우클릭 누르고 막기 · Space 피하기 (A·D로 방향) · 맞기 직전에 막거나 피하면 좌클릭 반격"],
   [["Tab"], "누르고 있으면 무기 휠 (마우스로 고르고 떼면 선택)"],
   [["1", "–", "0"], "무기 선택 (휠도 가능) · 9 경기관총 · 0 미니건"],
   [["R"], "재장전 · 차 안에서 라디오 변경 · 스토리 임무 다시 시도"],
@@ -7807,7 +7808,87 @@ function addMove(M, t, f, O) {
     }
   }
 }
-var _mo = { fwd: 0, dip: 0, heelL: 0, heelR: 0, yawL: 0, yawR: 0, hipYr: 0, chestY: 0, spineX: 0, headX: 0, headY: 0 };
+var _mo = { fwd: 0, dip: 0, heelL: 0, heelR: 0, yawL: 0, yawR: 0, hipYr: 0, chestY: 0, spineX: 0, headX: 0, headY: 0, spineZ: 0, shift: 0 };
+var BLOCK = {
+  uaLx: -0.79,
+  uaLz: -0.35,
+  uaLy: -0.26,
+  faLx: -0.3,
+  uaRx: -0.44,
+  uaRz: 0.35,
+  uaRy: -0.45,
+  faRx: 0,
+  headX: 0.12,
+  spineX: 0.06,
+  shLz: 0.18,
+  shRz: -0.08,
+  shLy: 0.2,
+  shRy: 0
+};
+var DODGE = {
+  // sway back: the weight rocks onto the back foot and the upper body leans away out of reach, eyes still up
+  sway: { dur: 0.46, fL: 0, fR: 0, keys: {
+    fwd: [[0.1, -0.09], [0.26, -0.09]],
+    dip: [[0.1, 0.015], [0.26, 0.015]],
+    spineX: [[0.1, -0.3], [0.26, -0.3]],
+    heelR: [[0.1, -0.3], [0.26, -0.3]],
+    heelL: [[0.1, 0.12], [0.26, 0.12]],
+    uaLx: [[0.1, -0.12], [0.26, -0.12]]
+  } },
+  // slips: the knees bend and the upper body dips to one side, the head moving ~20 cm off the line (the stance
+  // already carries the head a little right of centre, so the slip to the left goes further to clear it)
+  slipL: { dur: 0.42, fL: 0, fR: 0, keys: {
+    dip: [[0.09, 0.075], [0.22, 0.075]],
+    shift: [[0.09, 0.085], [0.22, 0.085]],
+    spineZ: [[0.09, -0.38], [0.22, -0.38]],
+    spineX: [[0.09, 0.07], [0.22, 0.07]],
+    hipYr: [[0.09, 0.12], [0.22, 0.12]],
+    heelL: [[0.09, -0.15], [0.22, -0.15]]
+  } },
+  slipR: { dur: 0.42, fL: 0, fR: 0, keys: {
+    dip: [[0.09, 0.075], [0.22, 0.075]],
+    shift: [[0.09, -0.06], [0.22, -0.06]],
+    spineZ: [[0.09, 0.3], [0.22, 0.3]],
+    spineX: [[0.09, 0.12], [0.22, 0.12]],
+    hipYr: [[0.09, -0.1], [0.22, -0.1]],
+    heelR: [[0.09, -0.2], [0.22, -0.2]]
+  } }
+};
+var LIE_BACK = [
+  // arms out to the sides, one knee a little up
+  { uaLx: 0.12, uaLz: 1.25, faLx: -0.35, uaRx: 0.1, uaRz: -1.05, faRx: -0.55, thL: -0.05, thR: -0.35, thLz: 0.16, thRz: -0.12, knL: 0.12, knR: 0.6, headY: 0.55, headX: -0.05 },
+  // one arm up by the head, the other across the belly, a knee up
+  { uaLx: 0.08, uaLz: 2.35, faLx: -1.1, uaRx: -0.45, uaRz: -0.3, uaRy: -0.4, faRx: -1.7, thL: -0.02, thR: -0.85, thLz: 0.1, thRz: -0.2, knL: 0.1, knR: 1.55, headY: -0.45, headZ: 0.1 },
+  // both arms flung up, legs apart
+  { uaLx: 0.1, uaLz: 2.1, faLx: -0.8, uaRx: 0.1, uaRz: -1.9, faRx: -0.6, thL: 0.02, thR: -0.05, thLz: 0.26, thRz: -0.24, knL: 0.08, knR: 0.18, headY: 0.25, headX: -0.15 },
+  // half on one side, knees bent over
+  { uaLx: -0.25, uaLz: 0.4, faLx: -1.25, uaRx: 0.15, uaRz: -0.7, faRx: -0.4, thL: -0.65, thR: -0.45, thLz: -0.05, thRz: -0.25, knL: 1.25, knR: 0.95, hipZ: 0.28, spineZ: 0.12, headY: -0.6 }
+];
+var LIE_FACE = [
+  // arms up by the head, face turned to the side
+  { uaLx: 0.05, uaLz: 2.2, faLx: -0.9, uaRx: 0.05, uaRz: -2.05, faRx: -1.1, thL: 0.02, thR: -0.04, thLz: 0.14, thRz: -0.1, knL: 0.15, knR: 0.25, headY: 0.95, headX: -0.2 },
+  // one arm along the side, the other bent up, a knee drawn up to the side
+  { uaLx: 0.3, uaLz: 0.22, faLx: -0.15, uaRx: 0.05, uaRz: -1.55, faRx: -1.5, thL: 0.05, thR: -0.55, thLz: 0.08, thRz: -0.65, knL: 0.1, knR: 1.35, headY: -0.95, headX: -0.15 },
+  // arms along the body, legs straight and apart
+  { uaLx: 0.35, uaLz: 0.3, faLx: -0.2, uaRx: 0.32, uaRz: -0.35, faRx: -0.25, thL: 0.03, thR: 0.03, thLz: 0.2, thRz: -0.18, knL: 0.08, knR: 0.12, headY: 0.85, headX: -0.25 }
+];
+var LIE_KEYS = ["thL", "thR", "thLz", "thRz", "knL", "knR", "uaLx", "uaLy", "uaLz", "faLx", "uaRx", "uaRy", "uaRz", "faRx", "spineX", "spineY", "spineZ", "headX", "headY", "headZ", "hipZ"];
+function mirrorPose(P2) {
+  const sw = (a, b, neg) => {
+    const t = P2[a];
+    P2[a] = neg ? -P2[b] : P2[b];
+    P2[b] = neg ? -t : t;
+  };
+  sw("thL", "thR");
+  sw("knL", "knR");
+  sw("uaLx", "uaRx");
+  sw("faLx", "faRx");
+  sw("thLz", "thRz", true);
+  sw("uaLz", "uaRz", true);
+  sw("uaLy", "uaRy", true);
+  for (const k of ["spineY", "spineZ", "headY", "headZ", "hipZ"]) P2[k] = -P2[k];
+}
+var FALL0 = { kind: "hit", dir: 1, pose: LIE_BACK[0], r1: 0.5, r2: 0.5 };
 function legSolve(px, py, pz, L4, yaw, out) {
   const D2 = Math.min(Math.hypot(px, py, pz), 2 * L4 * 0.9995);
   const kn = 2 * Math.acos(D2 / (2 * L4));
@@ -7946,7 +8027,20 @@ var Humanoid = class {
       rc: 0,
       rcV: 0,
       carryW: 0,
-      rlW: 0
+      rlW: 0,
+      blockW: 0,
+      bhP: 0,
+      bhV: 0,
+      dodgeKind: null,
+      dodgeT: 0,
+      fall: null,
+      fallT: 0,
+      landN: 0,
+      landT: 9,
+      lpP: 0,
+      lpV: 0,
+      apP: 0,
+      apV: 0
     };
     this.ikL = null;
     this.gunPose = null;
@@ -8007,18 +8101,58 @@ var Humanoid = class {
     else this.bones.head.scale.setScalar(v ? 1 : 1e-4);
   }
   // fists: each call throws the next punch of a jab - cross - hook - uppercut combination (back to the jab after a
-  // pause) and returns the delay until the fist lands (s), so the hit can be applied at the moment of impact
-  punch() {
+  // pause) and returns the delay until the fist lands (s), so the hit can be applied at the moment of impact.
+  // `force` throws that punch instead, outside the combination (a counter)
+  punch(force) {
     const s = this.s;
     if (s.punch >= 0 && s.punchT < MOVES[s.punchKind].hit + 0.05) return -1;
     if (s.punch >= 0) s.pp = { kind: s.punchKind, t: s.punchT };
-    s.combo = s.lastPunchT > 1.1 ? 0 : (s.combo + 1) % COMBO.length;
-    s.punchKind = COMBO[s.combo];
+    if (force && MOVES[force]) s.punchKind = force;
+    else {
+      s.combo = s.lastPunchT > 1.1 ? 0 : (s.combo + 1) % COMBO.length;
+      s.punchKind = COMBO[s.combo];
+    }
     s.punch = 0;
     s.punchT = 0;
     s.lastPunchT = 0;
     s.fightT = 2.2;
     return MOVES[s.punchKind].hit;
+  }
+  // a slip ('slipL' / 'slipR') or a sway back ('sway'); returns how long it lasts (s)
+  dodge(kind) {
+    const s = this.s, D2 = DODGE[kind] || DODGE.sway;
+    s.dodgeKind = DODGE[kind] ? kind : "sway";
+    s.dodgeT = 0;
+    s.fightT = Math.max(s.fightT, 1.6);
+    return D2.dur;
+  }
+  // a blow taken on the raised arms knocks them back into the face (a stiff spring)
+  blockHit(pow = 1) {
+    this.s.bhV += pow * 7;
+  }
+  // a fall begins (kind: 'hit' a topple, 'ko' a limp collapse, 'air' thrown, 'spin' turned round, 'limp' dead):
+  // how the limbs react on the way down and how the body ends up lying are picked fresh every time
+  beginFall(kind = "hit", dir = 1) {
+    const s = this.s, r = Math.random;
+    const set = dir > 0 ? LIE_BACK : LIE_FACE, base = set[Math.floor(r() * set.length)];
+    const P2 = {};
+    for (const k of LIE_KEYS) P2[k] = base[k] || 0;
+    if (r() < 0.5) mirrorPose(P2);
+    for (const k of LIE_KEYS) P2[k] += (r() - 0.5) * (k[0] === "u" || k[0] === "f" ? 0.26 : k[0] === "h" ? 0.3 : 0.14);
+    P2.ftL = (dir > 0 ? 0.3 : 0.85) + r() * 0.3;
+    P2.ftR = (dir > 0 ? 0.3 : 0.85) + r() * 0.3;
+    s.fall = { kind, dir, pose: P2, r1: r(), r2: r() };
+    s.fallT = 0;
+    s.landN = 0;
+    s.landT = 9;
+  }
+  // the body hit the ground (k 0..1): the head and limbs carry on into it and bounce back
+  landImpact(k = 1) {
+    const s = this.s;
+    s.lpV += 10 * k;
+    s.apV += 8 * k;
+    s.landN++;
+    s.landT = 0;
   }
   // side: which way the blow turns the head (+ to the character's left), pow: how hard (1 = solid punch)
   // the blow is an impulse into a stiff, damped spring (neck and spine): a quick snap, a small rebound, settled
@@ -8291,9 +8425,36 @@ var Humanoid = class {
           addMove(M, s.punchT, 1, O);
         }
       }
+      if (s.dodgeKind) {
+        const D2 = DODGE[s.dodgeKind];
+        s.dodgeT += dt;
+        if (s.dodgeT >= D2.dur) s.dodgeKind = null;
+        else addMove(D2, s.dodgeT, s.punch >= 0 ? 1 - smoothstep(0, 0.14, s.punchT) : 1, O);
+      }
       O.headY -= (O.hipYr + O.chestY) * 0.75;
       O.headX -= O.spineX * 0.8;
       for (const k in V2) if (O[k]) V2[k] += O[k] * w;
+      spineZ += O.spineZ * w;
+      headZ -= O.spineZ * 0.6 * w;
+      hipShift += O.shift * w;
+      s.blockW = damp(s.blockW, Pm.block && s.punch < 0 && !s.dodgeKind ? 1 : 0, 18, dt);
+      {
+        const h = Math.min(dt, 1 / 30);
+        s.bhV += (-324 * s.bhP - 16.2 * s.bhV) * h;
+        s.bhP += s.bhV * h;
+      }
+      if (s.blockW > 0.01 || Math.abs(s.bhP) > 1e-3) {
+        const bw = s.blockW * w, bp = s.bhP * w;
+        for (const k in BLOCK) V2[k] += BLOCK[k] * bw;
+        V2.uaLx += bp * 0.3;
+        V2.uaRx += bp * 0.3;
+        V2.faLx -= bp * 0.15;
+        V2.faRx -= bp * 0.15;
+        V2.headX -= bp * 0.2;
+        V2.spineX -= bp * 0.14;
+        O.dip += bp * 0.025;
+        O.dip += 0.03 * bw;
+      }
       const drift = Math.sin(s.t * 1.15 + s.downSeed * 6) * still;
       V2.hipYr += drift * 0.035;
       ({ uaLx, uaLy, uaLz, faLx, uaRx, uaRy, uaRz, faRx, hipYr, chestY, chestX, spineX, headX, headY, shLy, shRy, shLz, shRz } = V2);
@@ -8613,33 +8774,130 @@ var Humanoid = class {
       spineX = lerp(spineX, 0.65, w);
       hipY = lerp(hipY, 0.46, w);
     }
+    {
+      const h = Math.min(dt, 1 / 30);
+      s.lpV += (-256 * s.lpP - 10.2 * s.lpV) * h;
+      s.lpP += s.lpV * h;
+      s.apV += (-100 * s.apP - 5.6 * s.apV) * h;
+      s.apP += s.apV * h;
+    }
     if (s.downW > 0.01) {
-      const w = s.downW, q = s.downSeed;
-      const fold = Math.sin(clamp(Pm.lie || 0, 0, 1) * Math.PI) * w;
-      if (fold > 0.01) {
-        knL += 0.9 * fold;
-        knR += 0.7 * fold;
-        thL -= 0.5 * fold;
-        thR -= 0.35 * fold;
-        spineX += 0.35 * fold;
-      }
-      thL = lerp(thL, 0.1 + q * 0.3, w);
-      thR = lerp(thR, -0.2 - q * 0.6, w);
-      thLz = lerp(thLz, 0.15, w);
-      thRz = lerp(thRz, -0.2, w);
-      knL = lerp(knL, 0.25 + q * 0.4, w);
-      knR = lerp(knR, 0.15 + (1 - q) * 1.1, w);
-      uaLx = lerp(uaLx, -0.2 - q * 0.9, w);
-      uaRx = lerp(uaRx, 0.15 + (1 - q) * 0.35, w);
-      uaLz = lerp(uaLz, 0.3 + q * 0.95, w);
-      uaRz = lerp(uaRz, -0.2 - (1 - q) * 0.75, w);
-      faLx = lerp(faLx, -0.5 - q * 1, w);
-      faRx = lerp(faRx, -0.25 - (1 - q) * 0.9, w);
-      spineX = lerp(spineX, 0, w);
-      headY = lerp(headY, (q - 0.5) * 1.2, w);
-      headX = lerp(headX, 0, w);
+      const w = s.downW, F = s.fall || FALL0, P2 = F.pose, lie = clamp(Pm.lie || 0, 0, 1), dsg = F.dir > 0 ? 1 : -1;
+      s.fallT += dt;
+      s.landT += dt;
+      thL = lerp(thL, P2.thL, w);
+      thR = lerp(thR, P2.thR, w);
+      thLz = lerp(thLz, P2.thLz, w);
+      thRz = lerp(thRz, P2.thRz, w);
+      knL = lerp(knL, P2.knL, w);
+      knR = lerp(knR, P2.knR, w);
+      ftL = lerp(ftL, P2.ftL, w);
+      ftR = lerp(ftR, P2.ftR, w);
+      uaLx = lerp(uaLx, P2.uaLx, w);
+      uaLy = lerp(uaLy, P2.uaLy, w);
+      uaLz = lerp(uaLz, P2.uaLz, w);
+      faLx = lerp(faLx, P2.faLx, w);
+      uaRx = lerp(uaRx, P2.uaRx, w);
+      uaRy = lerp(uaRy, P2.uaRy, w);
+      uaRz = lerp(uaRz, P2.uaRz, w);
+      faRx = lerp(faRx, P2.faRx, w);
+      spineX = lerp(spineX, P2.spineX, w);
+      spineY = lerp(spineY, P2.spineY, w);
+      spineZ = lerp(spineZ, P2.spineZ, w);
+      headX = lerp(headX, P2.headX, w);
+      headY = lerp(headY, P2.headY, w);
+      headZ = lerp(headZ, P2.headZ, w);
       hipYr = lerp(hipYr, 0, w);
-      hipZ = lerp(hipZ, 0, w);
+      hipZ = lerp(hipZ, P2.hipZ, w);
+      chestX = lerp(chestX, 0, w);
+      chestY = lerp(chestY, 0, w);
+      shLy = lerp(shLy, 0, w);
+      shRy = lerp(shRy, 0, w);
+      shLz = lerp(shLz, 0, w);
+      shRz = lerp(shRz, 0, w);
+      const g = (1 - smoothstep(0.72, 1, lie)) * w * (s.landN ? Math.max(0, 1 - s.landT * 4) : 1);
+      if (g > 0.01) {
+        const mid = Math.sin(lie * Math.PI);
+        if (F.kind === "ko" || F.kind === "limp") {
+          knL = lerp(knL, 1.35, g);
+          knR = lerp(knR, 1.1, g);
+          thL = lerp(thL, -0.75, g);
+          thR = lerp(thR, -0.6, g);
+          uaLx = lerp(uaLx, 0.05, g);
+          uaRx = lerp(uaRx, 0.1, g);
+          uaLz = lerp(uaLz, 0.2, g);
+          uaRz = lerp(uaRz, -0.15, g);
+          faLx = lerp(faLx, -0.35, g);
+          faRx = lerp(faRx, -0.3, g);
+          uaLy = lerp(uaLy, 0, g);
+          uaRy = lerp(uaRy, 0, g);
+          headX = lerp(headX, F.r1 < 0.5 ? 0.55 : -0.35, g);
+          headY = lerp(headY, (F.r2 - 0.5) * 0.9, g);
+          spineX = lerp(spineX, 0.25 * dsg, g);
+        } else if (F.kind === "air") {
+          const t = s.fallT;
+          uaLx = lerp(uaLx, -0.9 + Math.sin(t * 9) * 0.7, g);
+          uaRx = lerp(uaRx, -0.7 + Math.sin(t * 9 + 2.1) * 0.7, g);
+          uaLz = lerp(uaLz, 1.1, g);
+          uaRz = lerp(uaRz, -1, g);
+          faLx = lerp(faLx, -0.6, g);
+          faRx = lerp(faRx, -0.7, g);
+          thL = lerp(thL, -0.35 + Math.sin(t * 8 + 1) * 0.45, g);
+          thR = lerp(thR, -0.15 + Math.sin(t * 8 + 3.3) * 0.45, g);
+          knL = lerp(knL, 0.7, g);
+          knR = lerp(knR, 0.5, g);
+          headX = lerp(headX, -0.25, g);
+        } else if (dsg > 0) {
+          knL = lerp(knL, 0.25 + 0.75 * mid, g);
+          knR = lerp(knR, 0.2 + 0.6 * mid, g);
+          thL = lerp(thL, -0.15 - 0.4 * mid, g);
+          thR = lerp(thR, -0.1 - 0.3 * mid, g);
+          uaLx = lerp(uaLx, -1, g);
+          uaRx = lerp(uaRx, -0.85, g);
+          uaLz = lerp(uaLz, F.kind === "spin" ? 1.4 : 0.75, g);
+          uaRz = lerp(uaRz, F.kind === "spin" ? -1.3 : -0.7, g);
+          faLx = lerp(faLx, -0.7, g);
+          faRx = lerp(faRx, -0.6, g);
+          uaLy = lerp(uaLy, 0, g);
+          uaRy = lerp(uaRy, 0, g);
+          headX = lerp(headX, 0.45, g);
+          spineX = lerp(spineX, 0.35, g);
+        } else {
+          knL = lerp(knL, 0.2 + 0.5 * mid, g);
+          knR = lerp(knR, 0.15 + 0.4 * mid, g);
+          thL = lerp(thL, -0.1 - 0.25 * mid, g);
+          thR = lerp(thR, -0.05 - 0.2 * mid, g);
+          uaLx = lerp(uaLx, -1.45, g);
+          uaRx = lerp(uaRx, -1.35, g);
+          uaLz = lerp(uaLz, F.kind === "spin" ? 1.1 : 0.35, g);
+          uaRz = lerp(uaRz, F.kind === "spin" ? -1 : -0.35, g);
+          faLx = lerp(faLx, -0.3, g);
+          faRx = lerp(faRx, -0.25, g);
+          uaLy = lerp(uaLy, 0, g);
+          uaRy = lerp(uaRy, 0, g);
+          headX = lerp(headX, -0.35, g);
+          spineX = lerp(spineX, -0.15, g);
+        }
+      }
+      {
+        const L4 = (this.baseHipY - 0.1) / 2;
+        const fold = L4 * (2 - Math.cos(thL) - Math.cos(thL + knL) + 2 - Math.cos(thR) - Math.cos(thR + knR)) / 2;
+        hipY -= fold * (1 - smoothstep(0.55, 1, lie)) * w;
+      }
+      const lp = s.lpP * w, ap = s.apP * w;
+      headX -= lp * 0.5 * dsg;
+      spineX -= lp * 0.12 * dsg;
+      chestX -= lp * 0.08 * dsg;
+      uaLx += ap * 0.55 * dsg;
+      uaRx += ap * 0.5 * dsg;
+      uaLz += ap * 0.3;
+      uaRz -= ap * 0.3;
+      faLx -= ap * 0.2;
+      faRx -= ap * 0.2;
+      thL += ap * 0.32 * dsg;
+      thR += ap * 0.28 * dsg;
+      knL += Math.abs(ap) * 0.25;
+      knR += Math.abs(ap) * 0.2;
     }
     s.hitT += dt;
     {
@@ -8757,10 +9015,11 @@ var Humanoid = class {
     if (this.real && this.root.visible) this.real.update(dt, Pm, s, this);
   }
 };
-Humanoid.FIGHT = { STANCE, FEET, MOVES };
+Humanoid.FIGHT = { STANCE, FEET, MOVES, BLOCK, DODGE, LIE_BACK, LIE_FACE };
 
 // src/actors/actor.js
 var _mh = {};
+var HALF_PI = Math.PI / 2;
 var Actor = class {
   constructor(human) {
     this.human = human;
@@ -8787,14 +9046,47 @@ var Actor = class {
   get isDown() {
     return this.downT > 0 || this.dead;
   }
-  knock(vx, vy, vz, dmg = 0, by = null) {
+  // opt: { kind: 'hit' | 'ko' | 'air' | 'spin', spin: turn rate in the air (rad/s) }
+  knock(vx, vy, vz, dmg = 0, by = null, opt = null) {
     if (this.vehicle) return;
+    const going = this.fall && this.lie > 0.05;
     this.vel.set(vx, vy, vz);
     this.grounded = false;
     this.downT = Math.max(this.downT, 2.2 + Math.random());
-    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
-    this.lieDir = vx * fx + vz * fz > 0 ? -1 : 1;
+    if (!going) {
+      const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+      this.lieDir = vx * fx + vz * fz > 0 ? -1 : 1;
+      this.startFall(vx, vy, vz, opt && opt.kind);
+    }
+    if (opt && opt.spin) this.fall.spin = opt.spin;
+    else if (!going && vy > 3.2) this.fall.spin = (Math.random() - 0.5) * 5;
     if (dmg > 0) this.damage(dmg, by, vx, vz);
+  }
+  // a fall: the body topples over its feet - slowly at first, faster the further it leans (gravity) - hits the
+  // ground, bounces a little and settles; in the air it turns at the rate the blow gave it. a = angle over (0
+  // upright .. pi/2 flat), v = its rate, e = how much it bounces back
+  startFall(vx = 0, vy = 0, vz = 0, kind) {
+    const hs = Math.hypot(vx, vz);
+    if (!kind) kind = vy > 3.2 ? "air" : "hit";
+    const limp = kind === "ko" || kind === "limp";
+    this.fall = {
+      a: this.lie * HALF_PI,
+      v: limp ? 1 + Math.random() * 0.5 + Math.min(1.5, hs * 0.25) : 0.6 + Math.min(4.5, hs * 0.6),
+      spin: 0,
+      e: 0.2 + Math.random() * 0.15,
+      n: 0,
+      cd: 0
+    };
+    if (this.human && this.human.beginFall) this.human.beginFall(kind, this.lieDir);
+  }
+  // the body hits the ground (k 0..1): a thud, and the limbs and head carry on into it and bounce
+  landHit(k) {
+    const F = this.fall;
+    if (!F || F.cd > 0) return;
+    F.cd = 0.12;
+    if (this.human && this.human.landImpact) this.human.landImpact(k);
+    if (G.audio && k > 0.15) G.audio.impact(Math.min(1, k * 0.9), this.pos.x, this.pos.y + 0.3, this.pos.z, "body");
+    if (this.isPlayer && G.cam && k > 0.3) G.cam.shake(0.1 + k * 0.2);
   }
   // rocked by a punch thrown along (fx, fz): carried back a step - a hook knocks the body round to the side -
   // and the momentum dies away over the stagger (the legs walk it out backwards)
@@ -8822,6 +9114,10 @@ var Actor = class {
     }
     this.health -= amount;
     this.lastHitBy = by;
+    if (dx || dz) {
+      this.hitDx = dx;
+      this.hitDz = dz;
+    }
     this.human.hitReact(0, 0.6);
     if (this.health <= 0) {
       this.health = 0;
@@ -8876,6 +9172,7 @@ var Actor = class {
     this.pos.z = hz;
     this.lie = 0;
     this.fitT = 0;
+    this.fall = null;
     this.vel.set(0, 0, 0);
     this.human.s.downW = 0;
     this.human.s.getDir = this.lieDir;
@@ -8905,7 +9202,15 @@ var Actor = class {
         this.getup = null;
         if (this.human && this.human.s.act === "getup") this.human.s.act = null;
         this.lie = Math.max(this.lie, 0.35);
+        if (this.fall) this.fall.a = this.lie * HALF_PI;
       }
+      if (!this.fall) {
+        const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+        if (this.hitDx || this.hitDz) this.lieDir = this.hitDx * fx + this.hitDz * fz > 0 ? -1 : 1;
+        this.startFall(0, 0, 0, this.dead && Math.random() < 0.6 ? "limp" : "hit");
+      }
+      const F = this.fall;
+      F.cd = Math.max(0, F.cd - dt);
       const gy = Math.max(groundHeight(p.x, p.z), G.world.statics.floorAt(p.x, p.z, p.y));
       this.vel.y -= GRAVITY * dt * lowG;
       if (this.grounded) {
@@ -8921,12 +9226,30 @@ var Actor = class {
         this.vel.z *= 0.3;
       }
       if (p.y <= gy) {
+        if (!this.grounded && this.vel.y < -2 && F.a > 1) this.landHit(Math.min(1, -this.vel.y / 10));
         p.y = gy;
         if (this.vel.y < -3) this.vel.y *= -0.25;
         else this.vel.y = 0;
         this.grounded = true;
       }
-      this.lie = Math.min(1, this.lie + dt * 3.2);
+      if (F.a < HALF_PI || F.v < 0) {
+        if (this.grounded) F.v += 11 * Math.sin(Math.max(0.12, F.a)) * dt;
+        F.a += F.v * dt;
+        if (F.a >= HALF_PI) {
+          F.a = HALF_PI;
+          if (this.grounded && F.v > 1.3 && F.n < 3) {
+            this.landHit(Math.min(1, F.v / 6));
+            F.v = -F.v * F.e;
+            F.n++;
+          } else F.v = 0;
+        }
+      }
+      if (F.spin) {
+        this.heading += F.spin * dt;
+        F.spin *= Math.exp(-(this.grounded && F.a > 1.4 ? 7 : 0.5) * dt);
+        if (Math.abs(F.spin) < 0.05) F.spin = 0;
+      }
+      this.lie = F.a / HALF_PI;
       this.fitLyingBody();
       if (this.dead && !this.pooled && this.lie > 0.95 && this.grounded && G.fx) {
         this.pooled = true;
@@ -8946,7 +9269,10 @@ var Actor = class {
         dvz = 0;
       }
       this.lie = Math.max(0, this.lie - dt * 2.5);
-      if (this.lie <= 0) this.fitT = 0;
+      if (this.lie <= 0) {
+        this.fitT = 0;
+        this.fall = null;
+      }
       const a = this.grounded ? accel : accel * 0.18;
       const k = Math.min(1, a * dt);
       this.vel.x += (dvx - this.vel.x) * k;
@@ -9016,7 +9342,15 @@ var Actor = class {
       const closing = vcx * nx + vcz * nz;
       if (closing > 4.5 && !this.isDown) {
         const sp = Math.hypot(v.vx, v.vz);
-        this.knock(v.vx * 0.9 + nx * 2, 2.5 + sp * 0.15, v.vz * 0.9 + nz * 2, sp * 5.5, v.driver === "player" ? "player" : v);
+        const tang = vcx * -nz + vcz * nx;
+        this.knock(
+          v.vx * 0.9 + nx * 2,
+          2.5 + sp * 0.15,
+          v.vz * 0.9 + nz * 2,
+          sp * 5.5,
+          v.driver === "player" ? "player" : v,
+          { kind: sp > 4.7 ? "air" : "hit", spin: clamp(tang * 0.35, -7, 7) + (Math.random() - 0.5) * 2 }
+        );
         v.vx *= 0.93;
         v.vz *= 0.93;
         if (G.audio) G.audio.impact(Math.min(1, sp / 20), p.x, p.y + 1, p.z, "body");
@@ -10456,6 +10790,51 @@ var Ped = class extends Actor {
     }
     this.resume();
   }
+  // the player's punch is on its way (lands in hitIn s): squared up in a fight, they may read it - the guard comes
+  // up in time, or they slip it. A jab is the hardest to see coming; a tough guy reads more of them
+  onIncoming(by, hitIn, kind) {
+    if (this.state !== "fight" || this.isDown || this.getup || this.dodgeK || this.human.s.punch >= 0) return;
+    if (this.blockT > 0) {
+      this.blockT = Math.max(this.blockT, 0.35);
+      return;
+    }
+    const sk = this.tough ? 1.4 : 1, r = Math.random();
+    if (this.staggerT > 0) {
+      if (this.flurryN >= 2 && G.time - this.flurryT < 1.6 && r < 0.45 * sk) {
+        this.staggerT = 0;
+        this.blockT = rand(0.6, 0.9);
+        this.flurryN = 0;
+      }
+      return;
+    }
+    const pDodge = hitIn > 0.12 ? 0.13 * sk : 0, pBlock = (kind === "jab" ? 0.2 : 0.32) * sk;
+    if (r < pDodge) {
+      this.dodgeK = pick(["slipL", "slipR", "sway"]);
+      this.dodgeT = 0;
+      this.dodgeMv = 0;
+      this.dodgeDur = this.human.dodge(this.dodgeK);
+    } else if (r < pDodge + pBlock) this.blockT = rand(0.55, 0.85);
+  }
+  // (rocked by a punch: counts the blows landing one after another)
+  stagger(kind, fx, fz) {
+    this.flurryN = (G.time - (this.flurryT ?? -9) < 1.6 ? this.flurryN : 0) + 1;
+    this.flurryT = G.time;
+    super.stagger(kind, fx, fz);
+  }
+  evading() {
+    return !!this.dodgeK && this.dodgeT > 0.02 && this.dodgeT < 0.34;
+  }
+  blockingFrom(p) {
+    return this.blockT > 0 && Math.abs(wrapAngle(Math.atan2(p.x - this.pos.x, p.z - this.pos.z) - this.heading)) < 1.25;
+  }
+  // slipped one or took it on the arms: straight back in with a punch of their own
+  onEvaded() {
+    this.punchCd = Math.min(this.punchCd, rand(0.05, 0.2));
+  }
+  onBlocked() {
+    this.blockT = Math.max(this.blockT, 0.3);
+    this.punchCd = Math.min(this.punchCd, rand(0.15, 0.4));
+  }
   // a punch on its way carries the puncher in to where it lands (as it does the player): the step closes the gap
   // as the fist arrives, instead of a blow thrown at the air from the circling distance
   lunge(dt, dx, dz, d, dvx, dvz, speed) {
@@ -10472,26 +10851,50 @@ var Ped = class extends Actor {
     const p = this.pos;
     this.punchCd = Math.max(0, this.punchCd - dt);
     this.stareCd = Math.max(0, this.stareCd - dt);
+    this.blockT = Math.max(0, (this.blockT || 0) - dt);
+    if (this.dodgeK) {
+      this.dodgeT += dt;
+      const k = smoothstep(0.03, 0.2, this.dodgeT), step = (k - this.dodgeMv) * (this.dodgeK === "sway" ? 0.16 : 0.1);
+      this.dodgeMv = k;
+      if (step > 0) {
+        const h = this.heading, s = this.dodgeK === "slipL" ? 1 : -1;
+        if (this.dodgeK === "sway") this.moveSafe(-Math.sin(h) * step, -Math.cos(h) * step);
+        else this.moveSafe(Math.cos(h) * step * s, -Math.sin(h) * step * s);
+      }
+      if (this.dodgeT >= this.dodgeDur) this.dodgeK = null;
+    }
     if (this.hitAt && (this.hitAt.t -= dt) <= 0) {
       const w = this.hitAt.who;
       this.hitAt = null;
-      if (w && !w.dead && !w.isDown && Math.hypot(w.pos.x - p.x, w.pos.z - p.z) < 1.8) {
+      const dd = w ? Math.hypot(w.pos.x - p.x, w.pos.z - p.z) : 99;
+      if (w && !w.dead && !w.isDown && dd < 2.1) {
         const k = this.human.s.punchKind, fx = Math.sin(this.heading), fz = Math.cos(this.heading);
         const B = BLOW[k] || BLOW.jab, side = B.side, pow = B.pow * 0.9;
         if (w === G.player) {
-          if (!w.vehicle) {
+          if (w.vehicle) {
+          } else if (w.evading && w.evading()) w.onEvade(this);
+          else if (dd >= 1.8) {
+          } else if (w.blockingFrom && w.blockingFrom(p)) w.onBlock(this, B);
+          else {
             w.damage(7, this, fx, fz);
             w.human.hitReact(side, pow);
             if (G.audio) G.audio.punch(w.pos.x, w.pos.z);
             if (G.cam) G.cam.shake(0.14);
           }
-        } else if (Math.random() < 0.72) {
+        } else if (dd < 1.8 && Math.random() < 0.72) {
           w.health = Math.max(1, w.health - rand(6, 11));
           w.human.hitReact(side, pow);
           w.stagger(k, fx, fz);
           if (G.audio) G.audio.punch(w.pos.x, w.pos.z);
           if (w.health < 45) {
-            w.knock(Math.sin(this.heading) * 2.4, 1.6, Math.cos(this.heading) * 2.4, 0, this);
+            w.knock(
+              Math.sin(this.heading) * 2.4,
+              1.6,
+              Math.cos(this.heading) * 2.4,
+              0,
+              this,
+              { kind: Math.random() < 0.35 ? "ko" : k === "hook" ? "spin" : "hit", spin: k === "hook" ? side * (2 + Math.random() * 1.5) : 0 }
+            );
             w.downT = rand(4.5, 6.5);
             if (this.scene && this.scene.onKO) this.scene.onKO(w, this);
           }
@@ -10762,12 +11165,22 @@ var Ped = class extends Actor {
           }
         }
         this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 10, dt);
-        if (d < 1.32 && this.punchCd <= 0) {
+        if (this.dodgeK) {
+          dvx = 0;
+          dvz = 0;
+          speed = 0;
+        } else if (this.blockT > 0) {
+          dvx *= 0.4;
+          dvz *= 0.4;
+          speed *= 0.4;
+        }
+        if (d < 1.32 && this.punchCd <= 0 && !this.dodgeK) {
           this.punchCd = rand(0.75, 1.35);
           const ht = this.human.punch();
           if (ht >= 0) {
             this.hitAt = { t: ht, who: pl };
             this.lungeT = ht;
+            this.blockT = 0;
           }
           if (G.audio && G.audio.vocal && Math.random() < 0.35) G.audio.vocal("effort", this.human.gender === "f", p.x, p.y + 1.6, p.z);
           if (Math.random() < 0.22) this.say("fightTaunt", { priority: 2, cooldown: 6e3 });
@@ -11177,6 +11590,7 @@ var Ped = class extends Actor {
           idleStyle: this.idleStyle,
           drunk: this.drunk,
           lie: this.lie,
+          block: this.blockT > 0 && !this.isDown,
           // squared up or rocked back: the legs go the way the body travels, not the way it faces
           moveYaw: this.staggerT > 0 || this.state === "fight" || this.state === "brawl" ? wrapAngle(Math.atan2(this.vel.x, this.vel.z) - this.heading) : void 0
         };
@@ -21041,7 +21455,7 @@ var Weapons = class {
       if (fx) fx.blood(h.x, h.y, h.z, dx, 0, dz, h.part === "head" ? 1.4 : 1);
       if (G.audio && G.audio.vocal && !a.isPlayer && !wasDead && h.part !== "head") G.audio.vocal(a.dead ? "death" : dmg * mult > 40 ? "painBig" : "pain", a.human && a.human.gender === "f", h.x, h.y, h.z);
       if (!a.dead && (dmg * mult > 60 || w && w.id === "shotgun" && Math.random() < 0.4)) a.knock(dx * 5, 2, dz * 5, 0, shooter);
-      if (a.dead && !wasDead) a.knock(dx * 4, 1.5, dz * 4, 0, shooter);
+      if (a.dead && !wasDead) a.knock(dx * 4, 1.5, dz * 4, 0, shooter, { kind: Math.random() < 0.6 ? "limp" : "hit" });
       if (a.onShot) a.onShot(shooter);
       if (shooter === G.player) {
         G.hud && G.hud.hitmark(a.dead);
@@ -23341,6 +23755,7 @@ var Player = class extends Actor {
     this.deadT = 0;
     this.stats = { kills: 0, stunts: 0, distance: 0 };
     this.voice = { gender: "m", pitch: 0.9, rate: 1.05, seed: 0.73, label: "나", id: "player" };
+    this.defTips = { block: 0, dodge: 0, counter: 0 };
     this.equip("fist");
   }
   get weapon() {
@@ -23382,9 +23797,11 @@ var Player = class extends Actor {
   }
   // invincible: shots, rockets and blasts no longer throw you around (at 6 stars the gunship kept you flying and
   // helpless); jumping out of a moving car still tumbles you
-  knock(vx, vy, vz, dmg = 0, by = null) {
+  knock(vx, vy, vz, dmg = 0, by = null, opt = null) {
     if (G.cheats.god && !this.bailing) return;
-    super.knock(vx, vy, vz, dmg, by);
+    this.dodge = null;
+    this.blocking = false;
+    super.knock(vx, vy, vz, dmg, by, opt);
   }
   damage(amount, by = null, dx = 0, dz = 0) {
     if (G.cheats.god) return;
@@ -23424,6 +23841,7 @@ var Player = class extends Actor {
     this.dead = false;
     this.downT = 0;
     this.lie = 0;
+    this.fall = null;
     this.state = "foot";
     const fee = Math.min(this.money, kind === "busted" ? 1e3 : 500);
     this.money -= fee;
@@ -23741,13 +24159,16 @@ var Player = class extends Actor {
     }
     const sprint = I.isDown("ShiftLeft") || I.isDown("ShiftRight");
     const w = this.weapon;
-    this.aiming = !ui && I.mb[2] && !this.swimming && !this.isDown;
+    this.aiming = !ui && I.mb[2] && !this.swimming && !this.isDown && !w.melee;
     const hs = this.human.s;
     if (sprint && dl > 0) hs.fightT = 0;
+    this.updateDefence(dt, I, ui, w);
     const guardUp = w.melee && hs.fightT > 0 && !this.swimming;
     let speed = this.swimming ? 2.3 : this.aiming ? 2.6 : sprint ? 7.4 : 4.6;
     if (hs.punch >= 0 && !this.swimming) speed = Math.min(speed, 1.5);
+    else if (this.blocking) speed = Math.min(speed, 1.7);
     else if (guardUp) speed = Math.min(speed, 2.6);
+    if (this.dodge) speed = 0;
     if (G.cheats.superJump && sprint) speed *= 1.25;
     this.physics(dt, dx * speed * (dl > 0 ? 1 : 0), dz * speed * (dl > 0 ? 1 : 0), this.isDown ? 0 : 14);
     const lock = this.updateMeleeLock(dt, guardUp);
@@ -23756,13 +24177,18 @@ var Player = class extends Actor {
         this.heading = dampAngle(this.heading, cam.yaw + Math.PI, 18, dt);
       } else if (lock) {
         this.heading = dampAngle(this.heading, Math.atan2(lock.pos.x - this.pos.x, lock.pos.z - this.pos.z), this.lungeT > 0 ? 22 : 12, dt);
-      } else if (dl > 0) {
+      } else if (this.blocking) {
+        this.heading = dampAngle(this.heading, cam.yaw + Math.PI, 12, dt);
+      } else if (dl > 0 && !this.dodge) {
         this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 11, dt);
       }
       if (!ui && I.hit("Space") && this.grounded && !this.swimming) {
-        this.vel.y = G.cheats.superJump ? 17 : 6.6;
-        this.grounded = false;
-        if (G.audio) G.audio.jump();
+        if (w.melee && hs.fightW > 0.5) this.startDodge(dx, dz, dl);
+        else {
+          this.vel.y = G.cheats.superJump ? 17 : 6.6;
+          this.grounded = false;
+          if (G.audio) G.audio.jump();
+        }
       }
       if (!ui && I.hit("KeyF")) {
         const v = this.findEnterable();
@@ -23782,10 +24208,15 @@ var Player = class extends Actor {
           if (this.meleeQ.t <= 0) {
             const q = this.meleeQ;
             this.meleeQ = null;
-            this.meleeHit(q.w);
+            this.meleeHit(q.w, q.counter);
           }
         }
         this.handleFire(dt, I);
+      }
+      if (G.hud && w.melee && !G.hud.actionPrompt) {
+        const tips = this.defTips;
+        if (this.counterT > 0 && tips.counter < 4) G.hud.actionPrompt = '<span class="kc">클릭</span> 반격!';
+        else if (guardUp && (tips.block < 2 || tips.dodge < 2)) G.hud.actionPrompt = '<span class="kc">우클릭</span> 막기 &nbsp; <span class="kc">Space</span> 피하기 (A·D로 방향)';
       }
     }
     this.stats.distance += this.speedNow * dt;
@@ -23804,6 +24235,7 @@ var Player = class extends Actor {
       moveYaw: (this.aiming || guardUp) && !this.swimming ? wrapAngle(Math.atan2(this.vel.x, this.vel.z) - this.heading) : void 0,
       // the gun in hand (its shape tells the left hand where to go) and the reload under way
       gun: this.gun && this.gun.visible !== false && !this.swimming ? this.gun : null,
+      block: this.blocking,
       reload: this.reloadT > 0 ? this.reloadP || 0 : void 0,
       reloadKind: this.reloadKind
     });
@@ -23811,6 +24243,96 @@ var Player = class extends Actor {
     if (this.gun) this.gun.visible = !this.swimming && !this.isDown;
     this.syncMesh();
     if (G.fx && !this.swimming) G.fx.charBlob(this.pos.x, this.pos.y, this.pos.z, 0.9 + this.lie * 0.8);
+  }
+  // ---------------- fists: defence ----------------
+  // Hold the right button to block: the arms come up into a shell, a blow on it does next to nothing, and one
+  // taken just as the guard came up (a parry) knocks the attacker back and opens a counter. Space in the fight
+  // stance slips the way you push (or sways back with no push), and a punch slipped that way opens a counter too.
+  // The counter is the next click: a heavy shot they can't read, thrown with the world slowed for a beat.
+  updateDefence(dt, I, ui, w) {
+    const hs = this.human.s;
+    this.dodgeCd = Math.max(0, (this.dodgeCd || 0) - dt);
+    this.counterT = Math.max(0, (this.counterT || 0) - dt);
+    const want = !!w.melee && !ui && I.mb[2] && !this.swimming && !this.isDown && !this.getup && this.grounded && !this.dodge && hs.punch < 0;
+    if (want && !this.blocking) {
+      this.blockStart = G.time - (G.time - (this.blockEnd ?? -9) < 0.3 ? 1 : 0);
+      this.defTips.block++;
+    }
+    if (!want && this.blocking) this.blockEnd = G.time;
+    this.blocking = want;
+    if (want) {
+      hs.fightT = Math.max(hs.fightT, 0.8);
+      if (!this.meleeLock) this.meleeLock = this.findMeleeTarget();
+    }
+    const q = this.dodge;
+    if (q) {
+      q.t += dt;
+      const k = smoothstep(0.03, 0.2, q.t), step = (k - q.k) * (q.kind === "sway" ? 0.16 : 0.1);
+      q.k = k;
+      const h = this.heading, s = q.kind === "slipL" ? 1 : -1;
+      if (step > 0) {
+        if (q.kind === "sway") this.moveSafe(-Math.sin(h) * step, -Math.cos(h) * step);
+        else this.moveSafe(Math.cos(h) * step * s, -Math.sin(h) * step * s);
+      }
+      if (q.t >= q.dur || this.isDown) this.dodge = null;
+    }
+  }
+  startDodge(dx, dz, dl) {
+    const hs = this.human.s;
+    if (this.dodge || this.dodgeCd > 0 || hs.punch >= 0) return;
+    const h = this.heading, side = dl > 0 ? dx * Math.cos(h) - dz * Math.sin(h) : 0;
+    const kind = side > 0.45 ? "slipL" : side < -0.45 ? "slipR" : "sway";
+    const dur = this.human.dodge(kind);
+    this.dodge = { kind, t: 0, k: 0, dur };
+    this.dodgeCd = dur + 0.12;
+    this.blocking = false;
+    this.defTips.dodge++;
+  }
+  // the moment a punch can go past: the head is already moving, not yet back
+  evading() {
+    return !!this.dodge && this.dodge.t > 0.02 && this.dodge.t < 0.34;
+  }
+  blockingFrom(p) {
+    return !!this.blocking && Math.abs(wrapAngle(Math.atan2(p.x - this.pos.x, p.z - this.pos.z) - this.heading)) < 1.25;
+  }
+  // an attacker's punch went past
+  onEvade(by) {
+    if (G.audio) G.audio.whoosh(this.pos.x, this.pos.y + 1.55, this.pos.z);
+    this.openCounter(by, this.dodge && this.dodge.kind === "slipR" ? "hook" : "cross");
+  }
+  // a punch taken on the guard: the arms knock back into the face, a step back; a parry rocks the attacker
+  onBlock(by, B) {
+    const perfect = G.time - (this.blockStart ?? -9) < 0.25;
+    if (!G.cheats.god && !perfect) {
+      this.health = Math.max(1, this.health - 1.5);
+      this.lastDamage = G.time;
+    }
+    this.human.blockHit(B.pow * (perfect ? 0.7 : 1));
+    const fx = Math.sin(by.heading), fz = Math.cos(by.heading);
+    this.vel.x += fx * 0.9;
+    this.vel.z += fz * 0.9;
+    if (G.audio) G.audio.impact(perfect ? 0.32 : 0.22, this.pos.x, this.pos.y + 1.4, this.pos.z, "body");
+    if (G.cam) G.cam.shake(0.05);
+    if (perfect) {
+      if (by.stagger) by.stagger("jab", -fx, -fz);
+      this.openCounter(by, "upper");
+    }
+  }
+  openCounter(by, kind) {
+    this.counterT = 0.8;
+    this.counterOn = by;
+    this.counterKind = kind;
+    G.fightSlow = 0.3;
+    G.fightSlowK = 0.35;
+    if (by && !by.dead) this.meleeLock = by;
+  }
+  // how a knockout punch puts them down: a hook turns them round on the way, an uppercut (or any big one, now and
+  // then) switches the lights off - a limp drop - otherwise they topple over backwards
+  koFall(kind) {
+    const r = Math.random();
+    if (kind === "hook") return { kind: r < 0.3 ? "ko" : "spin", spin: BLOW.hook.side * (2.2 + Math.random() * 1.6) };
+    if (kind === "upper") return { kind: r < 0.55 ? "ko" : "hit" };
+    return { kind: r < 0.25 ? "ko" : "hit", spin: (Math.random() - 0.5) * 1.2 };
   }
   // ---------------- looting bodies ----------------
   startLoot(body) {
@@ -24030,19 +24552,27 @@ var Player = class extends Actor {
     if (!trigger || this.cooldown > 0 || this.swimming) return;
     this.cooldown = 1 / w.rate;
     if (w.melee) {
-      const hitIn = this.human.punch();
+      const co = this.counterOn, counter2 = this.counterT > 0 && co && !co.dead && !co.isDown && !co.removed;
+      const hitIn = this.human.punch(counter2 ? this.counterKind : void 0);
       if (hitIn < 0) {
         this.cooldown = 0.04;
         return;
       }
       this.punchBuf = 0;
       if (G.audio) G.audio.whoosh(this.pos.x, this.pos.y + 1.4, this.pos.z);
-      this.meleeQ = { t: hitIn, w };
-      const t = this.meleeLock = this.findMeleeTarget();
+      this.meleeQ = { t: hitIn, w, counter: counter2 };
+      if (counter2) {
+        this.counterT = 0;
+        this.defTips.counter++;
+        G.fightSlow = hitIn / 0.55 + 0.08;
+        G.fightSlowK = 0.55;
+      }
+      const t = this.meleeLock = counter2 ? co : this.findMeleeTarget();
       const d = t ? Math.hypot(t.pos.x - this.pos.x, t.pos.z - this.pos.z) : 0;
       const reach = this.lungeR = (BLOW[this.human.s.punchKind] || BLOW.jab).reach;
       this.lungeT = hitIn;
       this.lungeV = t && d < 1.85 ? clamp((d - reach) / Math.max(0.06, hitIn), 0, 7) : 0;
+      if (t && !counter2 && d < 2.2 && t.onIncoming) t.onIncoming(this, hitIn, this.human.s.punchKind);
       return;
     }
     const inClip = this.inv.clip[w.id] || 0;
@@ -24124,7 +24654,7 @@ var Player = class extends Actor {
     }
     return t;
   }
-  meleeHit(w) {
+  meleeHit(w, counter2 = false) {
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     let best = null, bd = 99;
     for (const a of G.chars) {
@@ -24141,19 +24671,35 @@ var Player = class extends Actor {
     }
     if (best) {
       const kind = this.human.s.punchKind, B = BLOW[kind] || BLOW.jab;
-      best.damage(w.dmg * B.dmg * (G.cheats.superJump ? 3 : 1), this, fx, fz);
-      if (best.human) best.human.hitReact(B.side, B.pow);
+      if (!counter2 && best.evading && best.evading()) {
+        if (G.audio) G.audio.whoosh(best.pos.x, best.pos.y + 1.5, best.pos.z);
+        if (best.onEvaded) best.onEvaded(this);
+        return;
+      }
+      if (!counter2 && best.blockingFrom && best.blockingFrom(this.pos)) {
+        best.health = Math.max(1, best.health - w.dmg * B.dmg * 0.12);
+        if (best.human) best.human.blockHit(B.pow);
+        G.hitStop = 0.03;
+        if (G.audio) G.audio.impact(0.25, best.pos.x, best.pos.y + 1.4, best.pos.z, "body");
+        G.cam.shake(0.05);
+        if (best.onBlocked) best.onBlocked(this, kind);
+        if (G.police) G.police.crime(best.isCop ? "hitcop" : "assault", best.pos.x, best.pos.z);
+        return;
+      }
+      best.damage(w.dmg * B.dmg * (counter2 ? 2.3 : 1) * (G.cheats.superJump ? 3 : 1), this, fx, fz);
+      if (best.human) best.human.hitReact(B.side, B.pow * (counter2 ? 1.35 : 1));
       const hurt = best.health / (best.maxHealth || 100);
-      const down = best.health < 35 || hurt < 0.6 && Math.random() < B.ko || G.cheats.superJump;
-      if (down) best.knock(fx * 3.6, 1.8, fz * 3.6, 0, this);
+      const down = best.health < 35 || hurt < 0.6 && Math.random() < B.ko || G.cheats.superJump || counter2 && (hurt < 0.8 || Math.random() < 0.45);
+      const kb = counter2 ? 4.4 : 3.6;
+      if (down) best.knock(fx * kb, kind === "upper" ? 2.5 : 1.8, fz * kb, 0, this, this.koFall(kind));
       else if (!best.isPlayer) best.stagger(kind, fx, fz);
-      G.hitStop = B.stop;
+      G.hitStop = B.stop * (counter2 ? 1.9 : 1);
       if (G.audio) G.audio.punch(best.pos.x, best.pos.z);
       if (best.onPunched && !best.isCop && !best.isThug && !best.storyId) best.onPunched(this);
       else if (best.onShot) best.onShot(this);
       if (best.say && (best.isCop || best.state !== "fight")) best.say(best.isCop ? "copFreeze" : "punched", { priority: 2, cooldown: 5e3 });
       if (G.police) G.police.crime(best.isCop ? "hitcop" : "assault", best.pos.x, best.pos.z);
-      G.cam.shake(B.shake);
+      G.cam.shake(B.shake * (counter2 ? 1.6 : 1));
       return;
     }
     for (const v of G.vehicles) {
@@ -32022,7 +32568,12 @@ function frameInner() {
     G.hitStop -= raw;
     hs = 0.12;
   }
-  const dt = sim ? Math.min(raw, 0.05) * G.timeScale * G.slowmo * hs * (G.mcSlow || 1) * (G.wheelSlow || 1) : 0;
+  let fs = 1;
+  if (G.fightSlow > 0) {
+    G.fightSlow -= raw;
+    fs = 1 - (1 - (G.fightSlowK || 0.35)) * Math.min(1, Math.max(0, G.fightSlow) / 0.12);
+  }
+  const dt = sim ? Math.min(raw, 0.05) * G.timeScale * G.slowmo * hs * fs * (G.mcSlow || 1) * (G.wheelSlow || 1) : 0;
   G.dt = dt;
   G.simTime += dt;
   if (sim) {

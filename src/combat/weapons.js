@@ -395,7 +395,7 @@ export class Weapons {
       if (fx) fx.blood(h.x, h.y, h.z, dx, 0, dz, h.part === 'head' ? 1.4 : 1);
       if (G.audio && G.audio.vocal && !a.isPlayer && !wasDead && h.part !== 'head') G.audio.vocal(a.dead ? 'death' : dmg * mult > 40 ? 'painBig' : 'pain', a.human && a.human.gender === 'f', h.x, h.y, h.z);
       if (!a.dead && (dmg * mult > 60 || (w && w.id === 'shotgun' && Math.random() < 0.4))) a.knock(dx * 5, 2, dz * 5, 0, shooter);
-      if (a.dead && !wasDead) a.knock(dx * 4, 1.5, dz * 4, 0, shooter);
+      if (a.dead && !wasDead) a.knock(dx * 4, 1.5, dz * 4, 0, shooter, { kind: Math.random() < 0.6 ? 'limp' : 'hit' });
       if (a.onShot) a.onShot(shooter);
       if (shooter === G.player) { G.hud && G.hud.hitmark(a.dead); }
     } else if (h.kind === 'vehicle') {

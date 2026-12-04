@@ -8,6 +8,7 @@ import { groundHeight, SEA_LEVEL } from '../world/layout.js';
 import { BLOW } from './humanoid.js';
 
 const _mh = {}; // scratch raycast hit for moveSafe
+const HALF_PI = Math.PI / 2;
 
 export class Actor {
   constructor(human) {
@@ -35,14 +36,46 @@ export class Actor {
 
   get isDown() { return this.downT > 0 || this.dead; }
 
-  knock(vx, vy, vz, dmg = 0, by = null) {
+  // opt: { kind: 'hit' | 'ko' | 'air' | 'spin', spin: turn rate in the air (rad/s) }
+  knock(vx, vy, vz, dmg = 0, by = null, opt = null) {
     if (this.vehicle) return;
+    const going = this.fall && this.lie > 0.05; // (already on the way down or lying: it carries on as it is)
     this.vel.set(vx, vy, vz);
     this.grounded = false;
     this.downT = Math.max(this.downT, 2.2 + Math.random());
-    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
-    this.lieDir = (vx * fx + vz * fz) > 0 ? -1 : 1;
+    if (!going) {
+      const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+      this.lieDir = (vx * fx + vz * fz) > 0 ? -1 : 1;
+      this.startFall(vx, vy, vz, opt && opt.kind);
+    }
+    if (opt && opt.spin) this.fall.spin = opt.spin;
+    else if (!going && vy > 3.2) this.fall.spin = (Math.random() - 0.5) * 5; // thrown: some turn in the air
     if (dmg > 0) this.damage(dmg, by, vx, vz);
+  }
+
+  // a fall: the body topples over its feet - slowly at first, faster the further it leans (gravity) - hits the
+  // ground, bounces a little and settles; in the air it turns at the rate the blow gave it. a = angle over (0
+  // upright .. pi/2 flat), v = its rate, e = how much it bounces back
+  startFall(vx = 0, vy = 0, vz = 0, kind) {
+    const hs = Math.hypot(vx, vz);
+    if (!kind) kind = vy > 3.2 ? 'air' : 'hit';
+    // (out cold the legs give at once: it goes over with less of a push behind it, but it doesn't stand there)
+    const limp = kind === 'ko' || kind === 'limp';
+    this.fall = {
+      a: this.lie * HALF_PI, v: limp ? 1.0 + Math.random() * 0.5 + Math.min(1.5, hs * 0.25) : 0.6 + Math.min(4.5, hs * 0.6),
+      spin: 0, e: 0.2 + Math.random() * 0.15, n: 0, cd: 0,
+    };
+    if (this.human && this.human.beginFall) this.human.beginFall(kind, this.lieDir);
+  }
+
+  // the body hits the ground (k 0..1): a thud, and the limbs and head carry on into it and bounce
+  landHit(k) {
+    const F = this.fall;
+    if (!F || F.cd > 0) return; // (one thud per landing)
+    F.cd = 0.12;
+    if (this.human && this.human.landImpact) this.human.landImpact(k);
+    if (G.audio && k > 0.15) G.audio.impact(Math.min(1, k * 0.9), this.pos.x, this.pos.y + 0.3, this.pos.z, 'body');
+    if (this.isPlayer && G.cam && k > 0.3) G.cam.shake(0.1 + k * 0.2);
   }
 
   // rocked by a punch thrown along (fx, fz): carried back a step - a hook knocks the body round to the side -
@@ -64,6 +97,7 @@ export class Actor {
     }
     this.health -= amount;
     this.lastHitBy = by;
+    if (dx || dz) { this.hitDx = dx; this.hitDz = dz; } // (which way a fatal hit sends the body over)
     this.human.hitReact(0, 0.6);
     if (this.health <= 0) { this.health = 0; this.die(by); }
   }
@@ -110,7 +144,7 @@ export class Actor {
     const hx = this.pos.x - this.lieDir * fx * hip, hz = this.pos.z - this.lieDir * fz * hip;
     this.getup = { t: 0, dir: this.lieDir, hx, hz, gy: this.pos.y };
     this.pos.x = hx; this.pos.z = hz;
-    this.lie = 0; this.fitT = 0;
+    this.lie = 0; this.fitT = 0; this.fall = null;
     this.vel.set(0, 0, 0);
     this.human.s.downW = 0;
     this.human.s.getDir = this.lieDir;
@@ -138,7 +172,18 @@ export class Actor {
     const lowG = G.cheats.lowGrav && this.isPlayer ? 0.3 : 1;
     if (this.downT > 0 || this.dead) {
       // knocked down again (or killed) while getting up: the get-up is over, the body goes down from here
-      if (this.getup) { this.getup = null; if (this.human && this.human.s.act === 'getup') this.human.s.act = null; this.lie = Math.max(this.lie, 0.35); }
+      if (this.getup) {
+        this.getup = null; if (this.human && this.human.s.act === 'getup') this.human.s.act = null;
+        this.lie = Math.max(this.lie, 0.35); if (this.fall) this.fall.a = this.lie * HALF_PI;
+      }
+      // killed where they stood: they go over the way the shot pushed them, limp
+      if (!this.fall) {
+        const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+        if (this.hitDx || this.hitDz) this.lieDir = (this.hitDx * fx + this.hitDz * fz) > 0 ? -1 : 1;
+        this.startFall(0, 0, 0, this.dead && Math.random() < 0.6 ? 'limp' : 'hit');
+      }
+      const F = this.fall;
+      F.cd = Math.max(0, F.cd - dt);
       // tumbling body
       const gy = Math.max(groundHeight(p.x, p.z), G.world.statics.floorAt(p.x, p.z, p.y));
       this.vel.y -= GRAVITY * dt * lowG;
@@ -148,8 +193,29 @@ export class Actor {
       this.moveSafe(this.vel.x * dt, this.vel.z * dt);
       // knocked into a wall: stop sliding along into it
       if (Math.abs(p.x - ox - this.vel.x * dt) + Math.abs(p.z - oz - this.vel.z * dt) > 1e-4) { this.vel.x *= 0.3; this.vel.z *= 0.3; }
-      if (p.y <= gy) { p.y = gy; if (this.vel.y < -3) this.vel.y *= -0.25; else this.vel.y = 0; this.grounded = true; }
-      this.lie = Math.min(1, this.lie + dt * 3.2);
+      if (p.y <= gy) {
+        // coming down out of the air already over: that's the body hitting the ground
+        if (!this.grounded && this.vel.y < -2 && F.a > 1.0) this.landHit(Math.min(1, -this.vel.y / 10));
+        p.y = gy; if (this.vel.y < -3) this.vel.y *= -0.25; else this.vel.y = 0; this.grounded = true;
+      }
+      // going over: gravity turns it about the feet while they're on the ground (harder the further over it is);
+      // flat, it bounces back up a little if it came down hard, a second smaller bounce, then lies still
+      if (F.a < HALF_PI || F.v < 0) {
+        if (this.grounded) F.v += 11 * Math.sin(Math.max(0.12, F.a)) * dt;
+        F.a += F.v * dt;
+        if (F.a >= HALF_PI) {
+          F.a = HALF_PI;
+          if (this.grounded && F.v > 1.3 && F.n < 3) { this.landHit(Math.min(1, F.v / 6)); F.v = -F.v * F.e; F.n++; }
+          else F.v = 0;
+        }
+      }
+      // turning round on the way (a hook, a car): the ground stops it quickly
+      if (F.spin) {
+        this.heading += F.spin * dt;
+        F.spin *= Math.exp(-(this.grounded && F.a > 1.4 ? 7 : 0.5) * dt);
+        if (Math.abs(F.spin) < 0.05) F.spin = 0;
+      }
+      this.lie = F.a / HALF_PI;
       this.fitLyingBody();
       if (this.dead && !this.pooled && this.lie > 0.95 && this.grounded && G.fx) {
         this.pooled = true;
@@ -161,7 +227,7 @@ export class Actor {
     } else {
       if (this.getup) { this.getup.t += dt; if (this.getup.t >= GETUP_T) this.getup = null; dvx = 0; dvz = 0; }
       this.lie = Math.max(0, this.lie - dt * 2.5);
-      if (this.lie <= 0) this.fitT = 0;
+      if (this.lie <= 0) { this.fitT = 0; this.fall = null; }
       const a = this.grounded ? accel : accel * 0.18;
       const k = Math.min(1, a * dt);
       this.vel.x += (dvx - this.vel.x) * k;
@@ -219,7 +285,10 @@ export class Actor {
       const closing = vcx * nx + vcz * nz;
       if (closing > 4.5 && !this.isDown) {
         const sp = Math.hypot(v.vx, v.vz);
-        this.knock(v.vx * 0.9 + nx * 2, 2.5 + sp * 0.15, v.vz * 0.9 + nz * 2, sp * 5.5, v.driver === 'player' ? 'player' : v);
+        // (clipped off-centre, the body is spun round as it goes)
+        const tang = vcx * -nz + vcz * nx;
+        this.knock(v.vx * 0.9 + nx * 2, 2.5 + sp * 0.15, v.vz * 0.9 + nz * 2, sp * 5.5, v.driver === 'player' ? 'player' : v,
+          { kind: sp > 4.7 ? 'air' : 'hit', spin: clamp(tang * 0.35, -7, 7) + (Math.random() - 0.5) * 2 });
         v.vx *= 0.93; v.vz *= 0.93;
         if (G.audio) G.audio.impact(Math.min(1, sp / 20), p.x, p.y + 1, p.z, 'body');
         if (G.fx && sp > 7) G.fx.blood(p.x, p.y + 1, p.z, nx, 0.3, nz, Math.min(2, sp / 12));

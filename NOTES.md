@@ -496,3 +496,41 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
   shoulder comes forward with the body turn first); a hook at close range can clip the other's guard; NPC combos are
   mostly jab-cross (their punch cooldown often outlasts the 1.1 s combo window); a hit is a head / neck spring plus a
   push, not a full-body stagger animation.
+
+## Round 18 (user request 2026-12-03): block, dodge, counter (yes to my offer) + falls that vary and hit the ground
+- Block: hold the right button with fists (with fists it no longer aims: no shoulder zoom, no crosshair). BLOCK pose
+  solved against the real skeleton: wrists level with the jaw either side of the face (fists at the cheekbones),
+  forearms near upright, elbows in over the ribs, chin down. A blow on it costs 1.5 health and knocks the arms back
+  into the face (bhP spring). Raised within 0.25 s of the blow = parry: the attacker is rocked back and a counter
+  opens (re-raising within 0.3 s of dropping it doesn't count, so spamming the button gives no parries).
+- Dodge: Space in the fight stance (fightW > 0.5, otherwise it's still a jump). Pushing left / right of the way the
+  body faces slips that way (slipL / slipR), no push (or back) sways back; head moves ~22-27 cm. The punch goes past
+  while dodge.t is 0.02-0.34 s; a small step goes with it (sway 16 cm back, slips 10 cm aside); cooldown dur + 0.12 s;
+  no dodging in the middle of your own punch.
+- Counter: for 0.8 s after a slip / sway or a parry the next click is the counter (sway or slipL -> cross, slipR ->
+  hook, parry -> uppercut): x2.3 damage, can't be read, drops anyone under 80 % health (45 % otherwise), longer
+  hit-stop and shake. The world slows for it: G.fightSlow / G.fightSlowK in main.js (real seconds; 0.35x for 0.3 s
+  on the slip / parry, 0.55x while the counter flies). G.slowmo can't be used: missions.updateStunt resets it every
+  frame on foot.
+- NPCs (peds in 'fight'): Ped.onIncoming at the start of each player punch - block 20 % (jab) / 32 %, slip 13 % when
+  the punch takes > 0.12 s, all x1.4 for tough guys; nothing while throwing their own punch; while reeling only after
+  two landed blows in a row (they cover up, 45 % x1.4). A blocked punch does 12 % damage; after a block or a slip they
+  fire back at once. Measured against a punch every 0.6 s: a tough guy defends ~18 % (half the time he's punching).
+  Their punches on the player now resolve: slipped -> counter window, out of reach -> miss, guard facing it -> block.
+- Falls: each fall has a kind (hit / ko / spin / air / limp) and picks its own lying pose (LIE_BACK x4, LIE_FACE x3,
+  mirrored half the time, jittered). On the way down: a topple tucks the chin and throws the arms forward, going over
+  forwards the hands reach out, a knockout buckles at the knees (the hips drop with the folded legs, so the feet stay
+  on the ground), thrown bodies flail, a spun one has its arms out wide. actor.js: the fall angle speeds up with
+  gravity about the feet, the body lands with a thud (impact sound, camera shake for the player), bounces back up a
+  few degrees (e 0.2-0.35) and once more smaller; the head and limbs carry on into the ground and spring back
+  (lp / ap springs: head ~0.3 rad, arms ~0.44 rad, settled in ~0.5 s). Out cold (ko / limp) it goes over at once
+  instead of standing there (a shot body used to stay upright ~0.6 s).
+- Kinds at the callers: punches (koFall: hook -> spin 2.2-3.8 rad/s or ko, uppercut -> ko 55 %, others ko 25 %), NPC
+  knockouts (ko 35 %, hooks spin), cars (air when fast, spun by a sideswipe), fatal shots (limp 60 %), blasts (air).
+- HUD: "우클릭 막기 / Space 피하기" while squared up until each has been used twice; "클릭 반격!" in the counter
+  window. CONTROLS updated.
+- Lab shots: r18_block_dodge3, r18_falls2, r18_getup, r18_showcase, r18_npc_slip (BLOCK was solved live with a
+  coordinate search on wrist / elbow targets, shoulders bounded).
+- Weak spots: no grapples or kicks yet; the dodge step slides the planted feet a little (no footwork); NPC slips are
+  picked at random, not aimed away from the punch; the guard stops anything from the front (no guard break); falls
+  are a rigid rotation about the feet plus poses, not physics (a body can't fold over a kerb or roll down steps).

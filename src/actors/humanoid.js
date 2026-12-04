@@ -554,7 +554,61 @@ function addMove(M, t, f, O) {
     if (k === 'hipYr') { O.yawL += v * M.fL; O.yawR += v * M.fR; }
   }
 }
-const _mo = { fwd: 0, dip: 0, heelL: 0, heelR: 0, yawL: 0, yawR: 0, hipYr: 0, chestY: 0, spineX: 0, headX: 0, headY: 0 };
+const _mo = { fwd: 0, dip: 0, heelL: 0, heelR: 0, yawL: 0, yawR: 0, hipYr: 0, chestY: 0, spineX: 0, headX: 0, headY: 0, spineZ: 0, shift: 0 };
+// blocking (offsets from the stance): the forearms come up in front of the face into a shell - wrists level with
+// the jaw either side of it (the fists at the cheekbones), forearms near upright, elbows in over the ribs, chin down
+// behind them, the lead shoulder up a little (solved against the real skeleton's wrist / elbow positions)
+const BLOCK = {
+  uaLx: -0.79, uaLz: -0.35, uaLy: -0.26, faLx: -0.3, uaRx: -0.44, uaRz: 0.35, uaRy: -0.45, faRx: 0,
+  headX: 0.12, spineX: 0.06, shLz: 0.18, shRz: -0.08, shLy: 0.2, shRy: 0,
+};
+// dodges, keyed like the punches (s from the start; shift = hips sideways, + to the left; spineZ + leans right)
+const DODGE = {
+  // sway back: the weight rocks onto the back foot and the upper body leans away out of reach, eyes still up
+  sway: { dur: 0.46, fL: 0, fR: 0, keys: {
+    fwd: [[0.1, -0.09], [0.26, -0.09]], dip: [[0.1, 0.015], [0.26, 0.015]], spineX: [[0.1, -0.3], [0.26, -0.3]],
+    heelR: [[0.1, -0.3], [0.26, -0.3]], heelL: [[0.1, 0.12], [0.26, 0.12]], uaLx: [[0.1, -0.12], [0.26, -0.12]],
+  } },
+  // slips: the knees bend and the upper body dips to one side, the head moving ~20 cm off the line (the stance
+  // already carries the head a little right of centre, so the slip to the left goes further to clear it)
+  slipL: { dur: 0.42, fL: 0, fR: 0, keys: {
+    dip: [[0.09, 0.075], [0.22, 0.075]], shift: [[0.09, 0.085], [0.22, 0.085]], spineZ: [[0.09, -0.38], [0.22, -0.38]],
+    spineX: [[0.09, 0.07], [0.22, 0.07]], hipYr: [[0.09, 0.12], [0.22, 0.12]], heelL: [[0.09, -0.15], [0.22, -0.15]],
+  } },
+  slipR: { dur: 0.42, fL: 0, fR: 0, keys: {
+    dip: [[0.09, 0.075], [0.22, 0.075]], shift: [[0.09, -0.06], [0.22, -0.06]], spineZ: [[0.09, 0.3], [0.22, 0.3]],
+    spineX: [[0.09, 0.12], [0.22, 0.12]], hipYr: [[0.09, -0.1], [0.22, -0.1]], heelR: [[0.09, -0.2], [0.22, -0.2]],
+  } },
+};
+// how a body ends up lying (one is picked per fall, maybe mirrored, then jittered): on the back the front faces up,
+// so limbs at rest lie in the body's plane or a little behind it; face down they lie in it or a little in front
+const LIE_BACK = [
+  // arms out to the sides, one knee a little up
+  { uaLx: 0.12, uaLz: 1.25, faLx: -0.35, uaRx: 0.1, uaRz: -1.05, faRx: -0.55, thL: -0.05, thR: -0.35, thLz: 0.16, thRz: -0.12, knL: 0.12, knR: 0.6, headY: 0.55, headX: -0.05 },
+  // one arm up by the head, the other across the belly, a knee up
+  { uaLx: 0.08, uaLz: 2.35, faLx: -1.1, uaRx: -0.45, uaRz: -0.3, uaRy: -0.4, faRx: -1.7, thL: -0.02, thR: -0.85, thLz: 0.1, thRz: -0.2, knL: 0.1, knR: 1.55, headY: -0.45, headZ: 0.1 },
+  // both arms flung up, legs apart
+  { uaLx: 0.1, uaLz: 2.1, faLx: -0.8, uaRx: 0.1, uaRz: -1.9, faRx: -0.6, thL: 0.02, thR: -0.05, thLz: 0.26, thRz: -0.24, knL: 0.08, knR: 0.18, headY: 0.25, headX: -0.15 },
+  // half on one side, knees bent over
+  { uaLx: -0.25, uaLz: 0.4, faLx: -1.25, uaRx: 0.15, uaRz: -0.7, faRx: -0.4, thL: -0.65, thR: -0.45, thLz: -0.05, thRz: -0.25, knL: 1.25, knR: 0.95, hipZ: 0.28, spineZ: 0.12, headY: -0.6 },
+];
+const LIE_FACE = [
+  // arms up by the head, face turned to the side
+  { uaLx: 0.05, uaLz: 2.2, faLx: -0.9, uaRx: 0.05, uaRz: -2.05, faRx: -1.1, thL: 0.02, thR: -0.04, thLz: 0.14, thRz: -0.1, knL: 0.15, knR: 0.25, headY: 0.95, headX: -0.2 },
+  // one arm along the side, the other bent up, a knee drawn up to the side
+  { uaLx: 0.3, uaLz: 0.22, faLx: -0.15, uaRx: 0.05, uaRz: -1.55, faRx: -1.5, thL: 0.05, thR: -0.55, thLz: 0.08, thRz: -0.65, knL: 0.1, knR: 1.35, headY: -0.95, headX: -0.15 },
+  // arms along the body, legs straight and apart
+  { uaLx: 0.35, uaLz: 0.3, faLx: -0.2, uaRx: 0.32, uaRz: -0.35, faRx: -0.25, thL: 0.03, thR: 0.03, thLz: 0.2, thRz: -0.18, knL: 0.08, knR: 0.12, headY: 0.85, headX: -0.25 },
+];
+const LIE_KEYS = ['thL', 'thR', 'thLz', 'thRz', 'knL', 'knR', 'uaLx', 'uaLy', 'uaLz', 'faLx', 'uaRx', 'uaRy', 'uaRz', 'faRx', 'spineX', 'spineY', 'spineZ', 'headX', 'headY', 'headZ', 'hipZ'];
+// left <-> right (the sideways channels change sign)
+function mirrorPose(P) {
+  const sw = (a, b, neg) => { const t = P[a]; P[a] = neg ? -P[b] : P[b]; P[b] = neg ? -t : t; };
+  sw('thL', 'thR'); sw('knL', 'knR'); sw('uaLx', 'uaRx'); sw('faLx', 'faRx');
+  sw('thLz', 'thRz', true); sw('uaLz', 'uaRz', true); sw('uaLy', 'uaRy', true);
+  for (const k of ['spineY', 'spineZ', 'headY', 'headZ', 'hipZ']) P[k] = -P[k];
+}
+const FALL0 = { kind: 'hit', dir: 1, pose: LIE_BACK[0], r1: 0.5, r2: 0.5 };
 // Two-bone leg: the angles that put the ankle at P (m, from the hip joint, in the pelvis frame) with the leg turned
 // `yaw` about its own axis. The thigh turns pitch (x) * yaw (y) * abduction (z), the knee bends about its x.
 // out = [thigh x, thigh z, knee]
@@ -650,6 +704,8 @@ export class Humanoid {
       fightW: 0, fightT: 0, combo: 0, punchKind: 'jab', punchT: 0, lastPunchT: 9,
       hrP: 0, hrPv: 0, hrY: 0, hrYv: 0, hitT: 9, flinch: 0, legYaw: 0, back: false,
       rc: 0, rcV: 0, carryW: 0, rlW: 0,
+      blockW: 0, bhP: 0, bhV: 0, dodgeKind: null, dodgeT: 0,
+      fall: null, fallT: 0, landN: 0, landT: 9, lpP: 0, lpV: 0, apP: 0, apV: 0,
     };
     this.ikL = null; // where the left hand goes on the gun this frame (solved on the realistic skeleton)
     this.gunPose = null; // where the gun itself should be (the right hand is placed to hold it there)
@@ -707,15 +763,42 @@ export class Humanoid {
   setVisible(v) { this.root.visible = v; }
   setHeadVisible(v) { if (this.real) this.real.setHeadVisible(v); else this.bones.head.scale.setScalar(v ? 1 : 0.0001); }
   // fists: each call throws the next punch of a jab - cross - hook - uppercut combination (back to the jab after a
-  // pause) and returns the delay until the fist lands (s), so the hit can be applied at the moment of impact
-  punch() {
+  // pause) and returns the delay until the fist lands (s), so the hit can be applied at the moment of impact.
+  // `force` throws that punch instead, outside the combination (a counter)
+  punch(force) {
     const s = this.s;
     if (s.punch >= 0 && s.punchT < MOVES[s.punchKind].hit + 0.05) return -1; // the previous one is still landing
     if (s.punch >= 0) s.pp = { kind: s.punchKind, t: s.punchT }; // it keeps coming back while the next goes out
-    s.combo = s.lastPunchT > 1.1 ? 0 : (s.combo + 1) % COMBO.length;
-    s.punchKind = COMBO[s.combo];
+    if (force && MOVES[force]) s.punchKind = force;
+    else { s.combo = s.lastPunchT > 1.1 ? 0 : (s.combo + 1) % COMBO.length; s.punchKind = COMBO[s.combo]; }
     s.punch = 0; s.punchT = 0; s.lastPunchT = 0; s.fightT = 2.2;
     return MOVES[s.punchKind].hit;
+  }
+  // a slip ('slipL' / 'slipR') or a sway back ('sway'); returns how long it lasts (s)
+  dodge(kind) {
+    const s = this.s, D = DODGE[kind] || DODGE.sway;
+    s.dodgeKind = DODGE[kind] ? kind : 'sway'; s.dodgeT = 0; s.fightT = Math.max(s.fightT, 1.6);
+    return D.dur;
+  }
+  // a blow taken on the raised arms knocks them back into the face (a stiff spring)
+  blockHit(pow = 1) { this.s.bhV += pow * 7; }
+  // a fall begins (kind: 'hit' a topple, 'ko' a limp collapse, 'air' thrown, 'spin' turned round, 'limp' dead):
+  // how the limbs react on the way down and how the body ends up lying are picked fresh every time
+  beginFall(kind = 'hit', dir = 1) {
+    const s = this.s, r = Math.random;
+    const set = dir > 0 ? LIE_BACK : LIE_FACE, base = set[Math.floor(r() * set.length)];
+    const P = {};
+    for (const k of LIE_KEYS) P[k] = base[k] || 0;
+    if (r() < 0.5) mirrorPose(P);
+    for (const k of LIE_KEYS) P[k] += (r() - 0.5) * (k[0] === 'u' || k[0] === 'f' ? 0.26 : k[0] === 'h' ? 0.3 : 0.14);
+    P.ftL = (dir > 0 ? 0.3 : 0.85) + r() * 0.3; P.ftR = (dir > 0 ? 0.3 : 0.85) + r() * 0.3;
+    s.fall = { kind, dir, pose: P, r1: r(), r2: r() };
+    s.fallT = 0; s.landN = 0; s.landT = 9;
+  }
+  // the body hit the ground (k 0..1): the head and limbs carry on into it and bounce back
+  landImpact(k = 1) {
+    const s = this.s;
+    s.lpV += 10 * k; s.apV += 8 * k; s.landN++; s.landT = 0;
   }
   // side: which way the blow turns the head (+ to the character's left), pow: how hard (1 = solid punch)
   // the blow is an impulse into a stiff, damped spring (neck and spine): a quick snap, a small rebound, settled
@@ -934,10 +1017,32 @@ export class Humanoid {
         if (s.punchT >= M.dur) s.punch = -1;
         else { s.punch = s.punchT / M.dur; addMove(M, s.punchT, 1, O); }
       }
+      // a dodge under way (a counter thrown out of it lets it go over the punch's first beat)
+      if (s.dodgeKind) {
+        const D = DODGE[s.dodgeKind];
+        s.dodgeT += dt;
+        if (s.dodgeT >= D.dur) s.dodgeKind = null;
+        else addMove(D, s.dodgeT, s.punch >= 0 ? 1 - smoothstep(0, 0.14, s.punchT) : 1, O);
+      }
       // eyes on the opponent: the head takes back most of the body's turn and lean
       O.headY -= (O.hipYr + O.chestY) * 0.75;
       O.headX -= O.spineX * 0.8;
       for (const k in V) if (O[k]) V[k] += O[k] * w;
+      spineZ += O.spineZ * w; headZ -= O.spineZ * 0.6 * w; hipShift += O.shift * w;
+      // blocking: the shell comes up fast; a blow on it knocks the arms back into the face and the head and chest
+      // back a little (a stiff spring), and they come straight back
+      s.blockW = damp(s.blockW, Pm.block && s.punch < 0 && !s.dodgeKind ? 1 : 0, 18, dt);
+      {
+        const h = Math.min(dt, 1 / 30);
+        s.bhV += (-324 * s.bhP - 16.2 * s.bhV) * h; s.bhP += s.bhV * h;
+      }
+      if (s.blockW > 0.01 || Math.abs(s.bhP) > 1e-3) {
+        const bw = s.blockW * w, bp = s.bhP * w;
+        for (const k in BLOCK) V[k] += BLOCK[k] * bw;
+        V.uaLx += bp * 0.3; V.uaRx += bp * 0.3; V.faLx -= bp * 0.15; V.faRx -= bp * 0.15;
+        V.headX -= bp * 0.2; V.spineX -= bp * 0.14; O.dip += bp * 0.025;
+        O.dip += 0.03 * bw;
+      }
       // between punches the weight drifts slowly from foot to foot (no bouncing)
       const drift = Math.sin(s.t * 1.15 + s.downSeed * 6) * still;
       V.hipYr += drift * 0.035;
@@ -1137,22 +1242,71 @@ export class Humanoid {
       spineX = lerp(spineX, 0.65, w);
       hipY = lerp(hipY, 0.46, w);
     }
-    // ---- lying down ----
+    // ---- falling and lying ----
+    // each fall is its own (picked in beginFall): on the way down the limbs do what that kind of fall makes people
+    // do - a topple tucks the chin and throws the arms forward, going over forwards the hands reach out to catch it,
+    // a knockout goes limp at the knees, a body thrown through the air flails - and it ends up lying its own way.
+    // When it hits the ground the head and limbs carry on into it and bounce back: two springs, the limbs a beat
+    // behind the trunk, settled in about half a second
+    {
+      const h = Math.min(dt, 1 / 30);
+      s.lpV += (-256 * s.lpP - 10.2 * s.lpV) * h; s.lpP += s.lpV * h;
+      s.apV += (-100 * s.apP - 5.6 * s.apV) * h; s.apP += s.apV * h;
+    }
     if (s.downW > 0.01) {
-      const w = s.downW, q = s.downSeed;
-      // going over: the knees buckle and the body folds on the way down instead of falling like a plank
-      const fold = Math.sin(clamp(Pm.lie || 0, 0, 1) * Math.PI) * w;
-      if (fold > 0.01) { knL += 0.9 * fold; knR += 0.7 * fold; thL -= 0.5 * fold; thR -= 0.35 * fold; spineX += 0.35 * fold; }
-      thL = lerp(thL, 0.1 + q * 0.3, w); thR = lerp(thR, -0.2 - q * 0.6, w);
-      thLz = lerp(thLz, 0.15, w); thRz = lerp(thRz, -0.2, w);
-      knL = lerp(knL, 0.25 + q * 0.4, w); knR = lerp(knR, 0.15 + (1 - q) * 1.1, w);
-      // arms land loose and uneven (one flung up and bent by the head, the other near the body) - both straight
-      // out to the sides read as a T-pose "airplane"
-      uaLx = lerp(uaLx, -0.2 - q * 0.9, w); uaRx = lerp(uaRx, 0.15 + (1 - q) * 0.35, w);
-      uaLz = lerp(uaLz, 0.3 + q * 0.95, w); uaRz = lerp(uaRz, -0.2 - (1 - q) * 0.75, w);
-      faLx = lerp(faLx, -0.5 - q * 1.0, w); faRx = lerp(faRx, -0.25 - (1 - q) * 0.9, w);
-      spineX = lerp(spineX, 0, w); headY = lerp(headY, (q - 0.5) * 1.2, w); headX = lerp(headX, 0, w);
-      hipYr = lerp(hipYr, 0, w); hipZ = lerp(hipZ, 0, w);
+      const w = s.downW, F = s.fall || FALL0, P = F.pose, lie = clamp(Pm.lie || 0, 0, 1), dsg = F.dir > 0 ? 1 : -1;
+      s.fallT += dt; s.landT += dt;
+      thL = lerp(thL, P.thL, w); thR = lerp(thR, P.thR, w); thLz = lerp(thLz, P.thLz, w); thRz = lerp(thRz, P.thRz, w);
+      knL = lerp(knL, P.knL, w); knR = lerp(knR, P.knR, w); ftL = lerp(ftL, P.ftL, w); ftR = lerp(ftR, P.ftR, w);
+      uaLx = lerp(uaLx, P.uaLx, w); uaLy = lerp(uaLy, P.uaLy, w); uaLz = lerp(uaLz, P.uaLz, w); faLx = lerp(faLx, P.faLx, w);
+      uaRx = lerp(uaRx, P.uaRx, w); uaRy = lerp(uaRy, P.uaRy, w); uaRz = lerp(uaRz, P.uaRz, w); faRx = lerp(faRx, P.faRx, w);
+      spineX = lerp(spineX, P.spineX, w); spineY = lerp(spineY, P.spineY, w); spineZ = lerp(spineZ, P.spineZ, w);
+      headX = lerp(headX, P.headX, w); headY = lerp(headY, P.headY, w); headZ = lerp(headZ, P.headZ, w);
+      hipYr = lerp(hipYr, 0, w); hipZ = lerp(hipZ, P.hipZ, w); chestX = lerp(chestX, 0, w); chestY = lerp(chestY, 0, w);
+      shLy = lerp(shLy, 0, w); shRy = lerp(shRy, 0, w); shLz = lerp(shLz, 0, w); shRz = lerp(shRz, 0, w);
+      // on the way down (gone once it has landed)
+      const g = (1 - smoothstep(0.72, 1, lie)) * w * (s.landN ? Math.max(0, 1 - s.landT * 4) : 1);
+      if (g > 0.01) {
+        const mid = Math.sin(lie * Math.PI); // (most bent half way over)
+        if (F.kind === 'ko' || F.kind === 'limp') {
+          // out cold: the knees go first, the arms hang, the head lolls - no reaching out
+          knL = lerp(knL, 1.35, g); knR = lerp(knR, 1.1, g); thL = lerp(thL, -0.75, g); thR = lerp(thR, -0.6, g);
+          uaLx = lerp(uaLx, 0.05, g); uaRx = lerp(uaRx, 0.1, g); uaLz = lerp(uaLz, 0.2, g); uaRz = lerp(uaRz, -0.15, g);
+          faLx = lerp(faLx, -0.35, g); faRx = lerp(faRx, -0.3, g); uaLy = lerp(uaLy, 0, g); uaRy = lerp(uaRy, 0, g);
+          headX = lerp(headX, F.r1 < 0.5 ? 0.55 : -0.35, g); headY = lerp(headY, (F.r2 - 0.5) * 0.9, g); spineX = lerp(spineX, 0.25 * dsg, g);
+        } else if (F.kind === 'air') {
+          // thrown: arms and legs flail
+          const t = s.fallT;
+          uaLx = lerp(uaLx, -0.9 + Math.sin(t * 9) * 0.7, g); uaRx = lerp(uaRx, -0.7 + Math.sin(t * 9 + 2.1) * 0.7, g);
+          uaLz = lerp(uaLz, 1.1, g); uaRz = lerp(uaRz, -1.0, g); faLx = lerp(faLx, -0.6, g); faRx = lerp(faRx, -0.7, g);
+          thL = lerp(thL, -0.35 + Math.sin(t * 8 + 1) * 0.45, g); thR = lerp(thR, -0.15 + Math.sin(t * 8 + 3.3) * 0.45, g);
+          knL = lerp(knL, 0.7, g); knR = lerp(knR, 0.5, g); headX = lerp(headX, -0.25, g);
+        } else if (dsg > 0) {
+          // toppling backwards: chin tucked, back rounded, arms thrown forward, knees giving
+          knL = lerp(knL, 0.25 + 0.75 * mid, g); knR = lerp(knR, 0.2 + 0.6 * mid, g); thL = lerp(thL, -0.15 - 0.4 * mid, g); thR = lerp(thR, -0.1 - 0.3 * mid, g);
+          uaLx = lerp(uaLx, -1.0, g); uaRx = lerp(uaRx, -0.85, g); uaLz = lerp(uaLz, F.kind === 'spin' ? 1.4 : 0.75, g); uaRz = lerp(uaRz, F.kind === 'spin' ? -1.3 : -0.7, g);
+          faLx = lerp(faLx, -0.7, g); faRx = lerp(faRx, -0.6, g); uaLy = lerp(uaLy, 0, g); uaRy = lerp(uaRy, 0, g);
+          headX = lerp(headX, 0.45, g); spineX = lerp(spineX, 0.35, g);
+        } else {
+          // going over forwards: the hands reach out to catch it, the head comes up
+          knL = lerp(knL, 0.2 + 0.5 * mid, g); knR = lerp(knR, 0.15 + 0.4 * mid, g); thL = lerp(thL, -0.1 - 0.25 * mid, g); thR = lerp(thR, -0.05 - 0.2 * mid, g);
+          uaLx = lerp(uaLx, -1.45, g); uaRx = lerp(uaRx, -1.35, g); uaLz = lerp(uaLz, F.kind === 'spin' ? 1.1 : 0.35, g); uaRz = lerp(uaRz, F.kind === 'spin' ? -1.0 : -0.35, g);
+          faLx = lerp(faLx, -0.3, g); faRx = lerp(faRx, -0.25, g); uaLy = lerp(uaLy, 0, g); uaRy = lerp(uaRy, 0, g);
+          headX = lerp(headX, -0.35, g); spineX = lerp(spineX, -0.15, g);
+        }
+      }
+      // legs folding on the way down (knees buckling) bring the hips down with them, so the feet stay on the ground
+      // the body goes over on instead of tucking up under it in the air (lying, the poses have their own legs)
+      {
+        const L = (this.baseHipY - 0.1) / 2;
+        const fold = L * (2 - Math.cos(thL) - Math.cos(thL + knL) + 2 - Math.cos(thR) - Math.cos(thR + knR)) / 2;
+        hipY -= fold * (1 - smoothstep(0.55, 1, lie)) * w;
+      }
+      // landing: the head knocks back against the ground, the arms and legs bounce off it
+      const lp = s.lpP * w, ap = s.apP * w;
+      headX -= lp * 0.5 * dsg; spineX -= lp * 0.12 * dsg; chestX -= lp * 0.08 * dsg;
+      uaLx += ap * 0.55 * dsg; uaRx += ap * 0.5 * dsg; uaLz += ap * 0.3; uaRz -= ap * 0.3; faLx -= ap * 0.2; faRx -= ap * 0.2;
+      thL += ap * 0.32 * dsg; thR += ap * 0.28 * dsg; knL += Math.abs(ap) * 0.25; knR += Math.abs(ap) * 0.2;
     }
     // taking a hit: the spring carries the head (and some of the chest) back / round and lets it rebound, the knees
     // give a little, and a beat later the hands come up to cover the face
@@ -1217,4 +1371,4 @@ export class Humanoid {
   }
 }
 // (lab: the stance, feet and moves can be tuned live through G.player.human.constructor.FIGHT)
-Humanoid.FIGHT = { STANCE, FEET, MOVES };
+Humanoid.FIGHT = { STANCE, FEET, MOVES, BLOCK, DODGE, LIE_BACK, LIE_FACE };

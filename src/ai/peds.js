@@ -340,6 +340,34 @@ export class Ped extends Actor {
     this.resume();
   }
 
+  // the player's punch is on its way (lands in hitIn s): squared up in a fight, they may read it - the guard comes
+  // up in time, or they slip it. A jab is the hardest to see coming; a tough guy reads more of them
+  onIncoming(by, hitIn, kind) {
+    if (this.state !== 'fight' || this.isDown || this.getup || this.dodgeK || this.human.s.punch >= 0) return;
+    if (this.blockT > 0) { this.blockT = Math.max(this.blockT, 0.35); return; } // (already covered up)
+    const sk = this.tough ? 1.4 : 1, r = Math.random();
+    // still reeling from the last one: no reading this one - but after two in a row they cover up
+    if (this.staggerT > 0) {
+      if (this.flurryN >= 2 && G.time - this.flurryT < 1.6 && r < 0.45 * sk) { this.staggerT = 0; this.blockT = rand(0.6, 0.9); this.flurryN = 0; }
+      return;
+    }
+    const pDodge = hitIn > 0.12 ? 0.13 * sk : 0, pBlock = (kind === 'jab' ? 0.2 : 0.32) * sk;
+    if (r < pDodge) {
+      this.dodgeK = pick(['slipL', 'slipR', 'sway']); this.dodgeT = 0; this.dodgeMv = 0;
+      this.dodgeDur = this.human.dodge(this.dodgeK);
+    } else if (r < pDodge + pBlock) this.blockT = rand(0.55, 0.85);
+  }
+  // (rocked by a punch: counts the blows landing one after another)
+  stagger(kind, fx, fz) {
+    this.flurryN = (G.time - (this.flurryT ?? -9) < 1.6 ? this.flurryN : 0) + 1; this.flurryT = G.time;
+    super.stagger(kind, fx, fz);
+  }
+  evading() { return !!this.dodgeK && this.dodgeT > 0.02 && this.dodgeT < 0.34; }
+  blockingFrom(p) { return this.blockT > 0 && Math.abs(wrapAngle(Math.atan2(p.x - this.pos.x, p.z - this.pos.z) - this.heading)) < 1.25; }
+  // slipped one or took it on the arms: straight back in with a punch of their own
+  onEvaded() { this.punchCd = Math.min(this.punchCd, rand(0.05, 0.2)); }
+  onBlocked() { this.blockT = Math.max(this.blockT, 0.3); this.punchCd = Math.min(this.punchCd, rand(0.15, 0.4)); }
+
   // a punch on its way carries the puncher in to where it lands (as it does the player): the step closes the gap
   // as the fist arrives, instead of a blow thrown at the air from the circling distance
   lunge(dt, dx, dz, d, dvx, dvz, speed) {
@@ -357,21 +385,41 @@ export class Ped extends Actor {
     const p = this.pos;
     this.punchCd = Math.max(0, this.punchCd - dt);
     this.stareCd = Math.max(0, this.stareCd - dt);
+    this.blockT = Math.max(0, (this.blockT || 0) - dt);
+    // a slip / sway under way: a short step goes with it (back for a sway, a little to the side for a slip)
+    if (this.dodgeK) {
+      this.dodgeT += dt;
+      const k = smoothstep(0.03, 0.2, this.dodgeT), step = (k - this.dodgeMv) * (this.dodgeK === 'sway' ? 0.16 : 0.1);
+      this.dodgeMv = k;
+      if (step > 0) {
+        const h = this.heading, s = this.dodgeK === 'slipL' ? 1 : -1;
+        if (this.dodgeK === 'sway') this.moveSafe(-Math.sin(h) * step, -Math.cos(h) * step);
+        else this.moveSafe(Math.cos(h) * step * s, -Math.sin(h) * step * s);
+      }
+      if (this.dodgeT >= this.dodgeDur) this.dodgeK = null;
+    }
     if (this.hitAt && (this.hitAt.t -= dt) <= 0) {
       const w = this.hitAt.who;
       this.hitAt = null;
-      if (w && !w.dead && !w.isDown && Math.hypot(w.pos.x - p.x, w.pos.z - p.z) < 1.8) {
+      const dd = w ? Math.hypot(w.pos.x - p.x, w.pos.z - p.z) : 99;
+      if (w && !w.dead && !w.isDown && dd < 2.1) {
         const k = this.human.s.punchKind, fx = Math.sin(this.heading), fz = Math.cos(this.heading);
         const B = BLOW[k] || BLOW.jab, side = B.side, pow = B.pow * 0.9;
         if (w === G.player) {
-          if (!w.vehicle) { w.damage(7, this, fx, fz); w.human.hitReact(side, pow); if (G.audio) G.audio.punch(w.pos.x, w.pos.z); if (G.cam) G.cam.shake(0.14); }
-        } else if (Math.random() < 0.72) {
+          // the player slipped it (a counter is on), was out of reach, took it on the guard, or took it
+          if (w.vehicle) { /* (got in a car meanwhile) */ }
+          else if (w.evading && w.evading()) w.onEvade(this);
+          else if (dd >= 1.8) { /* a miss */ }
+          else if (w.blockingFrom && w.blockingFrom(p)) w.onBlock(this, B);
+          else { w.damage(7, this, fx, fz); w.human.hitReact(side, pow); if (G.audio) G.audio.punch(w.pos.x, w.pos.z); if (G.cam) G.cam.shake(0.14); }
+        } else if (dd < 1.8 && Math.random() < 0.72) {
           w.health = Math.max(1, w.health - rand(6, 11));
           w.human.hitReact(side, pow);
           w.stagger(k, fx, fz);
           if (G.audio) G.audio.punch(w.pos.x, w.pos.z);
           if (w.health < 45) {
-            w.knock(Math.sin(this.heading) * 2.4, 1.6, Math.cos(this.heading) * 2.4, 0, this);
+            w.knock(Math.sin(this.heading) * 2.4, 1.6, Math.cos(this.heading) * 2.4, 0, this,
+              { kind: Math.random() < 0.35 ? 'ko' : k === 'hook' ? 'spin' : 'hit', spin: k === 'hook' ? side * (2 + Math.random() * 1.5) : 0 });
             w.downT = rand(4.5, 6.5);
             if (this.scene && this.scene.onKO) this.scene.onKO(w, this);
           }
@@ -536,10 +584,13 @@ export class Ped extends Actor {
           if (d < 0.8) { dvx -= (dx / d) * 1.3; dvz -= (dz / d) * 1.3; }
         }
         this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 10, dt);
-        if (d < 1.32 && this.punchCd <= 0) { // (in close: the step-in covers the rest)
+        // (slipping: the dodge carries the body; covered up: a slow shuffle)
+        if (this.dodgeK) { dvx = 0; dvz = 0; speed = 0; }
+        else if (this.blockT > 0) { dvx *= 0.4; dvz *= 0.4; speed *= 0.4; }
+        if (d < 1.32 && this.punchCd <= 0 && !this.dodgeK) { // (in close: the step-in covers the rest)
           this.punchCd = rand(0.75, 1.35);
           const ht = this.human.punch();
-          if (ht >= 0) { this.hitAt = { t: ht, who: pl }; this.lungeT = ht; }
+          if (ht >= 0) { this.hitAt = { t: ht, who: pl }; this.lungeT = ht; this.blockT = 0; }
           if (G.audio && G.audio.vocal && Math.random() < 0.35) G.audio.vocal('effort', this.human.gender === 'f', p.x, p.y + 1.6, p.z);
           if (Math.random() < 0.22) this.say('fightTaunt', { priority: 2, cooldown: 6000 });
         }
@@ -812,7 +863,7 @@ export class Ped extends Actor {
         const Pm = {
           speed: this.state === 'patron' && this.home && this.home.run ? 3.0 : this.speedNow, grounded: this.grounded, cower: this.state === 'cower', down: this.isDown, swim: this.swimming,
           sprint: this.speedNow > 5, sit: seated, bench: true, chair: seated, pose: this.isDown || this.getup ? null : this.pose,
-          look, idleStyle: this.idleStyle, drunk: this.drunk, lie: this.lie,
+          look, idleStyle: this.idleStyle, drunk: this.drunk, lie: this.lie, block: this.blockT > 0 && !this.isDown,
           // squared up or rocked back: the legs go the way the body travels, not the way it faces
           moveYaw: this.staggerT > 0 || this.state === 'fight' || this.state === 'brawl' ? wrapAngle(Math.atan2(this.vel.x, this.vel.z) - this.heading) : undefined,
         };

@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/math.js';
 
-const AW = 2048, AH = 3072, PAD = 4;
+const AW = 2048, AH = 3328, PAD = 4;
 const KO = '"Black Han Sans", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
 const KO_TXT = '"IBM Plex Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
 const DISP = '"Big Shoulders Display", "Arial Narrow", Impact, sans-serif';
@@ -793,7 +793,8 @@ function drawBankSign(g, x, y, w, h, i) {
   g.font = `${Math.round(h * 0.5)}px ${KO}`; g.fillText(['1번 창구', '2번 창구', '3번 창구', '4번 창구', '상담', 'VIP'][i % 6], x + w / 2, y + h * 0.5);
 }
 function drawShelfHeader(g, x, y, w, h, i) {
-  const L = [['과자 · 스낵', '#e8302f'], ['음료', '#1f5fae'], ['생활용품', '#2f8a3a'], ['라면 · 즉석식품', '#ff7a1a'], ['건강 · 의약품', '#14935a'], ['와인 · 위스키', '#7a1f2c'], ['맥주 · 소주', '#c98a1a'], ['스킨케어', '#ff6fae'], ['아이스크림', '#2fa8e0'], ['도시락 · 간편식', '#e8a01a'], ['처방 조제', '#14935a'], ['일반 의약품', '#1f5fae']][i % 12];
+  const SH = [['과자 · 스낵', '#e8302f'], ['음료', '#1f5fae'], ['생활용품', '#2f8a3a'], ['라면 · 즉석식품', '#ff7a1a'], ['건강 · 의약품', '#14935a'], ['와인 · 위스키', '#7a1f2c'], ['맥주 · 소주', '#c98a1a'], ['스킨케어', '#ff6fae'], ['아이스크림', '#2fa8e0'], ['도시락 · 간편식', '#e8a01a'], ['처방 조제', '#14935a'], ['일반 의약품', '#1f5fae'], ['탄약', '#6e1d1a'], ['사격 용품', '#3a3d30']];
+  const L = SH[i % SH.length];
   g.fillStyle = L[1]; g.fillRect(x, y, w, h);
   g.fillStyle = 'rgba(255,255,255,0.15)'; g.fillRect(x, y, w, h * 0.45);
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -999,6 +1000,153 @@ function drawClawTop(g, x, y, w, h) {
   g.fillStyle = '#fff6a0'; for (let k = 0; k < 10; k++) { g.beginPath(); g.arc(x + 6 + k * (w - 12) / 9, y + 4, 2, 0, 7); g.fill(); g.beginPath(); g.arc(x + 6 + k * (w - 12) / 9, y + h - 4, 2, 0, 7); g.fill(); }
 }
 
+// ---------- the gun shop and the safehouse ----------
+// category boards over the long-gun wall
+const GUN_HEADS = [['라이플', 'RIFLES', '#6e1d1a'], ['전술 소총', 'TACTICAL', '#1d1e20'], ['산탄총', 'SHOTGUNS', '#2c4428'], ['레버 액션', 'LEVER ACTION', '#4f3522']];
+function drawGunHead(g, x, y, w, h, i) {
+  const [ko, en, bg] = GUN_HEADS[i % GUN_HEADS.length];
+  g.fillStyle = bg; g.fillRect(x, y, w, h);
+  g.fillStyle = grad(g, x, y, x, y + h, ['rgba(255,255,255,0.14)', 'rgba(255,255,255,0)', 'rgba(0,0,0,0.25)']); g.fillRect(x, y, w, h);
+  g.fillStyle = '#c9a24a'; g.fillRect(x, y + 3, w, 2); g.fillRect(x, y + h - 5, w, 2);
+  g.strokeStyle = '#c9a24a'; g.lineWidth = 2;
+  for (const cx of [x + h * 0.62, x + w - h * 0.62]) {
+    const cy = y + h / 2, r = h * 0.24;
+    g.beginPath(); g.arc(cx, cy, r, 0, 7); g.moveTo(cx - r * 1.45, cy); g.lineTo(cx + r * 1.45, cy); g.moveTo(cx, cy - r * 1.45); g.lineTo(cx, cy + r * 1.45); g.stroke();
+  }
+  g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  fit(g, ko, x + w / 2, y + h * 0.41, Math.round(h * 0.46), w * 0.62, KO);
+  g.globalAlpha = 0.8; fit(g, en, x + w / 2, y + h * 0.79, Math.round(h * 0.22), w * 0.6, DISP, '800 '); g.globalAlpha = 1;
+}
+// ammunition box ends: calibre, load, round count (AMMO_BG: the boxes' own colour, for their sides)
+export const AMMO = [['9MM', 'FMJ 115GR', '#2f6b3f'], ['.45 ACP', 'FMJ 230GR', '#7a1f1c'], ['.380 AUTO', 'JHP 90GR', '#1f4e8c'], ['.22 LR', 'HV 40GR', '#c9951a'], ['5.56', 'M193 55GR', '#3a3a3c'], ['.308 WIN', 'SP 150GR', '#5a3c26'], ['12 GA', '00 BUCK', '#b82222'], ['20 GA', '#6 SHOT', '#1f6b6b']];
+export const AMMO_BG = AMMO.map((a) => a[2]);
+function drawAmmo(g, x, y, w, h, i) {
+  const [cal, load, bg] = AMMO[i % AMMO.length];
+  g.fillStyle = bg; g.fillRect(x, y, w, h);
+  g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x, y, 3, h); g.fillRect(x + w - 3, y, 3, h);
+  g.fillStyle = '#f4f0e4'; g.fillRect(x, y + h * 0.6, w, h * 0.22);
+  g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  fit(g, cal, x + w / 2, y + h * 0.32, Math.round(h * 0.44), w * 0.9, DISP, '900 ');
+  g.fillStyle = bg; fit(g, load, x + w / 2, y + h * 0.71, Math.round(h * 0.17), w * 0.88, DISP, '800 ');
+  g.fillStyle = 'rgba(255,255,255,0.8)'; g.font = `700 ${Math.round(h * 0.13)}px ${DISP}`; g.fillText(i % AMMO.length >= 6 ? '25 SHELLS' : '50 ROUNDS', x + w / 2, y + h * 0.92);
+}
+// carded accessories hanging on the slatwall: a coloured header with the name, the thing in its blister, a price
+const GEAR = [['홀스터', '#1d1d1f', 49], ['조준경', '#2a2c30', 189], ['손질 세트', '#c8281e', 29], ['슬링', '#4a5236', 24], ['전술 랜턴', '#1f4e8c', 79], ['귀마개', '#e8701a', 35]];
+function drawGear(g, x, y, w, h, i) {
+  const [name, ac, price] = GEAR[i % GEAR.length], cx = x + w / 2, cy = y + h * 0.56, t = i % GEAR.length;
+  g.fillStyle = '#f2f0ea'; g.fillRect(x, y, w, h);
+  g.fillStyle = ac; g.fillRect(x, y, w, h * 0.21);
+  g.fillStyle = '#cfcbc2'; rr(g, x + w * 0.38, y + h * 0.035, w * 0.24, h * 0.045, 3); g.fill();
+  g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  fit(g, name, cx, y + h * 0.145, Math.round(h * 0.1), w * 0.9, KO);
+  g.fillStyle = 'rgba(170,190,200,0.35)'; rr(g, x + w * 0.1, y + h * 0.26, w * 0.8, h * 0.58, 6); g.fill();
+  g.fillStyle = '#1d1d1f'; g.strokeStyle = '#1d1d1f';
+  if (t === 0) { g.beginPath(); g.moveTo(cx - w * 0.2, cy - h * 0.2); g.lineTo(cx + w * 0.2, cy - h * 0.2); g.lineTo(cx + w * 0.14, cy + h * 0.22); g.lineTo(cx - w * 0.05, cy + h * 0.22); g.lineTo(cx - w * 0.12, cy - h * 0.02); g.closePath(); g.fill(); g.fillStyle = '#5a5e66'; g.fillRect(cx - w * 0.2, cy - h * 0.2, w * 0.4, h * 0.03); }
+  else if (t === 1) { g.fillRect(cx - w * 0.32, cy - h * 0.03, w * 0.64, h * 0.06); g.fillRect(cx - w * 0.38, cy - h * 0.05, w * 0.12, h * 0.1); g.fillRect(cx + w * 0.2, cy - h * 0.07, w * 0.18, h * 0.14); g.fillRect(cx - w * 0.05, cy - h * 0.1, w * 0.1, h * 0.05); }
+  else if (t === 2) { g.fillStyle = '#c9a24a'; for (let k = 0; k < 3; k++) g.fillRect(cx - w * 0.26 + k * w * 0.2, cy - h * 0.22, w * 0.05, h * 0.36); g.fillStyle = '#1d1d1f'; g.fillRect(cx - w * 0.32, cy + h * 0.13, w * 0.64, h * 0.08); }
+  else if (t === 3) { g.lineWidth = w * 0.08; g.beginPath(); g.ellipse(cx, cy, w * 0.25, h * 0.19, 0, 0, 7); g.stroke(); g.fillStyle = '#8a8a8a'; g.fillRect(cx - w * 0.08, cy + h * 0.15, w * 0.16, h * 0.06); }
+  else if (t === 4) { g.fillRect(cx - w * 0.08, cy - h * 0.18, w * 0.16, h * 0.36); g.fillRect(cx - w * 0.12, cy - h * 0.25, w * 0.24, h * 0.08); g.fillStyle = '#ffe9a8'; g.fillRect(cx - w * 0.09, cy - h * 0.25, w * 0.18, h * 0.025); }
+  else { g.fillStyle = ac; for (const s of [-1, 1]) { g.beginPath(); g.ellipse(cx + s * w * 0.2, cy + h * 0.05, w * 0.12, h * 0.1, 0, 0, 7); g.fill(); } g.strokeStyle = '#1d1d1f'; g.lineWidth = w * 0.05; g.beginPath(); g.arc(cx, cy + h * 0.03, w * 0.21, Math.PI * 1.05, Math.PI * 1.95); g.stroke(); }
+  g.fillStyle = '#c8281e'; g.font = `900 ${Math.round(h * 0.1)}px ${DISP}`; g.fillText('$' + price, cx, y + h * 0.925);
+}
+// paper targets: a silhouette with scoring rings, a bullseye; a few holes in each
+function drawTarget(g, x, y, w, h, i) {
+  const rnd = mulberry32(8800 + i), cx = x + w / 2;
+  g.fillStyle = i % 2 ? '#f4f1e8' : '#e6d9bc'; g.fillRect(x, y, w, h);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  let hx = cx, hy;
+  if (i % 2 === 0) {
+    g.fillStyle = '#1d1d1f';
+    g.beginPath(); g.arc(cx, y + h * 0.19, w * 0.13, 0, 7); g.fill();
+    g.beginPath(); g.moveTo(cx - w * 0.1, y + h * 0.29); g.lineTo(cx + w * 0.1, y + h * 0.29); g.lineTo(cx + w * 0.4, y + h * 0.43); g.lineTo(cx + w * 0.43, y + h * 0.95); g.lineTo(cx - w * 0.43, y + h * 0.95); g.lineTo(cx - w * 0.4, y + h * 0.43); g.closePath(); g.fill();
+    hy = y + h * 0.56;
+    g.strokeStyle = '#f4f1e8'; g.lineWidth = 1.5;
+    for (const r of [0.07, 0.15, 0.23, 0.31]) { g.beginPath(); g.ellipse(cx, hy, w * r, w * r * 1.3, 0, 0, 7); g.stroke(); }
+    g.fillStyle = '#f4f1e8'; g.font = `700 ${Math.round(h * 0.035)}px ${DISP}`;
+    ['10', '9', '8', '7'].forEach((s, k) => g.fillText(s, cx, hy - w * (0.03 + k * 0.08) * 1.3));
+  } else {
+    hy = y + h * 0.47;
+    const R = w * 0.44;
+    for (let k = 10; k >= 1; k--) {
+      const r = (R * k) / 10;
+      g.fillStyle = k > 6 ? '#f4f1e8' : '#1d1d1f'; g.beginPath(); g.arc(cx, hy, r, 0, 7); g.fill();
+      g.strokeStyle = k > 6 ? '#1d1d1f' : '#f4f1e8'; g.lineWidth = 1; g.beginPath(); g.arc(cx, hy, r, 0, 7); g.stroke();
+    }
+    g.fillStyle = '#c8281e'; g.beginPath(); g.arc(cx, hy, R * 0.05, 0, 7); g.fill();
+    g.fillStyle = '#1d1d1f'; g.font = `${Math.round(h * 0.06)}px ${KO}`; g.fillText('25M 정밀 사격', cx, y + h * 0.08);
+    g.font = `800 ${Math.round(h * 0.045)}px ${DISP}`; g.fillText('IRONSIGHT RANGE', cx, y + h * 0.93);
+  }
+  for (let k = 0; k < 6; k++) {
+    const px = hx + (rnd() - 0.5) * w * 0.32, py = hy + (rnd() - 0.5) * w * 0.4;
+    g.fillStyle = '#e8e2d2'; g.beginPath(); g.arc(px, py, 3.4, 0, 7); g.fill();
+    g.fillStyle = '#0c0c0c'; g.beginPath(); g.arc(px, py, 2.2, 0, 7); g.fill();
+  }
+}
+// the shop's own logo board: a red crosshair, IRONSIGHT, the Korean name
+function drawGunLogo(g, x, y, w, h) {
+  g.fillStyle = '#18191b'; g.fillRect(x, y, w, h);
+  g.strokeStyle = '#c9a24a'; g.lineWidth = 3; g.strokeRect(x + 5, y + 5, w - 10, h - 10);
+  const cx = x + h * 0.6, cy = y + h / 2, r = h * 0.27;
+  g.strokeStyle = '#d02a22'; g.lineWidth = 4; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke();
+  g.lineWidth = 3; g.beginPath();
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(cx + dx * r * 0.35, cy + dy * r * 0.35); g.lineTo(cx + dx * r * 1.4, cy + dy * r * 1.4); }
+  g.stroke();
+  g.fillStyle = '#d02a22'; g.beginPath(); g.arc(cx, cy, 3, 0, 7); g.fill();
+  g.fillStyle = '#f2efe6'; g.textAlign = 'left'; g.textBaseline = 'middle';
+  fit(g, 'IRONSIGHT', x + h * 1.12, y + h * 0.42, Math.round(h * 0.46), w - h * 1.3, DISP, '900 ');
+  g.fillStyle = '#c9a24a'; fit(g, '아이언사이트 총포상 · SINCE 1987', x + h * 1.12, y + h * 0.77, Math.round(h * 0.15), w - h * 1.3, KO_TXT, '700 ');
+}
+// the planning board in the safehouse: cork, a street map with the route on it, photos, notes, red string
+function drawHeist(g, x, y, w, h) {
+  const rnd = mulberry32(4242);
+  g.fillStyle = '#b98a5a'; g.fillRect(x, y, w, h);
+  for (let k = 0; k < w * h * 0.05; k++) { g.fillStyle = rnd() < 0.5 ? 'rgba(90,50,20,0.25)' : 'rgba(255,230,190,0.2)'; g.fillRect(x + rnd() * w, y + rnd() * h, 1.5, 1.5); }
+  const mx = x + w * 0.3, my = y + h * 0.17, mw = w * 0.42, mh = h * 0.52;
+  g.fillStyle = '#eef0e6'; g.fillRect(mx, my, mw, mh);
+  g.fillStyle = '#9cc7e0'; g.beginPath(); g.moveTo(mx, my + mh * 0.75); g.quadraticCurveTo(mx + mw * 0.4, my + mh * 0.6, mx + mw, my + mh * 0.85); g.lineTo(mx + mw, my + mh); g.lineTo(mx, my + mh); g.closePath(); g.fill();
+  g.strokeStyle = '#c9c4b4'; g.lineWidth = 1;
+  for (let k = 1; k < 6; k++) { g.beginPath(); g.moveTo(mx + (k * mw) / 6, my); g.lineTo(mx + (k * mw) / 6, my + mh * 0.78); g.stroke(); }
+  for (let k = 1; k < 6; k++) { g.beginPath(); g.moveTo(mx, my + (k * mh) / 7); g.lineTo(mx + mw, my + (k * mh) / 7); g.stroke(); }
+  g.strokeStyle = '#c8281e'; g.lineWidth = 2.5; g.setLineDash([5, 3]);
+  g.beginPath(); g.moveTo(mx + mw * 0.1, my + mh * 0.15); g.lineTo(mx + mw * 0.5, my + mh * 0.3); g.lineTo(mx + mw * 0.66, my + mh * 0.58); g.stroke();
+  g.setLineDash([]); g.beginPath(); g.arc(mx + mw * 0.66, my + mh * 0.58, 6, 0, 7); g.stroke();
+  const tones = ['#56606a', '#6a5a4a', '#4a5a6a', '#5a4a52'];
+  [[0.04, 0.08], [0.06, 0.56], [0.78, 0.1], [0.8, 0.53]].forEach(([px, py], k) => {
+    const PW = w * 0.16, PH = h * 0.27;
+    g.save(); g.translate(x + w * px + PW / 2, y + h * py + PH / 2); g.rotate((rnd() - 0.5) * 0.22);
+    g.fillStyle = '#f6f4ee'; g.fillRect(-PW / 2, -PH / 2, PW, PH);
+    g.fillStyle = tones[k]; g.fillRect(-PW / 2 + 3, -PH / 2 + 3, PW - 6, PH * 0.72);
+    g.fillStyle = '#d9c4a8'; g.beginPath(); g.arc(0, -PH * 0.14, PW * 0.15, 0, 7); g.fill();
+    g.fillRect(-PW * 0.24, PH * 0.0, PW * 0.48, PH * 0.15);
+    g.restore();
+  });
+  [[0.3, 0.74, '#ffe14d'], [0.47, 0.77, '#ff9ec8'], [0.64, 0.73, '#9ee6ff']].forEach(([px, py, c], k) => {
+    g.fillStyle = c; g.fillRect(x + w * px, y + h * py, w * 0.13, h * 0.17);
+    smallPrint(g, x + w * px + 3, y + h * py + 6, w * 0.13 - 6, 4, 'rgba(30,30,30,0.6)', mulberry32(31 + k), 5);
+  });
+  const pins = [[0.12, 0.1], [0.14, 0.58], [0.86, 0.12], [0.88, 0.55], [0.42, 0.3], [0.6, 0.52]];
+  g.strokeStyle = '#d0202a'; g.lineWidth = 1.5; g.beginPath();
+  for (const [p, q] of [[0, 4], [1, 4], [2, 5], [3, 5], [4, 5]]) { g.moveTo(x + w * pins[p][0], y + h * pins[p][1]); g.lineTo(x + w * pins[q][0], y + h * pins[q][1]); }
+  g.stroke();
+  for (const [px, py] of pins) { g.fillStyle = '#e8302f'; g.beginPath(); g.arc(x + w * px, y + h * py, 3, 0, 7); g.fill(); }
+  g.fillStyle = '#1d1d1f'; g.textAlign = 'left'; g.textBaseline = 'top'; g.font = `${Math.round(h * 0.085)}px ${KO}`; g.fillText('작전 계획', x + w * 0.31, y + h * 0.04);
+}
+// book spines seen end-on along a shelf: runs of colours, gold titles
+function drawBooks(g, x, y, w, h, i) {
+  const rnd = mulberry32(6100 + i * 7);
+  const cols = ['#7a1f2c', '#1f4e8c', '#2f6b3f', '#e8e2d6', '#1d1d1f', '#c98a1a', '#5a3c26', '#3a5a7a', '#a83a2a', '#f2c14e', '#4a4a52', '#d9cfc0'];
+  g.fillStyle = '#2a201a'; g.fillRect(x, y, w, h);
+  let px = x;
+  while (px < x + w - 2) {
+    const bw = 5 + rnd() * 9, bh = h * (0.72 + rnd() * 0.28), c = cols[Math.floor(rnd() * cols.length)];
+    g.fillStyle = c; g.fillRect(px, y + h - bh, bw - 1, bh);
+    g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(px + bw - 2, y + h - bh, 1, bh);
+    g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(px, y + h - bh, 1, bh);
+    if (rnd() < 0.7) { g.fillStyle = c === '#e8e2d6' || c === '#f2c14e' || c === '#d9cfc0' ? '#3a2a20' : '#d9b25f'; g.fillRect(px + 1, y + h - bh + bh * 0.12, bw - 3, 2); g.fillRect(px + 1, y + h - bh * 0.25, bw - 3, 2); }
+    px += bw;
+  }
+}
+
 // ---------- the atlas ----------
 export class InteriorArt {
   constructor() {
@@ -1058,7 +1206,7 @@ export class InteriorArt {
       ['leaves', 256, 256, 2, drawLeaves],
       ['clubvis', 256, 144, 3, drawClubVisual],
       ['bankSign', 192, 64, 6, drawBankSign],
-      ['shelfHead', 256, 48, 12, drawShelfHeader],
+      ['shelfHead', 256, 48, 14, drawShelfHeader],
       ['cigRow', 512, 40, 3, drawCigRow],
       ['towel', 64, 64, 4, drawTowel],
       ['record', 96, 96, 6, drawRecord],
@@ -1078,6 +1226,15 @@ export class InteriorArt {
       ['parcel', 112, 80, 1, drawParcel],
       ['prize', 256, 80, 1, drawPrize],
       ['clawTop', 160, 48, 1, drawClawTop],
+      ['gunHead', 256, 56, GUN_HEADS.length, drawGunHead],
+      ['ammo', 64, 40, AMMO.length, drawAmmo],
+      ['gear', 64, 96, GEAR.length, drawGear],
+      ['target', 128, 192, 2, drawTarget],
+      ['range', 256, 80, 1, (g, x, y, w, h) => drawPlate(g, x, y, w, h, '사격장 입구', '#c8281e', '#ffffff', 'SHOOTING RANGE')],
+      ['noloaded', 256, 80, 1, (g, x, y, w, h) => drawPlate(g, x, y, w, h, '장전된 총기 반입 금지', '#1d1d1f', '#ffd23f', 'NO LOADED FIREARMS')],
+      ['gunLogo', 320, 96, 1, drawGunLogo],
+      ['heist', 256, 192, 1, drawHeist],
+      ['books', 256, 64, 3, drawBooks],
     ];
     const items = [];
     for (const [name, w, h, n, fn] of S) { this.cells.set(name, []); for (let i = 0; i < n; i++) items.push({ name, w, h, i, fn }); }

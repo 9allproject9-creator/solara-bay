@@ -63,7 +63,7 @@ window.camLab = async (shots, name, cols = 3, W = 480, H = 300) => {
 
 // interiorLab: shots inside the ground-floor units (world/units.js) through the photo-mode camera.
 // shots: [{ label, kind, n (the n-th unit of that kind, default 0), cam: [a, d, y], look: [a, d, y], hour, rain, fov,
-// stand: [a, d] (where the player waits, default the back corner) }]. a runs along the storefront (the door side is
+// stand: [a, d] (where the player waits, default the back corner), legacy: the old free-standing shops (world/interiors.js) }]. a runs along the storefront (the door side is
 // doorA), d inward from the glass, y up from the floor. 'door' / 'back' in cam or look use the unit's own door / back.
 window.interiorLab = async (shots, name, opt = {}) => {
   const G = window.__G, r = G.renderer.r, P = G.player, ph = G.photo, U = G.world.units;
@@ -75,7 +75,7 @@ window.interiorLab = async (shots, name, opt = {}) => {
   const W0 = r.domElement.width, H0 = r.domElement.height, log = [];
   for (let k = 0; k < shots.length; k++) {
     const s = shots[k];
-    const list = U.units.filter((u) => u.kind === s.kind);
+    const list = U.units.filter((u) => u.kind === s.kind && !!u.legacy === !!s.legacy);
     const u = list[(s.n || 0) % Math.max(1, list.length)];
     if (!u) { log.push(s.label + ': no ' + s.kind); continue; }
     if (ph.on) ph.exit();

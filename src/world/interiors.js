@@ -1,15 +1,21 @@
-// Enterable buildings: convenience stores, diners, gun shops, a clothing boutique and a safehouse.
-// Each has a real walk-in interior (tiles, shelves, counters, fridges, booths, racks, furniture),
-// automatic sliding glass doors, a lit sign, collision, a staff member, a shop menu and robbery logic.
+// Enterable shops on their own lots: convenience stores, diners, gun shops, a boutique and the player's safehouse.
+// The building stands here always: walls, roof, the storefront's glass, mullions and door frame (the safehouse: its
+// front wall with two windows), sliding glass doors, the lit sign, collision, and a plain stand-in room behind the
+// glass for while the real one is not built. The real room (floor, walls, ceiling, lights, every fitting and piece of
+// furniture, the clerk and the customers) is built and dropped by the unit system (world/units.js) like the shops in
+// the towers' ground floors. Counter prompts, menus and the robbery logic for both kinds of shop live here.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { G } from '../core/state.js';
 import { atmoMat } from '../engine/shaderlib.js';
 import { CURB_H, LOT_HALF, SHOPS } from './layout.js';
-import { mulberry32, clamp } from '../core/math.js';
+import { clamp } from '../core/math.js';
 import { KINDS } from './unitkinds.js';
 
-const W2 = 10, D = 13, CEIL = 4.4, TOP = 5.1;
+const W2 = 10, D = 13, TOP = 5.1;          // the building: half width, depth, roof top
+const ROOM_W = 19.6, ROOM_D = 12.8;        // the room inside, in the units' frame (its walls 2 cm inside the building's)
+const GLASS = 9.4, HDR = 3.4, HC = 4.15;   // the storefront glass's half width, the header's underside, the ceiling
+const WINDOWS = [[-7, -3], [3, 7]];        // the safehouse's front windows (sill 1.2 m, head 2.8 m)
 
 function signTexture(name, sub, color) {
   const c = document.createElement('canvas');
@@ -31,13 +37,15 @@ function signTexture(name, sub, color) {
   return t;
 }
 
+// outside colour, sign; the stand-in room's floor, walls, ceiling and lamps (as the real room's, units.js STY)
 const STYLE = {
-  store: { wall: '#e9e6dc', ext: '#d9573b', floorA: '#d8d6cf', floorB: '#bfbcb4', sign: '#ffd23f', sub: 'OPEN 24 HOURS' },
-  diner: { wall: '#f4e3c4', ext: '#3fa7a0', floorA: '#f2f2ee', floorB: '#1f1f22', sign: '#ff5fa2', sub: 'BURGERS · SHAKES · PIE' },
-  guns: { wall: '#5b5348', ext: '#2c2f33', floorA: '#4a4640', floorB: '#3e3a35', sign: '#ff4545', sub: 'FIREARMS · AMMO · ARMOR' },
-  clothes: { wall: '#f3eee8', ext: '#c9a0dc', floorA: '#d9cdbd', floorB: '#cbbfaf', sign: '#7be3ff', sub: 'COASTAL FASHION' },
-  safehouse: { wall: '#dcd6cc', ext: '#8a9aa6', floorA: '#8a6a4a', floorB: '#7d5f41', sign: '#93f2ad', sub: 'HOME' },
+  store: { ext: '#d9573b', sign: '#ffd23f', sub: 'OPEN 24 HOURS', floor: '#dcdad3', wall: '#ece9e1', ceil: '#f2f2ee', lamp: '#f2f8ff' },
+  diner: { ext: '#3fa7a0', sign: '#ff5fa2', sub: 'BURGERS · SHAKES · PIE', floor: '#f2f2ee', wall: '#f4e3c4', ceil: '#f6f2ea', lamp: '#fff1d6' },
+  guns: { ext: '#2c2f33', sign: '#ff4545', sub: 'FIREARMS · AMMO · ARMOR', floor: '#8f8b84', wall: '#b8b0a2', ceil: '#7a7d82', lamp: '#fff1d6' },
+  clothes: { ext: '#c9a0dc', sign: '#7be3ff', sub: 'COASTAL FASHION', floor: '#c9a27c', wall: '#f3eee8', ceil: '#ffffff', lamp: '#fff1d6' },
+  safehouse: { ext: '#8a9aa6', sign: '#93f2ad', sub: 'HOME', floor: '#9a7650', wall: '#ece6da', ceil: '#f6f3ec', lamp: '#ffd9a0' },
 };
+const STAFF = { store: '점원', diner: '종업원', guns: '총포상 주인', clothes: '점원' };
 
 class Acc {
   constructor() { this.list = []; }
@@ -50,45 +58,40 @@ class Acc {
     g.setAttribute('color', new THREE.BufferAttribute(a, 3));
     this.list.push(g.toNonIndexed());
   }
-  cyl(x, z, r, y0, y1, hex, seg = 12) {
-    const g = new THREE.CylinderGeometry(r, r, y1 - y0, seg).translate(x, (y0 + y1) / 2, z);
-    g.deleteAttribute('uv');
-    const c = new THREE.Color(hex);
-    const n = g.attributes.position.count, a = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
-    g.setAttribute('color', new THREE.BufferAttribute(a, 3));
-    this.list.push(g.toNonIndexed());
-  }
   mesh(mat) { return this.list.length ? new THREE.Mesh(mergeGeometries(this.list, false), mat) : null; }
 }
 
 export class Interiors {
-  constructor(scene, blocks, statics) {
+  constructor(scene, blocks, statics, units) {
     this.scene = scene;
     this.statics = statics;
     this.shops = [];
-    const solid = new Acc(), glow = new Acc(), glass = new Acc(), mirror = new Acc();
-    for (const b of blocks) if (b.shop) this.shops.push(this.build(b, solid, glow, glass, mirror));
-    const solidMat = atmoMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.05 }));
-    const m1 = solid.mesh(solidMat); if (m1) { m1.castShadow = true; m1.receiveShadow = true; scene.add(m1); }
-    const m2 = glow.mesh(atmoMat(new THREE.MeshBasicMaterial({ vertexColors: true }))); if (m2) scene.add(m2);
+    const solid = new Acc(), glass = new Acc();
+    for (const b of blocks) if (b.shop) this.shops.push(this.build(b, solid, glass));
+    const m1 = solid.mesh(atmoMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.05 })));
+    if (m1) { m1.castShadow = true; m1.receiveShadow = true; scene.add(m1); }
     this.glassMat = atmoMat(new THREE.MeshStandardMaterial({ color: 0xbfd9e6, transparent: true, opacity: 0.16, roughness: 0.04, metalness: 0.2, depthWrite: false }));
     const m3 = glass.mesh(this.glassMat); if (m3) { m3.renderOrder = 6; scene.add(m3); }
-    const m4 = mirror.mesh(atmoMat(new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.03 }))); if (m4) scene.add(m4);
-    // sliding doors
-    const doorGeo = new THREE.BoxGeometry(1, 3.1, 0.05);
-    this.doorMat = this.glassMat;
+    // the stand-in rooms (unlit colours, as a lit room reads through glass from the street): one mesh each, hidden
+    // while the unit system has the real room built
+    const lodMat = atmoMat(new THREE.MeshBasicMaterial({ vertexColors: true }));
+    for (const s of this.shops) {
+      const m = s.lodAcc.mesh(lodMat);
+      s.lodAcc = null;
+      if (m) { scene.add(m); s.lodHide = (h) => { m.visible = !h; }; }
+    }
+    // sliding doors: two glass leaves per shop
+    const doorGeo = new THREE.BoxGeometry(1, 3.0, 0.05);
     for (const s of this.shops) {
       s.doors = [0, 1].map(() => { const m = new THREE.Mesh(doorGeo, this.glassMat); m.renderOrder = 6; scene.add(m); return m; });
       s.doorOpen = 0;
       this.placeDoors(s);
     }
-    this.light = new THREE.PointLight(0xfff1dc, 0, 18, 2);
-    scene.add(this.light);
     this.cash = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.12, 0.22), atmoMat(new THREE.MeshStandardMaterial({ color: 0x2f7d46, emissive: 0x2a8a4a, emissiveIntensity: 0.6, roughness: 0.6 })));
     this.cash.visible = false;
     scene.add(this.cash);
     this.cur = null;
+    if (units) units.addLegacy(this.shops);
   }
 
   // local shop frame: a along the storefront (right as seen from the street), d inward from the front
@@ -100,165 +103,153 @@ export class Interiors {
     return { ox: b.cx, oz: b.cz - L, rx: -1, rz: 0, ix: 0, iz: 1 };
   }
 
-  build(b, solid, glow, glass, mirror) {
-    const sh = b.shop, st = STYLE[sh.kind], F = this.frame(b);
+  build(b, solid, glass) {
+    const sh = b.shop, kind = sh.kind, st = STYLE[kind], F = this.frame(b), home = kind === 'safehouse';
     const P = (a, d) => [F.ox + F.rx * a + F.ix * d, F.oz + F.rz * a + F.iz * d];
-    const y0 = CURB_H;
-    // local box -> world AABB
+    const y0 = CURB_H, ext = st.ext, dark = '#2a2c30', frameC = '#1c1d20';
+    const lod = new Acc();
+    // local box -> world AABB (collide: a static box too, reaching below ground when it stands on it)
     const B = (acc, a0, a1, d0, d1, ya, yb, hex, k = 1, collide = false) => {
       const [x0, z0] = P(a0, d0), [x1, z1] = P(a1, d1);
       const minX = Math.min(x0, x1), maxX = Math.max(x0, x1), minZ = Math.min(z0, z1), maxZ = Math.max(z0, z1);
-      acc.box(minX, maxX, y0 + ya, y0 + yb, minZ, maxZ, hex, k);
+      if (acc) acc.box(minX, maxX, y0 + ya, y0 + yb, minZ, maxZ, hex, k);
       if (collide) this.statics.add({ kind: 'box', minX, maxX, minZ, maxZ, minY: y0 + ya - (ya < 0.1 ? 1 : 0), maxY: y0 + yb, building: true });
     };
-    const C = (acc, a, d, r, ya, yb, hex) => { const [x, z] = P(a, d); acc.cyl(x, z, r, y0 + ya, y0 + yb, hex); };
-    const rnd = mulberry32(b.seed + 5);
-    const shop = { b, kind: sh.kind, name: sh.name, F, P, robbedAt: -999, greeted: false };
-    // ---- shell ----
-    B(solid, -W2, W2, D - 0.3, D, 0, TOP, st.ext, 0.9, true);
-    B(solid, -W2, -W2 + 0.3, 0, D, 0, TOP, st.ext, 0.9, true);
-    B(solid, W2 - 0.3, W2, 0, D, 0, TOP, st.ext, 0.9, true);
-    // interior wall linings
-    B(solid, -W2 + 0.3, W2 - 0.3, D - 0.32, D - 0.3, 0, CEIL, st.wall);
-    B(solid, -W2 + 0.3, -W2 + 0.32, 0.3, D - 0.3, 0, CEIL, st.wall);
-    B(solid, W2 - 0.32, W2 - 0.3, 0.3, D - 0.3, 0, CEIL, st.wall);
-    // front: pillars, fascia, kick plates, glass (or a wall with windows for the safehouse)
-    B(solid, -W2, -W2 + 0.8, 0, 0.35, 0, TOP, st.ext, 0.8, true);
-    B(solid, W2 - 0.8, W2, 0, 0.35, 0, TOP, st.ext, 0.8, true);
-    B(solid, -W2, W2, 0, 0.35, 3.6, TOP, st.ext, 0.75);
-    if (sh.kind === 'safehouse') {
-      B(solid, -W2 + 0.8, -1.2, 0, 0.3, 0, 3.6, st.ext, 0.85, true);
-      B(solid, 1.2, W2 - 0.8, 0, 0.3, 0, 3.6, st.ext, 0.85, true);
-      B(glass, -7, -3, 0.1, 0.15, 1.2, 2.8, '#ffffff');
-      B(glass, 3, 7, 0.1, 0.15, 1.2, 2.8, '#ffffff');
-    } else {
-      B(solid, -W2 + 0.8, -1.2, 0.05, 0.3, 0, 0.35, '#222326', 1, true);
-      B(solid, 1.2, W2 - 0.8, 0.05, 0.3, 0, 0.35, '#222326', 1, true);
-      B(glass, -W2 + 0.8, -1.2, 0.12, 0.17, 0.35, 3.6, '#ffffff');
-      B(glass, 1.2, W2 - 0.8, 0.12, 0.17, 0.35, 3.6, '#ffffff');
-      for (const a of [-6.5, -3.5, 3.5, 6.5]) B(solid, a - 0.05, a + 0.05, 0.1, 0.2, 0.35, 3.6, '#2a2b2e');
-      // invisible collision for the glass
-      for (const [a0, a1] of [[-W2 + 0.8, -1.2], [1.2, W2 - 0.8]]) {
-        const [x0, z0] = P(a0, 0.05), [x1, z1] = P(a1, 0.3);
-        this.statics.add({ kind: 'box', minX: Math.min(x0, x1), maxX: Math.max(x0, x1), minZ: Math.min(z0, z1), maxZ: Math.max(z0, z1), minY: -1, maxY: y0 + 3.6, building: true });
-      }
-    }
-    // door frame
-    B(solid, -1.3, -1.2, 0.05, 0.3, 0, 3.6, '#1c1d20');
-    B(solid, 1.2, 1.3, 0.05, 0.3, 0, 3.6, '#1c1d20');
-    B(solid, -1.3, 1.3, 0.05, 0.3, 3.25, 3.6, '#1c1d20');
-    // ceiling, roof, parapet
-    B(solid, -W2 + 0.3, W2 - 0.3, 0.3, D - 0.3, CEIL, CEIL + 0.06, '#f4f4f2');
-    B(solid, -W2, W2, 0, D, CEIL + 0.06, TOP - 0.05, '#6d6a66', 1, false);
+    // the door: off to one side like the units' (the safehouse's in the middle of its front)
+    const dA = home ? 0 : ((b.seed >>> 3) & 1 ? 1 : -1) * (ROOM_W / 2 - 2.1), dg0 = dA - 0.95, dg1 = dA + 0.95;
+    const shop = {
+      b, kind, name: sh.name, F, P, robbedAt: -999, greeted: false, uw: ROOM_W, ud: ROOM_D, doorA: dA,
+      glassW: home ? 0 : GLASS, windows: home ? WINDOWS : null, seed: b.seed + 11, staffLabel: STAFF[kind] || null,
+      staff: null, counter: null, noRob: home,
+    };
+    // ---- the building: walls, corner pillars, the header, roof and parapets ----
+    B(solid, -W2, W2, D - 0.3, D, 0, TOP, ext, 0.9, true);
+    B(solid, -W2, -W2 + 0.3, 0.28, D - 0.3, 0, TOP, ext, 0.9, true);
+    B(solid, W2 - 0.3, W2, 0.28, D - 0.3, 0, TOP, ext, 0.9, true);
+    B(solid, -W2, -GLASS, 0, 0.28, 0, TOP, ext, 0.8, true);
+    B(solid, GLASS, W2, 0, 0.28, 0, TOP, ext, 0.8, true);
+    B(solid, -GLASS, GLASS, 0, 0.28, HDR, TOP, ext, 0.75);
+    B(solid, -W2 + 0.3, W2 - 0.3, 0.28, D - 0.3, HC + 0.06, TOP, '#6d6a66');
     {
       const [x0, z0] = P(-W2, 0), [x1, z1] = P(W2, D);
-      this.statics.add({ kind: 'box', minX: Math.min(x0, x1), maxX: Math.max(x0, x1), minZ: Math.min(z0, z1), maxZ: Math.max(z0, z1), minY: y0 + CEIL, maxY: y0 + TOP + 0.3, building: true });
+      this.statics.add({ kind: 'box', minX: Math.min(x0, x1), maxX: Math.max(x0, x1), minZ: Math.min(z0, z1), maxZ: Math.max(z0, z1), minY: y0 + HC + 0.05, maxY: y0 + TOP + 0.3, building: true });
     }
-    B(solid, -W2, W2, 0, 0.3, TOP - 0.05, TOP + 0.35, st.ext, 0.7);
-    B(solid, -W2, W2, D - 0.3, D, TOP - 0.05, TOP + 0.35, st.ext, 0.7);
-    // floor tiles (checker)
-    for (let a = -W2 + 0.3; a < W2 - 0.3; a += 1.0) for (let d = 0.3; d < D - 0.3; d += 1.0) {
-      const odd = (Math.floor(a + 20) + Math.floor(d)) % 2;
-      B(solid, a, Math.min(a + 1, W2 - 0.3), d, Math.min(d + 1, D - 0.3), 0.0, 0.025, odd ? st.floorA : st.floorB);
+    B(solid, -W2, W2, 0, 0.3, TOP, TOP + 0.35, ext, 0.7);
+    B(solid, -W2, W2, D - 0.3, D, TOP, TOP + 0.35, ext, 0.7);
+    for (const s of [-1, 1]) B(solid, s > 0 ? W2 - 0.3 : -W2, s > 0 ? W2 : -W2 + 0.3, 0.3, D - 0.3, TOP, TOP + 0.35, ext, 0.7);
+    // a condenser and a hatch on the roof
+    B(solid, -6.2, -4.8, 8.4, 9.3, TOP, TOP + 0.85, '#b9bcc0');
+    B(solid, -6.15, -4.85, 8.38, 8.4, TOP + 0.12, TOP + 0.75, '#3a3c40');
+    B(solid, 3.6, 4.5, 10.2, 11.1, TOP, TOP + 0.22, '#5a5d62');
+    // ---- the front ----
+    if (!home) {
+      // kick plates, the glass, mullions where units.js puts them (the sun through the glass is cut by them there)
+      for (const [a0, a1] of [[-GLASS, dg0], [dg1, GLASS]]) {
+        if (a1 - a0 < 0.05) continue;
+        B(solid, a0, a1, 0.02, 0.28, 0, 0.42, dark);
+        B(glass, a0, a1, 0.13, 0.17, 0.42, HDR, '#ffffff');
+        const step = Math.max(1.4, (a1 - a0) / Math.max(1, Math.round((a1 - a0) / 2.2)));
+        for (let a = a0; a <= a1 + 0.01; a += step) B(solid, a - 0.05, a + 0.05, 0.08, 0.22, 0.42, HDR, dark);
+        B(null, a0, a1, 0.02, 0.3, 0, HDR, null, 1, true);
+      }
+    } else {
+      // the safehouse: a rendered front wall round two windows (black steel frames with a mullion and a transom, a
+      // stone sill outside) and the door
+      const wall = (a0, a1, ya, yb) => { if (a1 - a0 > 0.005 && yb - ya > 0.005) B(solid, a0, a1, 0, 0.28, ya, yb, ext, 0.85); };
+      const cuts = [...WINDOWS.map(([a0, a1]) => [a0, a1, 1.2, 2.8]), [dg0 - 0.06, dg1 + 0.06, 0, HDR]].sort((p, q) => p[0] - q[0]);
+      let a = -GLASS;
+      for (const [a0, a1, ya, yb] of cuts) { wall(a, a0, 0, HDR); wall(a0, a1, 0, ya); wall(a0, a1, yb, HDR); a = a1; }
+      wall(a, GLASS, 0, HDR);
+      const fc = '#1d1e20';
+      for (const [a0, a1] of WINDOWS) {
+        const m = (a0 + a1) / 2;
+        B(glass, a0, a1, 0.13, 0.17, 1.2, 2.8, '#ffffff');
+        B(solid, a0, a0 + 0.05, 0.1, 0.2, 1.2, 2.8, fc);
+        B(solid, a1 - 0.05, a1, 0.1, 0.2, 1.2, 2.8, fc);
+        B(solid, a0 + 0.05, a1 - 0.05, 0.1, 0.2, 2.75, 2.8, fc);
+        B(solid, a0 + 0.05, a1 - 0.05, 0.1, 0.2, 1.2, 1.25, fc);
+        B(solid, m - 0.025, m + 0.025, 0.11, 0.19, 1.25, 2.75, fc);
+        B(solid, a0 + 0.05, a1 - 0.05, 0.11, 0.19, 2.22, 2.26, fc);
+        B(solid, a0 - 0.08, a1 + 0.08, -0.06, 0.1, 1.14, 1.205, '#cfcac0');
+      }
+      B(null, -GLASS, dg0 - 0.06, 0, 0.3, 0, HDR, null, 1, true);
+      B(null, dg1 + 0.06, GLASS, 0, 0.3, 0, HDR, null, 1, true);
     }
-    // ceiling lights
-    for (const a of [-6, 0, 6]) for (const d of [3.5, 8.5]) B(glow, a - 0.7, a + 0.7, d - 0.3, d + 0.3, CEIL - 0.04, CEIL - 0.01, '#fff4e0', 2.0);
-    // sign on the fascia
+    // the door frame and threshold
+    B(solid, dg0 - 0.06, dg0, 0.05, 0.25, 0, HDR, frameC);
+    B(solid, dg1, dg1 + 0.06, 0.05, 0.25, 0, HDR, frameC);
+    B(solid, dg0 - 0.06, dg1 + 0.06, 0.05, 0.25, 3.05, HDR, frameC);
+    B(solid, dg0, dg1, 0.0, 0.25, -0.02, 0.01, '#3a3d44');
+    // ---- the stand-in room: floor, walls in two bands, the ceiling with its lights, linings, and the room's main
+    // pieces as blocks of their colours where units.js puts them (x: from the counter-side wall) ----
+    const iw = W2 - 0.3, i0 = 0.28, i1 = D - 0.3;
+    const Lb = (a0, a1, d0, d1, ya, yb, c, k = 0.6) => B(lod, Math.min(a0, a1), Math.max(a0, a1), Math.min(d0, d1), Math.max(d0, d1), ya, yb, c, k);
+    Lb(-iw, iw, i0, i1, 0, 0.015, st.floor, 0.5);
+    for (const [ya, yb, kk] of [[0, 1.3, 0.46], [1.3, HC, 0.64]]) {
+      Lb(-iw, -iw + 0.01, i0, i1, ya, yb, st.wall, kk);
+      Lb(iw - 0.01, iw, i0, i1, ya, yb, st.wall, kk);
+      Lb(-iw, iw, i1 - 0.01, i1, ya, yb, st.wall, kk);
+    }
+    Lb(-iw, iw, i0, i1, HC, HC + 0.04, st.ceil, 0.62);
+    Lb(-iw, iw, i0, i0 + 0.01, HDR, HC, home ? st.wall : dark, 0.6);
+    if (!home) for (const s of [-1, 1]) Lb(s * GLASS, s * iw, i0, i0 + 0.01, 0, HDR, dark, 0.6);
+    const sg = dA > 0 ? -1 : 1, X = (x) => sg * (iw - 0.02) - sg * x, bk = i1 - 0.02;
+    if (kind === 'store') {
+      Lb(X(0), X(3.2), 2.05, 2.7, 0, 1.0, '#f4f3ee', 0.7);
+      Lb(X(0), X(3.2), 3.6, 4.34, 0, 2.2, '#3a3c40');
+      Lb(X(1.6), X(18.8), bk - 0.7, bk, 0, 2.1, '#2a2b2e');
+      Lb(X(1.7), X(18.7), bk - 0.72, bk - 0.7, 0.2, 1.95, '#cfefff', 1.5);
+      for (const d of [5.4, 7.8]) {
+        Lb(X(5), X(16), d - 0.42, d + 0.42, 0, 1.5, '#c3c6ca');
+        for (const [ya, c] of [[0.2, '#e8302f'], [0.62, '#f2b705'], [1.04, '#2d7ac9']]) Lb(X(5.05), X(15.95), d - 0.44, d + 0.44, ya, ya + 0.3, c, 0.5);
+      }
+    } else if (kind === 'diner') {
+      Lb(-iw + 1.5, iw - 1.5, bk - 2.6, bk - 1.95, 0, 1.05, '#c0392b', 0.65);
+      Lb(-iw + 0.6, iw - 0.6, bk - 0.62, bk, 0, 0.92, '#d9dde3');
+      Lb(-iw, iw, bk - 0.02, bk, 1.34, 1.98, '#ffcf8a', 1.2);
+      for (const s of [-1, 1]) Lb(s * (iw - 0.5), s * (iw - 1.3), 2.2, bk - 3.6, 0, 1.14, '#c0392b', 0.55);
+      for (let a = -6.8; a < 6.9; a += 1.9) for (let d = 1.9; d < 7.6; d += 2.2) if (Math.abs(a - dA) > 1.6 || d > 3.3) Lb(a - 0.35, a + 0.35, d - 0.35, d + 0.35, 0, 0.75, '#f2f0ea', 0.7);
+    } else if (kind === 'guns') {
+      Lb(X(0), X(12.4), 8.35, 8.97, 0, 0.45, '#3a2a20');
+      Lb(X(0), X(12.4), 8.36, 8.96, 0.45, 0.63, '#6e2226', 0.75);
+      Lb(X(0.25), X(12.3), bk - 0.5, bk, 0, 0.9, '#232427');
+      Lb(X(0.25), X(12.3), bk - 0.04, bk, 0.95, 3.45, '#9a7a58', 0.55);
+      Lb(X(0), X(0.36), 1.9, 7.6, 0, 2.1, '#c9a24a', 0.45);
+      for (const d of [2.9, 4.9]) Lb(X(9), X(12), d - 0.28, d + 0.28, 0.75, 1.62, '#4a5236', 0.6);
+      Lb(X(18.7), X(19.34), 2.55, 7.45, 0, 1.52, '#1f2a24', 0.6);
+    } else if (kind === 'clothes') {
+      for (const s of [-1, 1]) Lb(s * (iw - 0.02), s * (iw - 0.45), 1.6, bk - 1.0, 0.6, 1.75, '#c9a46a', 0.5);
+      for (const [a, d, c] of [[-4.5, 3.4, '#3d85c6'], [0, 3.4, '#e07a5f'], [4.5, 5.8, '#81b29a'], [-4.5, 6.2, '#f2c14e'], [0, 7.4, '#1f2a44']]) Lb(a - 1.5, a + 1.5, d - 0.28, d + 0.28, 0.8, 1.62, c, 0.6);
+      Lb(X(0.2), X(3.4), bk - 2.4, bk - 1.8, 0, 1.0, '#f2ede6', 0.7);
+    } else {
+      Lb(-iw, -3.6, 6.5, 6.7, 0, 2.6, st.wall, 0.62);
+      Lb(-7.9, -5.1, 2.8, 3.62, 0, 0.84, '#56616b', 0.6);
+      Lb(-7.4, -5.6, 4.44, 5.06, 0, 0.42, '#6b4a33', 0.6);
+      Lb(2.0, 8.76, bk - 0.62, bk, 0, 0.9, '#3a4a42', 0.6);
+      Lb(2.0, 8.76, bk - 0.36, bk, 1.48, 2.28, '#3a4a42', 0.6);
+      Lb(3.4, 6.8, bk - 2.85, bk - 1.95, 0, 0.92, '#e8e4dc', 0.65);
+      Lb(4.5, 6.5, 4.5, 5.5, 0.71, 0.75, '#8a6a4a', 0.6);
+      Lb(-7.0, -5.0, bk - 2.15, bk, 0, 0.62, '#e9e4da', 0.65);
+    }
+    const lw = home ? 0.09 : 0.5, ld = home ? 0.09 : 0.25;
+    for (const a of [-6.4, -3.2, 0, 3.2, 6.4]) for (const d of [3.2, 6.6, 10]) B(lod, a - lw, a + lw, d - ld, d + ld, HC - 0.012, HC - 0.002, st.lamp, home ? 1.5 : 2.0);
+    shop.lodAcc = lod;
+    // ---- the sign on the header ----
     {
       const tex = signTexture(sh.name, st.sub, st.sign);
       const [sx, sz] = P(0, -0.02);
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(12, 2.25), atmoMat(new THREE.MeshBasicMaterial({ map: tex, color: 0xffffff })));
-      m.position.set(sx, y0 + 4.35, sz);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(10.4, 1.95), atmoMat(new THREE.MeshBasicMaterial({ map: tex, color: 0xffffff })));
+      m.position.set(sx, y0 + HDR + 1.02, sz);
       m.rotation.y = Math.atan2(-F.ix, -F.iz);
       this.scene.add(m);
       shop.signMesh = m;
     }
-    // ---- furniture per kind ----
-    const k = sh.kind;
-    if (k === 'store') {
-      B(solid, 4.5, 8.6, 1.8, 2.6, 0, 1.05, '#f0efe9', 1, true);
-      B(solid, 4.45, 8.65, 1.75, 2.65, 1.02, 1.08, '#3a2e26');
-      B(solid, 5.6, 6.2, 2.0, 2.4, 1.08, 1.4, '#232427');
-      B(glow, 5.65, 6.15, 1.99, 2.0, 1.2, 1.38, '#7ad3ff', 1.6);
-      shop.counter = { a: 6.6, d: 2.2 }; shop.staff = { a: 6.6, d: 3.4 };
-      for (const d of [5.2, 7.7, 10.2]) {
-        B(solid, -7.5, -1.5, d - 0.45, d + 0.45, 0, 1.75, '#c9cbcd', 1, true);
-        for (let lv = 0; lv < 3; lv++) for (let a = -7.4; a < -1.6; a += 0.32) {
-          const col = ['#d23b2c', '#f2b705', '#2d7ac9', '#2c9a59', '#f07ab0', '#ffffff', '#ff8c42'][Math.floor(rnd() * 7)];
-          const h = 0.16 + rnd() * 0.18;
-          B(solid, a, a + 0.26, d - 0.47, d - 0.3, 0.3 + lv * 0.5, 0.3 + lv * 0.5 + h, col);
-          B(solid, a, a + 0.26, d + 0.3, d + 0.47, 0.3 + lv * 0.5, 0.3 + lv * 0.5 + h, col);
-        }
-      }
-      B(solid, -9.6, 7.2, 11.9, 12.65, 0, 2.35, '#d9dcdf', 1, true);
-      for (let a = -9.4; a < 7; a += 1.3) B(glow, a, a + 1.15, 11.88, 11.9, 0.25, 2.15, '#cfefff', 1.25);
-      B(solid, 8.0, 9.6, 7.5, 9.5, 0, 0.95, '#3d3f44', 1, true);
-      B(solid, 8.3, 8.9, 8.0, 8.6, 0.95, 1.45, '#1b1b1d');
-      B(solid, -1.0, 1.0, 0.5, 1.5, 0, 0.01, '#3a3d44');
-    } else if (k === 'diner') {
-      B(solid, -6.5, 6.5, 9.0, 9.9, 0, 1.1, '#c0392b', 1, true);
-      B(solid, -6.6, 6.6, 8.95, 9.95, 1.08, 1.14, '#e8e4dc');
-      for (let a = -6; a <= 6; a += 1.2) { C(solid, a, 8.3, 0.05, 0, 0.7, '#9aa0a6'); C(solid, a, 8.3, 0.22, 0.7, 0.78, '#d03a3a'); }
-      for (const a of [-7.6, -4.4, 4.4, 7.6]) {
-        B(solid, a - 1.0, a + 1.0, 1.8, 2.7, 0, 0.75, '#b03030', 1, true);
-        B(solid, a - 1.0, a + 1.0, 2.6, 2.75, 0.75, 1.3, '#a02828');
-        B(solid, a - 0.9, a + 0.9, 0.75, 1.65, 0.72, 0.78, '#f2f0ea', 1, true);
-        C(solid, (a < 0 ? a + 0 : a), 1.2, 0.06, 0, 0.72, '#8a8f96');
-      }
-      B(glow, -9.6, 9.6, 0.4, 0.45, CEIL - 0.25, CEIL - 0.2, '#ff5fa2', 3);
-      B(glow, -9.6, 9.6, D - 0.45, D - 0.4, CEIL - 0.25, CEIL - 0.2, '#ff5fa2', 3);
-      B(solid, -3, 3, D - 0.6, D - 0.35, 1.3, 2.3, '#333');
-      B(glow, -2.8, 2.8, D - 0.62, D - 0.6, 1.4, 2.2, '#ffd8a0', 1.4);
-      B(solid, 8.4, 9.5, 6.5, 7.4, 0, 1.6, '#7a3a8a', 1, true);
-      B(glow, 8.5, 9.4, 6.48, 6.5, 0.6, 1.4, '#ff9ae0', 2.2);
-      shop.counter = { a: 0, d: 8.7 }; shop.staff = { a: 0, d: 10.7 };
-    } else if (k === 'guns') {
-      B(solid, -4.5, 4.5, 6.0, 7.0, 0, 0.95, '#2b2b2e', 1, true);
-      B(glass, -4.4, 4.4, 6.05, 6.95, 0.95, 1.05, '#ffffff');
-      for (let a = -4; a < 4; a += 1.1) B(solid, a, a + 0.6, 6.3, 6.5, 0.8, 0.86, '#141416');
-      B(solid, -8, 8, D - 0.42, D - 0.34, 0.9, 3.4, '#4a4036');
-      for (let r = 0; r < 4; r++) for (let a = -7.5; a < 7.5; a += 1.6) {
-        B(solid, a, a + 1.1, D - 0.5, D - 0.42, 1.2 + r * 0.55, 1.32 + r * 0.55, '#151517');
-        B(solid, a + 0.75, a + 0.95, D - 0.5, D - 0.42, 1.05 + r * 0.55, 1.32 + r * 0.55, '#3a2a1e');
-      }
-      for (const a of [-9.6, 9.58]) { B(solid, a, a + 0.02, 3, 4.2, 1.4, 2.6, '#f2f2f2'); B(solid, a - 0.01, a + 0.03, 3.4, 3.8, 1.8, 2.2, '#c0392b'); }
-      shop.counter = { a: 0, d: 5.6 }; shop.staff = { a: 0, d: 8.0 };
-    } else if (k === 'clothes') {
-      for (const [a, d] of [[-6, 4.5], [-6, 8.5], [0, 4.5], [0, 8.5]]) {
-        B(solid, a - 2.2, a + 2.2, d - 0.03, d + 0.03, 1.6, 1.65, '#c9ccd0');
-        B(solid, a - 2.2, a - 2.15, d - 0.03, d + 0.03, 0, 1.6, '#c9ccd0');
-        B(solid, a + 2.15, a + 2.2, d - 0.03, d + 0.03, 0, 1.6, '#c9ccd0');
-        for (let x = a - 2.0; x < a + 2.0; x += 0.24) {
-          const col = ['#e07a5f', '#3d85c6', '#f2c14e', '#81b29a', '#ffffff', '#1f2a44', '#f4a6b8', '#6c5a7b'][Math.floor(rnd() * 8)];
-          B(solid, x, x + 0.06, d - 0.28, d + 0.28, 0.75 + rnd() * 0.2, 1.58, col);
-        }
-        this.statics.add({ kind: 'box', ...(() => { const [x0, z0] = P(a - 2.2, d - 0.3), [x1, z1] = P(a + 2.2, d + 0.3); return { minX: Math.min(x0, x1), maxX: Math.max(x0, x1), minZ: Math.min(z0, z1), maxZ: Math.max(z0, z1) }; })(), minY: -1, maxY: y0 + 1.7 });
-      }
-      B(mirror, -9.62, -9.6, 6, 10, 0.3, 3.0, '#ffffff');
-      B(solid, 5.5, 8.8, 9.6, 10.4, 0, 1.0, '#f2ede6', 1, true);
-      shop.counter = { a: 7.1, d: 9.2 }; shop.staff = { a: 7.1, d: 11.2 };
-    } else if (k === 'safehouse') {
-      B(solid, 4, 8.2, 8.6, 11.8, 0, 0.45, '#5a4030', 1, true);
-      B(solid, 4.1, 8.1, 8.7, 11.7, 0.45, 0.7, '#f2f2f0');
-      B(solid, 4.1, 8.1, 8.7, 10.6, 0.7, 0.78, '#2e5a8a');
-      B(solid, 4.4, 7.8, 10.9, 11.5, 0.7, 0.88, '#ffffff');
-      B(solid, 3.8, 8.4, 11.8, 12.1, 0, 1.4, '#5a4030');
-      B(solid, -7, -2.5, 8.5, 9.5, 0, 0.45, '#6b6f78', 1, true);
-      B(solid, -7, -2.5, 9.3, 9.6, 0.45, 1.1, '#5d616a');
-      B(solid, -5.8, -3.6, 6.6, 7.6, 0, 0.42, '#3a2a1e', 1, true);
-      B(solid, -6.2, -3.2, D - 0.45, D - 0.38, 1.0, 2.6, '#111');
-      B(glow, -6.1, -3.3, D - 0.46, D - 0.45, 1.1, 2.5, '#5aa0ff', 1.6);
-      B(solid, -9.6, -8.6, 2, 7, 0, 0.95, '#d9d4cc', 1, true);
-      B(solid, -7.5, -1.5, 4.8, 7.8, 0, 0.012, '#8a3b3b');
-      C(solid, 9, 2, 0.3, 0, 0.5, '#6b4a33'); C(solid, 9, 2, 0.45, 0.5, 1.3, '#2f6b3f');
-      shop.counter = { a: 6, d: 8.0 }; shop.staff = null;
-    }
-    // interaction / interior bounds (world AABB of the room)
+    // where the room is (prompts, the lens, people), the entrance, the way in
     const [ix0, iz0] = P(-W2 + 0.3, 0.3), [ix1, iz1] = P(W2 - 0.3, D - 0.3);
     shop.box = { minX: Math.min(ix0, ix1), maxX: Math.max(ix0, ix1), minZ: Math.min(iz0, iz1), maxZ: Math.max(iz0, iz1) };
     const [cx, cz] = P(0, D / 2);
-    shop.center = { x: cx, y: y0 + CEIL - 0.6, z: cz };
-    const [ex, ez] = P(0, -2.5);
+    shop.center = { x: cx, y: y0 + HC - 0.6, z: cz };
+    const [ex, ez] = P(dA, -2.5);
     shop.entrance = { x: ex, z: ez };
     shop.inward = Math.atan2(F.ix, F.iz);
     return shop;
@@ -267,13 +258,11 @@ export class Interiors {
   placeDoors(s) {
     const o = s.doorOpen;
     for (let i = 0; i < 2; i++) {
-      const sgn = i ? 1 : -1;
-      const a = sgn * (0.6 + o * 1.1);
-      const [x, z] = s.P(a, 0.2);
+      const [x, z] = s.P(s.doorA + (i ? 1 : -1) * (0.48 + o * 0.9), 0.15);
       const m = s.doors[i];
-      m.position.set(x, CURB_H + 1.55 + 0.1, z);
+      m.position.set(x, CURB_H + 1.52, z);
       m.rotation.y = Math.atan2(-s.F.rz, s.F.rx);
-      m.scale.set(1.2, 1, 1);
+      m.scale.set(0.95, 1, 1);
     }
   }
 
@@ -288,36 +277,22 @@ export class Interiors {
     return [best, bd];
   }
 
-  spawnStaff(s) {
-    if (!s.staff || s.clerk || !G.peds) return;
-    const ped = G.peds.spawnStaff(s);
-    s.clerk = ped;
-  }
-
   update(dt) {
     const P = G.player;
     if (!P) return;
     const px = P.vehicle ? P.vehicle.x : P.pos.x, pz = P.vehicle ? P.vehicle.z : P.pos.z;
-    const [s, d] = this.nearestShop(px, pz);
-    this.cur = null;
-    // staff management
+    // the old shops' sliding doors open for the player or anyone at them (the units' own: world/units.js)
     for (const sh of this.shops) {
-      const dd = Math.hypot(sh.center.x - px, sh.center.z - pz);
-      if (dd < 90) this.spawnStaff(sh);
-      else if (sh.clerk && dd > 140) { G.peds.remove(sh.clerk); sh.clerk = null; }
-      if (sh.clerk && (sh.clerk.dead || !G.chars.includes(sh.clerk))) { if (!G.chars.includes(sh.clerk)) sh.clerk = null; }
-      // automatic doors
-      const near = P.state === 'foot' && Math.hypot(P.pos.x - sh.entrance.x, P.pos.z - sh.entrance.z) < 4.5 || this.inside(sh, P.pos.x, P.pos.z, 0.5) && Math.hypot(P.pos.x - sh.P(0, 1)[0], P.pos.z - sh.P(0, 1)[1]) < 3.5;
+      const [dx, dz] = sh.P(sh.doorA, 0.15);
+      const far = Math.hypot(dx - px, dz - pz) > 60;
+      if (far && sh.doorOpen === 0) continue;
+      let near = !far && !P.vehicle && Math.hypot(P.pos.x - dx, P.pos.z - dz) < 3.6;
+      if (!near && !far && G.peds) for (const c of G.peds.list) { if (Math.abs(c.pos.x - dx) < 2.5 && Math.abs(c.pos.z - dz) < 2.5 && !c.isDown) { near = true; break; } }
       const target = near ? 1 : 0;
       if (Math.abs(sh.doorOpen - target) > 0.001) { sh.doorOpen = clamp(sh.doorOpen + Math.sign(target - sh.doorOpen) * dt * 2.2, 0, 1); this.placeDoors(sh); }
     }
-    // interior light follows the nearest of the old shops (the ground-floor units light themselves in their own
-    // shader: this lamp under their ceiling burnt a white blotch into it and lit the street round them)
-    if (s && d < 40 && !s.isUnit) {
-      this.light.position.set(s.center.x, s.center.y, s.center.z);
-      // (softer at night: the shop light used to burn the nearest reveal and shop front white)
-      this.light.intensity = G.atmos && G.atmos.night > 0.5 ? 4.5 : 7;
-    } else this.light.intensity = 0;
+    const [s, d] = this.nearestShop(px, pz);
+    this.cur = null;
     if (!s) return;
     const inShop = !P.vehicle && this.inside(s, P.pos.x, P.pos.z);
     if (inShop) {
@@ -351,6 +326,7 @@ export class Interiors {
       G.hud.missionPrompt = prompt;
     }
   }
+
 
   // aim at the clerk -> hands up -> money from the register onto the counter -> grab it -> police
   updateRobbery(s, dt, inShop) {

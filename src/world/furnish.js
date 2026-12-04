@@ -181,10 +181,10 @@ export function garment(k, x, d, along, col, type = null, top = 1.62) {
   }
 }
 // a run of garments along a rail from p0 to p1: colour runs of 3-6 of the same item
-function hangRun(k, p0, p1, d, along, top, types) {
+function hangRun(k, p0, p1, d, along, top, types, cols = GARMENT) {
   let x = p0 + 0.07;
   while (x < p1 - 0.06) {
-    const col = k.pick(GARMENT), t = k.pick(types), n = 3 + Math.floor(k.rnd() * 4);
+    const col = k.pick(cols), t = k.pick(types), n = 3 + Math.floor(k.rnd() * 4);
     for (let i = 0; i < n && x < p1 - 0.06; i++) { garment(k, x, d, along, col, t, top); x += t === 'coat' ? 0.1 : 0.085; }
     x += 0.035;
   }
@@ -200,7 +200,7 @@ export function clothesRack(k, a0, a1, d, opt = {}) {
   }
   k.tube([a0, d, h], [a1, d, h], 0.012, '#d9dde3', { layer: 'metal', seg: 6 });
   k.shadowRect(a0, a1, d - 0.25, d + 0.25, 0.2, 0.3);
-  hangRun(k, a0, a1, d, 'a', h - 0.04, types);
+  hangRun(k, a0, a1, d, 'a', h - 0.04, types, opt.cols);
 }
 // a four-way rack: a centre post with four arms (thin along each arm) of hanging clothes
 export function fourWay(k, a, d) {

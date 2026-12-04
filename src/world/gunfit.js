@@ -133,8 +133,9 @@ export function gunCase(k, a0, a1, d0, d1, h = 1.0, felt = '#3a1a1c') {
   for (let a = a0 + 0.45; a < a1 - 0.3; a += 0.9) k.box(a - 0.01, a + 0.01, d1 + 0.002, d1 + 0.012, 0.6, 0.8, '#c9ccd0', { noAO: true, layer: 'metal' });
   k.box(a0 + 0.03, a1 - 0.03, d0 + 0.012, d0 + 0.03, h - 0.032, h - 0.022, '#fff3dc', { layer: 'glow', k: 1.5 });
   k.light((a0 + a1) / 2, dm, h - 0.08, '#fff1dc', 0.35 * (a1 - a0), 1.2, 1);
-  // handguns in rows, muzzles along the counter, a few turned round; a price card by each
-  for (const [d, y] of [[d0 + 0.16, yl], [dm + 0.14, yh]]) {
+  // handguns in rows, muzzles along the counter, a few turned round; a price card by each (a row at a time, after
+  // the room is up: Kit.defer)
+  for (const [d, y] of [[d0 + 0.16, yl], [dm + 0.14, yh]]) k.defer(() => {
     for (let a = a0 + 0.2; a < a1 - 0.14; a += 0.27) {
       if (k.rnd() < 0.08) continue;
       const th = k.r(-0.3, 0.3) + (k.rnd() < 0.5 ? 0 : Math.PI), c = Math.cos(th), s = Math.sin(th);
@@ -143,7 +144,7 @@ export function gunCase(k, a0, a1, d0, d1, h = 1.0, felt = '#3a1a1c') {
       handgun(k, a, d, y + 0.016 * sz, [c, s, 0], [-s, c, 0], slide, frame, sz, k.r(0.92, 1.12));
       k.decal('white', 0, a + 0.02, d - 0.105, y + 0.002, 0.055, 0.032, [0, 0, 1], [0, 1, 0], { tint: '#f6f2e8' });
     }
-  }
+  });
 }
 // the long-gun wall behind the counters (a0..a1 along the back wall): drawers under a wood ledge, dark boarded backing,
 // two tiers of guns standing in padded racks (butts on a ledge, barrels through a notched bar), grouped by kind in
@@ -170,14 +171,14 @@ export function longGunWall(k, a0, a1, back, HC, order = [0, 1, 2, 3]) {
   const secs = Math.max(1, Math.round((a1 - a0) / 3.0)), sw = (a1 - a0) / secs;
   for (let si = 0; si < secs; si++) {
     const s0 = a0 + si * sw, type = order[si % order.length];
-    tiers.forEach(([yb], ti) => {
+    tiers.forEach(([yb], ti) => k.defer(() => {   // the guns of a section's tier come after the room is up
       const m = Math.max(1, Math.floor((sw - 0.2) / 0.24)), st = (sw - 0.2) / m;
       for (let j = 0; j < m; j++) {
         if (k.rnd() < 0.06) continue;
         const t = ti && k.rnd() < 0.25 ? (type + 1) % 4 : type;
         longGun(k, s0 + 0.1 + (j + 0.5) * st, back - 0.15 + (j % 2 ? 0.035 : -0.035), yb + 0.02, [0, 0, 1], [-1, 0, 0], t);
       }
-    });
+    }));
     k.box(s0 + 0.25, s0 + sw - 0.25, back - 0.05, back - 0.03, 3.53, 3.85, '#141416', { noAO: true });
     k.decal('gunHead', type, s0 + sw / 2, back - 0.0505, 3.69, Math.min(2.6, sw - 0.56), 0.29, [0, -1, 0]);
     k.light(s0 + sw / 2, back - 1.0, 3.0, '#fff1d6', 3.4, 5.0, 1);

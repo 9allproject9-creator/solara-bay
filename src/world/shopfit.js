@@ -76,7 +76,8 @@ function shelfFace(k, along, p0, p1, spine, ef, s, h, fill, opt = {}) {
       if (opt.lit) rowBox(k, along, p0 + 0.02, p1 - 0.02, ef - s * 0.03, ef - s * 0.05, y - 0.021, y - 0.016, '#ffe2b8', { layer: 'glow', k: 1.25 });
       strips(k, along, p0, p1, ef + s * 0.0135, s, y - 0.025);
     }
-    fill(along, p0 + 0.005, p1 - 0.005, ef - s * 0.012, s, y, ny - y - 0.025, Math.abs(ef - spine) - 0.06);
+    const a0 = p0 + 0.005, a1 = p1 - 0.005, q = ef - s * 0.012, hm = ny - y - 0.025, dp = Math.abs(ef - spine) - 0.06;
+    k.defer(() => fill(along, a0, a1, q, s, y, hm, dp));   // the stock comes a moment after the shelves (Kit.defer)
   }
 }
 
@@ -145,17 +146,17 @@ export function wallShelves(k, along, p0, p1, wall, h, cats, opt = {}) {
 export function drinkItem(k, t, a, d, y, i, hMax = 0.3, face = [0, -1, 0]) {
   const fa = face[0], fd = face[1];
   if (t === 'can') {
-    k.lathe(a, d, [[0.027, y], [0.033, y + 0.008], [0.033, y + 0.11], [0.0275, y + 0.12]], PRODUCT_BG[i] || '#888888', { seg: 8, pat: 10 });
+    k.lathe(a, d, [[0.027, y], [0.033, y + 0.008], [0.033, y + 0.11], [0.0275, y + 0.12]], PRODUCT_BG[i] || '#888888', { seg: 8, pat: 10, top: false });
     k.cyl(a, d, 0.0272, y + 0.12, y + 0.123, '#c9ccd0', { seg: 8, noAO: true, layer: 'metal' });
     k.decal('product', i, a + fa * 0.0335, d + fd * 0.0335, y + 0.06, 0.058, 0.08, face);
   } else if (t === 'pet') {
     const H = Math.min(hMax, 0.25);
-    k.lathe(a, d, [[0.03, y], [0.0345, y + 0.012], [0.0345, y + H * 0.62], [0.03, y + H * 0.72], [0.016, y + H * 0.86], [0.0125, y + H * 0.92]], LIQUID[i % 8], { seg: 8, pat: 10 });
+    k.lathe(a, d, [[0.03, y], [0.0345, y + 0.012], [0.0345, y + H * 0.62], [0.03, y + H * 0.72], [0.016, y + H * 0.86], [0.0125, y + H * 0.92]], LIQUID[i % 8], { seg: 8, pat: 10, top: false });
     k.cyl(a, d, 0.0135, y + H * 0.92, y + H, CAPS[i % 8], { seg: 8, noAO: true });
     k.decal('product', i, a + fa * 0.0352, d + fd * 0.0352, y + H * 0.36, 0.056, H * 0.3, face);
   } else if (t === 'wine') {
     const H = Math.min(hMax, 0.31);
-    k.lathe(a, d, [[0.034, y], [0.037, y + 0.01], [0.037, y + H * 0.62], [0.03, y + H * 0.72], [0.015, y + H * 0.82], [0.0135, y + H * 0.88]], WINE_GLASS[i % 5], { seg: 8, pat: 10 });
+    k.lathe(a, d, [[0.034, y], [0.037, y + 0.01], [0.037, y + H * 0.62], [0.03, y + H * 0.72], [0.015, y + H * 0.82], [0.0135, y + H * 0.88]], WINE_GLASS[i % 5], { seg: 8, pat: 10, top: false });
     k.cyl(a, d, 0.015, y + H * 0.88, y + H, WINE_FOIL[i % 5], { seg: 8, noAO: true, layer: 'metal' });
     k.decal('bottle', [0, 5, 2, 0, 5][i % 5], a + fa * 0.0375, d + fd * 0.0375, y + H * 0.33, 0.066, 0.033, face);
   } else if (t === 'whisky' || t === 'gin') {
@@ -163,12 +164,12 @@ export function drinkItem(k, t, a, d, y, i, hMax = 0.3, face = [0, -1, 0]) {
     const H = Math.min(hMax, 0.29), across = Math.abs(fa) > 0.5, hx = across ? 0.032 : 0.042, hz = across ? 0.042 : 0.032;
     const glass = t === 'gin' ? '#c9dfe2' : ['#9a5414', '#7a3a10', '#b8742a'][i % 3];
     k.box(a - hx, a + hx, d - hz, d + hz, y, y + H * 0.68, glass, { pat: 10, noAO: true });
-    k.lathe(a, d, [[0.036, y + H * 0.68], [0.03, y + H * 0.74], [0.016, y + H * 0.78], [0.0145, y + H * 0.9]], glass, { seg: 8, pat: 10 });
+    k.lathe(a, d, [[0.036, y + H * 0.68], [0.03, y + H * 0.74], [0.016, y + H * 0.78], [0.0145, y + H * 0.9]], glass, { seg: 8, pat: 10, top: false });
     k.cyl(a, d, 0.017, y + H * 0.9, y + H, t === 'gin' ? '#1f5fae' : '#1d1d1f', { seg: 8, noAO: true });
     k.decal('bottle', t === 'gin' ? 4 : [1, 6, 7][i % 3], a + fa * 0.0325, d + fd * 0.0325, y + H * 0.36, 0.07, 0.035, face);
   } else {
     const H = Math.min(hMax, t === 'soju' ? 0.235 : 0.27), glass = t === 'soju' ? '#2f7a4a' : '#5a3412';
-    k.lathe(a, d, [[0.03, y], [0.033, y + 0.01], [0.033, y + H * 0.56], [0.028, y + H * 0.66], [0.013, y + H * 0.84], [0.012, y + H * 0.96]], glass, { seg: 8, pat: 10 });
+    k.lathe(a, d, [[0.03, y], [0.033, y + 0.01], [0.033, y + H * 0.56], [0.028, y + H * 0.66], [0.013, y + H * 0.84], [0.012, y + H * 0.96]], glass, { seg: 8, pat: 10, top: false });
     k.cyl(a, d, 0.0125, y + H * 0.96, y + H, t === 'soju' ? '#2f8a3a' : '#c9a46a', { seg: 8, noAO: true, layer: 'metal' });
     k.decal('bottle', t === 'soju' ? 3 : 2, a + fa * 0.0336, d + fd * 0.0336, y + H * 0.3, 0.06, 0.03, face);
   }
@@ -224,7 +225,8 @@ export function coolers(k, a0, a1, dB, opt = {}) {
         k.box(x0 + 0.01, x1 - 0.01, dF + 0.035, dB - 0.04, y - 0.01, y, '#aab0b8', { layer: 'metal', noAO: true });
         k.decal('priceStrip', 0, (x0 + x1) / 2, dF + 0.034, y - 0.018, x1 - x0 - 0.03, 0.032, [0, -1, 0]);
       }
-      drinkRow(k, 'a', x0 + 0.01, x1 - 0.01, dF + 0.05, -1, y, ny - y - 0.02, types[(li + i) % types.length], 0.5);
+      const t = types[(li + i) % types.length], hm = ny - y - 0.02;
+      k.defer(() => drinkRow(k, 'a', x0 + 0.01, x1 - 0.01, dF + 0.05, -1, y, hm, t, 0.5));
     }
     k.box(x0, x1, dF - 0.032, dF - 0.022, 0.2, H - 0.03, '#ffffff', { layer: 'glass', noAO: true });
     k.box(x0, x1, dF - 0.04, dF - 0.02, 0.16, 0.21, fr, { noAO: true });

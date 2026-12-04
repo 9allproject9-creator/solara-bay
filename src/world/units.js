@@ -25,49 +25,97 @@ import { chair, stool, table, booth, sofa, plant, garment, GARMENT } from './fur
 const HC = 4.15;            // interior ceiling height
 const BUILD_R = 62, DROP_R = 95, MAX_ACTIVE = 12, PEOPLE_R = 36;
 const _c = new THREE.Color();
-const rgb = (hex) => { _c.set(hex); return [_c.r, _c.g, _c.b]; };
+// hex colour -> [r, g, b] (parsed once per colour; a fresh array each call, as lamp colours get blended in place)
+const RGB = new Map();
+const rgb = (hex) => { let v = RGB.get(hex); if (!v) { _c.set(hex); v = [_c.r, _c.g, _c.b]; RGB.set(hex, v); } return [v[0], v[1], v[2]]; };
 
 // ---------- geometry buffers ----------
+// cos / sin round a circle of seg steps (shared by every cylinder and lathe of that many sides)
+const TRIG = new Map();
+function trig(seg) {
+  let t = TRIG.get(seg);
+  if (!t) {
+    t = { c: new Float64Array(seg), s: new Float64Array(seg) };
+    for (let k = 0; k < seg; k++) { const a = (k / seg) * Math.PI * 2; t.c[k] = Math.cos(a); t.s[k] = Math.sin(a); }
+    TRIG.set(seg, t);
+  }
+  return t;
+}
+// a typed array that grows as it is filled: half the memory of a plain array of numbers and none of it left for the
+// garbage collector when a big shop has been built (pack hands out an exact-size copy)
+class Grow {
+  constructor(T) { this.T = T; this.a = new T(1024); this.length = 0; }
+  room(k) {
+    if (this.length + k <= this.a.length) return;
+    const b = new this.T(Math.max(this.a.length * 2, this.length + k));
+    b.set(this.a.subarray(0, this.length));
+    this.a = b;
+  }
+  push(...v) { this.room(v.length); for (let j = 0; j < v.length; j++) this.a[this.length++] = v[j]; return this.length; }
+  p1(x) { if (this.length + 1 > this.a.length) this.room(1); this.a[this.length++] = x; }
+  p2(x, y) { if (this.length + 2 > this.a.length) this.room(2); const a = this.a, l = this.length; a[l] = x; a[l + 1] = y; this.length = l + 2; }
+  p3(x, y, z) { if (this.length + 3 > this.a.length) this.room(3); const a = this.a, l = this.length; a[l] = x; a[l + 1] = y; a[l + 2] = z; this.length = l + 3; }
+  out() { return this.a.slice(0, this.length); }
+}
+const F32 = () => new Grow(Float32Array), U32 = () => new Grow(Uint32Array);
 class Buf {
-  constructor() { this.p = []; this.n = []; this.c = []; this.t = []; this.i = []; }
+  constructor() { this.p = F32(); this.n = F32(); this.c = F32(); this.t = F32(); this.i = U32(); }
+  // one vertex (position, normal, colour, pattern)
+  vert(x, y, z, nx, ny, nz, c, pat, sc) { this.p.p3(x, y, z); this.n.p3(nx, ny, nz); this.c.p3(c[0], c[1], c[2]); this.t.p2(pat, sc); }
   quad(v0, v1, v2, v3, n, c, pat, sc) {
+    const b = this.p.length / 3, nx = n[0], ny = n[1], nz = n[2];
+    this.vert(v0[0], v0[1], v0[2], nx, ny, nz, c, pat, sc); this.vert(v1[0], v1[1], v1[2], nx, ny, nz, c, pat, sc);
+    this.vert(v2[0], v2[1], v2[2], nx, ny, nz, c, pat, sc); this.vert(v3[0], v3[1], v3[2], nx, ny, nz, c, pat, sc);
+    this.i.p3(b, b + 1, b + 2); this.i.p3(b, b + 2, b + 3);
+  }
+  // an axis-aligned face from its four corners' coordinates (no corner arrays: boxes make most of a room)
+  face(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, nx, ny, nz, c, pat, sc) {
     const b = this.p.length / 3;
-    this.p.push(...v0, ...v1, ...v2, ...v3);
-    for (let k = 0; k < 4; k++) { this.n.push(n[0], n[1], n[2]); this.c.push(c[0], c[1], c[2]); this.t.push(pat, sc); }
-    this.i.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    this.vert(x0, y0, z0, nx, ny, nz, c, pat, sc); this.vert(x1, y1, z1, nx, ny, nz, c, pat, sc);
+    this.vert(x2, y2, z2, nx, ny, nz, c, pat, sc); this.vert(x3, y3, z3, nx, ny, nz, c, pat, sc);
+    this.i.p3(b, b + 1, b + 2); this.i.p3(b, b + 2, b + 3);
   }
   box(x0, y0, z0, x1, y1, z1, c, pat = 0, sc = 1, skip = 0) {
-    if (!(skip & 1)) this.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], c, pat, sc);
-    if (!(skip & 2)) this.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], c, pat, sc);
-    if (!(skip & 4)) this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], c, pat, sc);
-    if (!(skip & 8)) this.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], c, pat, sc);
-    if (!(skip & 16)) this.quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], c, pat, sc);
-    if (!(skip & 32)) this.quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], c, pat, sc);
+    if (!(skip & 1)) this.face(x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, 1, 0, 0, c, pat, sc);
+    if (!(skip & 2)) this.face(x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, -1, 0, 0, c, pat, sc);
+    if (!(skip & 4)) this.face(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, 0, 0, 1, c, pat, sc);
+    if (!(skip & 8)) this.face(x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, 0, 0, -1, c, pat, sc);
+    if (!(skip & 16)) this.face(x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, 0, 1, 0, c, pat, sc);
+    if (!(skip & 32)) this.face(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, 0, -1, 0, c, pat, sc);
   }
+  // a flat disc of seg steps at height y (lid / base): ny 1 faces up, -1 down
+  disc(x, z, r, y, ny, c, seg, pat, sc) {
+    const T = trig(seg), b = this.p.length / 3;
+    this.vert(x, y, z, 0, ny, 0, c, pat, sc);
+    for (let k = 0; k < seg; k++) this.vert(x + T.c[k] * r, y, z + T.s[k] * r, 0, ny, 0, c, pat, sc);
+    for (let k = 0; k < seg; k++) { const k1 = (k + 1) % seg; if (ny > 0) this.i.p3(b, b + 1 + k1, b + 1 + k); else this.i.p3(b, b + 1 + k, b + 1 + k1); }
+  }
+  // upright cylinder with a lid (and a base with bot); 8 sides or more shade round, fewer stay faceted
   cyl(x, z, r, y0, y1, c, seg = 12, pat = 0, sc = 1, bot = false) {
-    for (let k = 0; k < seg; k++) {
-      const a0 = (k / seg) * Math.PI * 2, a1 = ((k + 1) / seg) * Math.PI * 2, am = (a0 + a1) / 2;
-      const p0 = [x + Math.cos(a0) * r, z + Math.sin(a0) * r], p1 = [x + Math.cos(a1) * r, z + Math.sin(a1) * r];
-      this.quad([p1[0], y0, p1[1]], [p0[0], y0, p0[1]], [p0[0], y1, p0[1]], [p1[0], y1, p1[1]], [Math.cos(am), 0, Math.sin(am)], c, pat, sc);
+    const T = trig(seg);
+    if (seg >= 8) {
       const b = this.p.length / 3;
-      this.p.push(x, y1, z, p1[0], y1, p1[1], p0[0], y1, p0[1]);
-      for (let q = 0; q < 3; q++) { this.n.push(0, 1, 0); this.c.push(c[0], c[1], c[2]); this.t.push(pat, sc); }
-      this.i.push(b, b + 1, b + 2);
-      if (bot) {
-        const e = this.p.length / 3;
-        this.p.push(x, y0, z, p0[0], y0, p0[1], p1[0], y0, p1[1]);
-        for (let q = 0; q < 3; q++) { this.n.push(0, -1, 0); this.c.push(c[0], c[1], c[2]); this.t.push(pat, sc); }
-        this.i.push(e, e + 1, e + 2);
+      for (let k = 0; k < seg; k++) {
+        const cs = T.c[k], sn = T.s[k], px = x + cs * r, pz = z + sn * r;
+        this.vert(px, y0, pz, cs, 0, sn, c, pat, sc); this.vert(px, y1, pz, cs, 0, sn, c, pat, sc);
+      }
+      for (let k = 0; k < seg; k++) { const a0 = b + 2 * k, a1 = b + 2 * ((k + 1) % seg); this.i.p3(a1, a0, a0 + 1); this.i.p3(a1, a0 + 1, a1 + 1); }
+    } else {
+      for (let k = 0; k < seg; k++) {
+        const k1 = (k + 1) % seg, am = ((k + 0.5) / seg) * Math.PI * 2;
+        const p0x = x + T.c[k] * r, p0z = z + T.s[k] * r, p1x = x + T.c[k1] * r, p1z = z + T.s[k1] * r;
+        this.face(p1x, y0, p1z, p0x, y0, p0z, p0x, y1, p0z, p1x, y1, p1z, Math.cos(am), 0, Math.sin(am), c, pat, sc);
       }
     }
+    this.disc(x, z, r, y1, 1, c, seg, pat, sc);
+    if (bot) this.disc(x, z, r, y0, -1, c, seg, pat, sc);
   }
   // a quad with its own normal at each corner (curved surfaces shade smoothly)
   quadN(v0, v1, v2, v3, n0, n1, n2, n3, c, pat, sc) {
     const b = this.p.length / 3;
-    this.p.push(...v0, ...v1, ...v2, ...v3);
-    this.n.push(...n0, ...n1, ...n2, ...n3);
-    for (let k = 0; k < 4; k++) { this.c.push(c[0], c[1], c[2]); this.t.push(pat, sc); }
-    this.i.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    this.vert(v0[0], v0[1], v0[2], n0[0], n0[1], n0[2], c, pat, sc); this.vert(v1[0], v1[1], v1[2], n1[0], n1[1], n1[2], c, pat, sc);
+    this.vert(v2[0], v2[1], v2[2], n2[0], n2[1], n2[2], c, pat, sc); this.vert(v3[0], v3[1], v3[2], n3[0], n3[1], n3[2], c, pat, sc);
+    this.i.p3(b, b + 1, b + 2); this.i.p3(b, b + 2, b + 3);
   }
   // oriented box: centre o, unit axes u, v (world; w = u x v), half sizes hu, hv, hw
   obox(o, u, v, hu, hv, hw, c, pat = 0, sc = 1) {
@@ -83,80 +131,67 @@ class Buf {
   }
   // surface of revolution round the vertical axis at (x, z): prof = [[r, y], ...] from the bottom up (world y),
   // smooth normals; a lid on top (and the bottom with bot) where the profile ends off the axis. A profile that comes
-  // back down inside itself makes an open vessel (cup, vase, lampshade): its inner face looks inward.
+  // back down inside itself makes an open vessel (cup, vase, lampshade): its inner face looks inward. One ring of
+  // vertices per profile point, shared by the quads above and below it.
   lathe(x, z, prof, seg, c, pat = 0, sc = 1, top = true, bot = false) {
-    const n = prof.length, pn = [];
+    const n = prof.length, T = trig(seg), b = this.p.length / 3;
     for (let j = 0; j < n; j++) {
       const p0 = prof[Math.max(0, j - 1)], p1 = prof[Math.min(n - 1, j + 1)];
-      const dr = p1[0] - p0[0], dy = p1[1] - p0[1], L = Math.hypot(dr, dy) || 1;
-      pn.push([dy / L, -dr / L]);
+      const dr = p1[0] - p0[0], dy = p1[1] - p0[1], L = Math.hypot(dr, dy) || 1, nr = dy / L, ny = -dr / L;
+      const r = prof[j][0], y = prof[j][1];
+      for (let k = 0; k < seg; k++) { const cs = T.c[k], sn = T.s[k]; this.vert(x + cs * r, y, z + sn * r, cs * nr, ny, sn * nr, c, pat, sc); }
     }
-    for (let k = 0; k < seg; k++) {
-      const a0 = (k / seg) * Math.PI * 2, a1 = ((k + 1) / seg) * Math.PI * 2;
-      const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
-      for (let j = 0; j < n - 1; j++) {
-        const [r0, y0] = prof[j], [r1, y1] = prof[j + 1];
-        if (r0 < 1e-4 && r1 < 1e-4) continue;
-        const N0 = pn[j], N1 = pn[j + 1];
-        this.quadN([x + c1 * r0, y0, z + s1 * r0], [x + c0 * r0, y0, z + s0 * r0], [x + c0 * r1, y1, z + s0 * r1], [x + c1 * r1, y1, z + s1 * r1],
-          [c1 * N0[0], N0[1], s1 * N0[0]], [c0 * N0[0], N0[1], s0 * N0[0]], [c0 * N1[0], N1[1], s0 * N1[0]], [c1 * N1[0], N1[1], s1 * N1[0]], c, pat, sc);
-      }
-      const [rt, yt] = prof[n - 1];
-      if (top && rt > 1e-4) {
-        const b = this.p.length / 3;
-        this.p.push(x, yt, z, x + c1 * rt, yt, z + s1 * rt, x + c0 * rt, yt, z + s0 * rt);
-        for (let q = 0; q < 3; q++) { this.n.push(0, 1, 0); this.c.push(c[0], c[1], c[2]); this.t.push(pat, sc); }
-        this.i.push(b, b + 1, b + 2);
-      }
-      const [rb, yb] = prof[0];
-      if (bot && rb > 1e-4) {
-        const b = this.p.length / 3;
-        this.p.push(x, yb, z, x + c0 * rb, yb, z + s0 * rb, x + c1 * rb, yb, z + s1 * rb);
-        for (let q = 0; q < 3; q++) { this.n.push(0, -1, 0); this.c.push(c[0], c[1], c[2]); this.t.push(pat, sc); }
-        this.i.push(b, b + 1, b + 2);
-      }
+    for (let j = 0; j < n - 1; j++) {
+      if (prof[j][0] < 1e-4 && prof[j + 1][0] < 1e-4) continue;
+      const r0 = b + j * seg, r1 = r0 + seg;
+      for (let k = 0; k < seg; k++) { const k1 = (k + 1) % seg; this.i.p3(r0 + k1, r0 + k, r1 + k); this.i.p3(r0 + k1, r1 + k, r1 + k1); }
     }
+    const [rt, yt] = prof[n - 1], [rb, yb] = prof[0];
+    if (top && rt > 1e-4) this.disc(x, z, rt, yt, 1, c, seg, pat, sc);
+    if (bot && rb > 1e-4) this.disc(x, z, rb, yb, -1, c, seg, pat, sc);
   }
   tri(v0, v1, v2, n, c, pat = 0, sc = 1) {
     const b = this.p.length / 3;
-    this.p.push(...v0, ...v1, ...v2);
-    for (let k = 0; k < 3; k++) { this.n.push(n[0], n[1], n[2]); this.c.push(c[0], c[1], c[2]); this.t.push(pat, sc); }
-    this.i.push(b, b + 1, b + 2);
+    this.vert(v0[0], v0[1], v0[2], n[0], n[1], n[2], c, pat, sc); this.vert(v1[0], v1[1], v1[2], n[0], n[1], n[2], c, pat, sc);
+    this.vert(v2[0], v2[1], v2[2], n[0], n[1], n[2], c, pat, sc);
+    this.i.p3(b, b + 1, b + 2);
   }
-  pack() { return { p: new Float32Array(this.p), n: new Float32Array(this.n), c: new Float32Array(this.c), t: new Float32Array(this.t), i: new Uint32Array(this.i) }; }
+  pack() { return { p: this.p.out(), n: this.n.out(), c: this.c.out(), t: this.t.out(), i: this.i.out() }; }
 }
 // textured quads (printed / painted / lit pictures from the interior art atlas): position, normal, tint, uv
 class TBuf {
-  constructor() { this.p = []; this.n = []; this.c = []; this.uv = []; this.i = []; }
+  constructor() { this.p = F32(); this.n = F32(); this.c = F32(); this.uv = F32(); this.i = U32(); }
   // corners counter-clockwise seen from the front: bottom-left, bottom-right, top-right, top-left; uvr [u0, v0, u1, v1]
   quad(v0, v1, v2, v3, n, uvr, c) {
-    const b = this.p.length / 3;
-    this.p.push(...v0, ...v1, ...v2, ...v3);
-    for (let k = 0; k < 4; k++) { this.n.push(n[0], n[1], n[2]); this.c.push(c[0], c[1], c[2]); }
-    this.uv.push(uvr[0], uvr[1], uvr[2], uvr[1], uvr[2], uvr[3], uvr[0], uvr[3]);
-    this.i.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    const b = this.p.length / 3, P = this.p, N = this.n, C = this.c;
+    P.p3(v0[0], v0[1], v0[2]); P.p3(v1[0], v1[1], v1[2]); P.p3(v2[0], v2[1], v2[2]); P.p3(v3[0], v3[1], v3[2]);
+    for (let k = 0; k < 4; k++) { N.p3(n[0], n[1], n[2]); C.p3(c[0], c[1], c[2]); }
+    this.uv.p2(uvr[0], uvr[1]); this.uv.p2(uvr[2], uvr[1]); this.uv.p2(uvr[2], uvr[3]); this.uv.p2(uvr[0], uvr[3]);
+    this.i.p3(b, b + 1, b + 2); this.i.p3(b, b + 2, b + 3);
   }
-  pack() { return { p: new Float32Array(this.p), n: new Float32Array(this.n), c: new Float32Array(this.c), uv: new Float32Array(this.uv), i: new Uint32Array(this.i) }; }
+  pack() { return { p: this.p.out(), n: this.n.out(), c: this.c.out(), uv: this.uv.out(), i: this.i.out() }; }
 }
 // ambient occlusion: soft dark patches multiplied over what is already drawn (contact shadows under furniture, the
 // darkening into the room's corners); a = how dark at each corner
 class ABuf {
-  constructor() { this.p = []; this.a = []; this.i = []; }
+  constructor() { this.p = F32(); this.a = F32(); this.i = U32(); }
   quad(v0, v1, v2, v3, a0, a1, a2, a3) {
-    const b = this.p.length / 3;
-    this.p.push(...v0, ...v1, ...v2, ...v3);
-    this.a.push(a0, a1, a2, a3);
-    this.i.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    const b = this.p.length / 3, P = this.p;
+    P.p3(v0[0], v0[1], v0[2]); P.p3(v1[0], v1[1], v1[2]); P.p3(v2[0], v2[1], v2[2]); P.p3(v3[0], v3[1], v3[2]);
+    this.a.p2(a0, a1); this.a.p2(a2, a3);
+    this.i.p3(b, b + 1, b + 2); this.i.p3(b, b + 2, b + 3);
   }
-  pack() { return { p: new Float32Array(this.p), a: new Float32Array(this.a), i: new Uint32Array(this.i) }; }
+  pack() { return { p: this.p.out(), a: this.a.out(), i: this.i.out() }; }
 }
 
+const layers = () => ({ solid: new Buf(), glow: new Buf(), glass: new Buf(), metal: new Buf(), decal: new TBuf(), glowTex: new TBuf(), ao: new ABuf() });
 // unit-local builder: a runs along the storefront, d inward, y up from the floor
 class Kit {
   constructor(u, art) {
     this.u = u;
     this.art = art;
-    this.L = { solid: new Buf(), glow: new Buf(), glass: new Buf(), metal: new Buf(), decal: new TBuf(), glowTex: new TBuf(), ao: new ABuf() };
+    this.L = layers();
+    this.later = [];   // shelf stock left for after the room is up (defer)
     this.cols = [];
     this.lights = [];
     this.rugs = [];
@@ -357,6 +392,14 @@ class Kit {
     return true;
   }
   pick(arr) { return arr[Math.floor(this.rnd() * arr.length)]; }
+  // work that can wait (the stock on the shelves: thousands of packs and bottles): kept for Units.stock, which runs a
+  // few ms of it a frame once the room is up. Each piece gets its own random stream, so it makes the same thing
+  // whenever it runs.
+  defer(fn) {
+    const seed = (this.rnd() * 4294967296) >>> 0;
+    if (this.later) this.later.push([fn, seed]); else this.runWith(fn, seed);
+  }
+  runWith(fn, seed) { const r = this.rnd; this.rnd = mulberry32(seed); try { fn(); } finally { this.rnd = r; } }
   r(a, b) { return a + (b - a) * this.rnd(); }
 }
 
@@ -2083,7 +2126,7 @@ function surfaceMaterial(LU) {
         ${GLSL_NOISE}
         ${SUN_F}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        float patRough = -1.0;
+        float patRough = -1.0, patGloss = 0.0;
         if (vPat.x > 0.5) {
           vec3 an = abs(vNu);
           vec2 uv = an.y > 0.5 ? vWPu.xz : (an.x > 0.5 ? vec2(vWPu.z, vWPu.y) : vec2(vWPu.x, vWPu.y));
@@ -2134,7 +2177,7 @@ function surfaceMaterial(LU) {
             float panel = 1.0 - smoothstep(0.0, 0.02, min(fract(uv.x / 0.9), 1.0 - fract(uv.x / 0.9))) ;
             c = mix(c, c * 0.55, low); c = mix(c, c * 0.45, panel * low * 0.6); c = mix(c, vec3(0.9, 0.86, 0.78), rail * 0.7);
           } else if (id < 10.5) { // glossy lacquer / glass tiles
-            patRough = 0.1;
+            patRough = 0.1; patGloss = 1.0;
           } else if (id < 11.5) { // large porcelain tiles: thin grout, every tile a hair different
             vec2 q = uv / sc; vec2 f = fract(q); vec2 i = floor(q);
             float aa = clamp(1.0 - max(fwidth(q.x), fwidth(q.y)) * 4.0, 0.0, 1.0);
@@ -2225,6 +2268,12 @@ function surfaceMaterial(LU) {
           // sky and street light come in through the glass front and fade a few metres into the room
           float skyF = mix(0.55, 0.07, smoothstep(0.4, 7.0, dot(vWPu.xz, uFront.xy) - uFront.z));
           reflectedLight.indirectDiffuse *= skyF; reflectedLight.indirectSpecular *= skyF;
+          // glossy things (bottles, lacquer, porcelain, machines) mirror the lit room, strongest at a glancing angle
+          // (Fresnel): dark glass reads as glass, not black plastic
+          if (patGloss > 0.0) {
+            float fr = pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), 5.0);
+            reflectedLight.indirectSpecular += mix(vec3(0.04), vec3(1.0), fr) * uAmb * 1.6;
+          }
         }\n` + LIGHT_LOOP);
   });
 }
@@ -2539,6 +2588,18 @@ export class Units {
     u.mp.LU.uSide.value.set(u.F.rx, u.F.rz, u.F.ox * u.F.rx + u.F.oz * u.F.rz, u.doorA);
     u.geo = {};
     u.meshes = [];
+    u.cols = [];
+    this.addMeshes(u, k);
+    // the shelf stock comes next, into fresh buffers, a few ms a frame (stock)
+    if (k.later.length) { u.later = { k, i: 0 }; k.L = layers(); k.cols = []; } else u.later = null;
+    if (u.lodHide) u.lodHide(true);
+    u.built = true;
+    this.active.push(u);
+    this.dirty = true;
+  }
+
+  // what a Kit has drawn and its collision boxes, into the scene for unit u
+  addMeshes(u, k) {
     const mats = { solid: u.mp.solid, glow: this.glowMat, glass: this.glassMat, metal: u.mp.metal, decal: u.mp.decal, glowTex: this.glowTexMat, ao: this.aoMat };
     for (const name of ['solid', 'glow', 'glass', 'metal', 'decal', 'glowTex', 'ao']) {
       const pk = k.L[name].pack();
@@ -2551,14 +2612,25 @@ export class Units {
       this.scene.add(m);
       u.meshes.push(m);
     }
-    u.cols = k.cols.map((o) => this.statics.add({ ...o, building: true }));
-    if (u.lodHide) u.lodHide(true);
-    u.built = true;
-    this.active.push(u);
-    this.dirty = true;
+    for (const o of k.cols) u.cols.push(this.statics.add({ ...o, building: true }));
   }
-
+  // the deferred shelf stock of the built units: up to budget ms a frame; a unit's stock becomes meshes when it is all
+  // made (a big shop's packs and bottles take a few frames instead of one long one)
+  stock(budget) {
+    const t0 = performance.now();
+    for (const u of this.active) {
+      const L = u.later;
+      if (!L) continue;
+      const k = L.k, q = k.later;
+      while (L.i < q.length && performance.now() - t0 < budget) { const [fn, seed] = q[L.i++]; k.runWith(fn, seed); }
+      if (L.i < q.length) return;
+      this.addMeshes(u, k);
+      u.later = null;
+      if (performance.now() - t0 >= budget) return;
+    }
+  }
   drop(u) {
+    u.later = null;
     for (const o of u.cols || []) this.statics.removeNow(o);
     for (const m of u.meshes || []) { this.scene.remove(m); m.geometry.dispose(); }
     u.meshes = null;
@@ -2659,6 +2731,7 @@ export class Units {
     const P = G.player;
     if (!P) return;
     const px = P.vehicle ? P.vehicle.x : P.pos.x, pz = P.vehicle ? P.vehicle.z : P.pos.z;
+    this.stock(4);
     this.t -= dt;
     if (this.t <= 0) {
       this.t = 0.3;

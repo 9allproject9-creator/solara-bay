@@ -16087,7 +16087,8 @@ function shelfFace(k, along, p0, p1, spine, ef, s, h, fill, opt = {}) {
       if (opt.lit) rowBox(k, along, p0 + 0.02, p1 - 0.02, ef - s * 0.03, ef - s * 0.05, y - 0.021, y - 0.016, "#ffe2b8", { layer: "glow", k: 1.25 });
       strips(k, along, p0, p1, ef + s * 0.0135, s, y - 0.025);
     }
-    fill(along, p0 + 5e-3, p1 - 5e-3, ef - s * 0.012, s, y, ny - y - 0.025, Math.abs(ef - spine) - 0.06);
+    const a0 = p0 + 5e-3, a1 = p1 - 5e-3, q = ef - s * 0.012, hm = ny - y - 0.025, dp = Math.abs(ef - spine) - 0.06;
+    k.defer(() => fill(along, a0, a1, q, s, y, hm, dp));
   }
 }
 function gondola(k, a0, a1, d, h, cats, opt = {}) {
@@ -16145,29 +16146,29 @@ function wallShelves(k, along, p0, p1, wall, h, cats, opt = {}) {
 function drinkItem(k, t, a, d, y, i, hMax = 0.3, face = [0, -1, 0]) {
   const fa = face[0], fd = face[1];
   if (t === "can") {
-    k.lathe(a, d, [[0.027, y], [0.033, y + 8e-3], [0.033, y + 0.11], [0.0275, y + 0.12]], PRODUCT_BG[i] || "#888888", { seg: 8, pat: 10 });
+    k.lathe(a, d, [[0.027, y], [0.033, y + 8e-3], [0.033, y + 0.11], [0.0275, y + 0.12]], PRODUCT_BG[i] || "#888888", { seg: 8, pat: 10, top: false });
     k.cyl(a, d, 0.0272, y + 0.12, y + 0.123, "#c9ccd0", { seg: 8, noAO: true, layer: "metal" });
     k.decal("product", i, a + fa * 0.0335, d + fd * 0.0335, y + 0.06, 0.058, 0.08, face);
   } else if (t === "pet") {
     const H2 = Math.min(hMax, 0.25);
-    k.lathe(a, d, [[0.03, y], [0.0345, y + 0.012], [0.0345, y + H2 * 0.62], [0.03, y + H2 * 0.72], [0.016, y + H2 * 0.86], [0.0125, y + H2 * 0.92]], LIQUID[i % 8], { seg: 8, pat: 10 });
+    k.lathe(a, d, [[0.03, y], [0.0345, y + 0.012], [0.0345, y + H2 * 0.62], [0.03, y + H2 * 0.72], [0.016, y + H2 * 0.86], [0.0125, y + H2 * 0.92]], LIQUID[i % 8], { seg: 8, pat: 10, top: false });
     k.cyl(a, d, 0.0135, y + H2 * 0.92, y + H2, CAPS[i % 8], { seg: 8, noAO: true });
     k.decal("product", i, a + fa * 0.0352, d + fd * 0.0352, y + H2 * 0.36, 0.056, H2 * 0.3, face);
   } else if (t === "wine") {
     const H2 = Math.min(hMax, 0.31);
-    k.lathe(a, d, [[0.034, y], [0.037, y + 0.01], [0.037, y + H2 * 0.62], [0.03, y + H2 * 0.72], [0.015, y + H2 * 0.82], [0.0135, y + H2 * 0.88]], WINE_GLASS[i % 5], { seg: 8, pat: 10 });
+    k.lathe(a, d, [[0.034, y], [0.037, y + 0.01], [0.037, y + H2 * 0.62], [0.03, y + H2 * 0.72], [0.015, y + H2 * 0.82], [0.0135, y + H2 * 0.88]], WINE_GLASS[i % 5], { seg: 8, pat: 10, top: false });
     k.cyl(a, d, 0.015, y + H2 * 0.88, y + H2, WINE_FOIL[i % 5], { seg: 8, noAO: true, layer: "metal" });
     k.decal("bottle", [0, 5, 2, 0, 5][i % 5], a + fa * 0.0375, d + fd * 0.0375, y + H2 * 0.33, 0.066, 0.033, face);
   } else if (t === "whisky" || t === "gin") {
     const H2 = Math.min(hMax, 0.29), across = Math.abs(fa) > 0.5, hx = across ? 0.032 : 0.042, hz = across ? 0.042 : 0.032;
     const glass = t === "gin" ? "#c9dfe2" : ["#9a5414", "#7a3a10", "#b8742a"][i % 3];
     k.box(a - hx, a + hx, d - hz, d + hz, y, y + H2 * 0.68, glass, { pat: 10, noAO: true });
-    k.lathe(a, d, [[0.036, y + H2 * 0.68], [0.03, y + H2 * 0.74], [0.016, y + H2 * 0.78], [0.0145, y + H2 * 0.9]], glass, { seg: 8, pat: 10 });
+    k.lathe(a, d, [[0.036, y + H2 * 0.68], [0.03, y + H2 * 0.74], [0.016, y + H2 * 0.78], [0.0145, y + H2 * 0.9]], glass, { seg: 8, pat: 10, top: false });
     k.cyl(a, d, 0.017, y + H2 * 0.9, y + H2, t === "gin" ? "#1f5fae" : "#1d1d1f", { seg: 8, noAO: true });
     k.decal("bottle", t === "gin" ? 4 : [1, 6, 7][i % 3], a + fa * 0.0325, d + fd * 0.0325, y + H2 * 0.36, 0.07, 0.035, face);
   } else {
     const H2 = Math.min(hMax, t === "soju" ? 0.235 : 0.27), glass = t === "soju" ? "#2f7a4a" : "#5a3412";
-    k.lathe(a, d, [[0.03, y], [0.033, y + 0.01], [0.033, y + H2 * 0.56], [0.028, y + H2 * 0.66], [0.013, y + H2 * 0.84], [0.012, y + H2 * 0.96]], glass, { seg: 8, pat: 10 });
+    k.lathe(a, d, [[0.03, y], [0.033, y + 0.01], [0.033, y + H2 * 0.56], [0.028, y + H2 * 0.66], [0.013, y + H2 * 0.84], [0.012, y + H2 * 0.96]], glass, { seg: 8, pat: 10, top: false });
     k.cyl(a, d, 0.0125, y + H2 * 0.96, y + H2, t === "soju" ? "#2f8a3a" : "#c9a46a", { seg: 8, noAO: true, layer: "metal" });
     k.decal("bottle", t === "soju" ? 3 : 2, a + fa * 0.0336, d + fd * 0.0336, y + H2 * 0.3, 0.06, 0.03, face);
   }
@@ -16217,7 +16218,8 @@ function coolers(k, a0, a1, dB, opt = {}) {
         k.box(x0 + 0.01, x1 - 0.01, dF + 0.035, dB - 0.04, y - 0.01, y, "#aab0b8", { layer: "metal", noAO: true });
         k.decal("priceStrip", 0, (x0 + x1) / 2, dF + 0.034, y - 0.018, x1 - x0 - 0.03, 0.032, [0, -1, 0]);
       }
-      drinkRow(k, "a", x0 + 0.01, x1 - 0.01, dF + 0.05, -1, y, ny - y - 0.02, types[(li + i) % types.length], 0.5);
+      const t = types[(li + i) % types.length], hm = ny - y - 0.02;
+      k.defer(() => drinkRow(k, "a", x0 + 0.01, x1 - 0.01, dF + 0.05, -1, y, hm, t, 0.5));
     }
     k.box(x0, x1, dF - 0.032, dF - 0.022, 0.2, H2 - 0.03, "#ffffff", { layer: "glass", noAO: true });
     k.box(x0, x1, dF - 0.04, dF - 0.02, 0.16, 0.21, fr, { noAO: true });
@@ -17944,7 +17946,7 @@ function gunCase(k, a0, a1, d0, d1, h = 1, felt = "#3a1a1c") {
   for (let a = a0 + 0.45; a < a1 - 0.3; a += 0.9) k.box(a - 0.01, a + 0.01, d1 + 2e-3, d1 + 0.012, 0.6, 0.8, "#c9ccd0", { noAO: true, layer: "metal" });
   k.box(a0 + 0.03, a1 - 0.03, d0 + 0.012, d0 + 0.03, h - 0.032, h - 0.022, "#fff3dc", { layer: "glow", k: 1.5 });
   k.light((a0 + a1) / 2, dm, h - 0.08, "#fff1dc", 0.35 * (a1 - a0), 1.2, 1);
-  for (const [d, y] of [[d0 + 0.16, yl], [dm + 0.14, yh]]) {
+  for (const [d, y] of [[d0 + 0.16, yl], [dm + 0.14, yh]]) k.defer(() => {
     for (let a = a0 + 0.2; a < a1 - 0.14; a += 0.27) {
       if (k.rnd() < 0.08) continue;
       const th = k.r(-0.3, 0.3) + (k.rnd() < 0.5 ? 0 : Math.PI), c = Math.cos(th), s = Math.sin(th);
@@ -17953,7 +17955,7 @@ function gunCase(k, a0, a1, d0, d1, h = 1, felt = "#3a1a1c") {
       handgun(k, a, d, y + 0.016 * sz, [c, s, 0], [-s, c, 0], slide, frame2, sz, k.r(0.92, 1.12));
       k.decal("white", 0, a + 0.02, d - 0.105, y + 2e-3, 0.055, 0.032, [0, 0, 1], [0, 1, 0], { tint: "#f6f2e8" });
     }
-  }
+  });
 }
 function longGunWall(k, a0, a1, back, HC3, order = [0, 1, 2, 3]) {
   k.box(a0, a1, back - 0.5, back, 0, 0.9, "#232427", { col: true });
@@ -17977,14 +17979,14 @@ function longGunWall(k, a0, a1, back, HC3, order = [0, 1, 2, 3]) {
   const secs = Math.max(1, Math.round((a1 - a0) / 3)), sw = (a1 - a0) / secs;
   for (let si = 0; si < secs; si++) {
     const s0 = a0 + si * sw, type = order[si % order.length];
-    tiers.forEach(([yb], ti) => {
+    tiers.forEach(([yb], ti) => k.defer(() => {
       const m = Math.max(1, Math.floor((sw - 0.2) / 0.24)), st = (sw - 0.2) / m;
       for (let j = 0; j < m; j++) {
         if (k.rnd() < 0.06) continue;
         const t = ti && k.rnd() < 0.25 ? (type + 1) % 4 : type;
         longGun(k, s0 + 0.1 + (j + 0.5) * st, back - 0.15 + (j % 2 ? 0.035 : -0.035), yb + 0.02, [0, 0, 1], [-1, 0, 0], t);
       }
-    });
+    }));
     k.box(s0 + 0.25, s0 + sw - 0.25, back - 0.05, back - 0.03, 3.53, 3.85, "#141416", { noAO: true });
     k.decal("gunHead", type, s0 + sw / 2, back - 0.0505, 3.69, Math.min(2.6, sw - 0.56), 0.29, [0, -1, 0]);
     k.light(s0 + sw / 2, back - 1, 3, "#fff1d6", 3.4, 5, 1);
@@ -18468,71 +18470,159 @@ var DROP_R = 95;
 var MAX_ACTIVE = 12;
 var PEOPLE_R = 36;
 var _c3 = new THREE15.Color();
+var RGB = /* @__PURE__ */ new Map();
 var rgb2 = (hex) => {
-  _c3.set(hex);
-  return [_c3.r, _c3.g, _c3.b];
+  let v = RGB.get(hex);
+  if (!v) {
+    _c3.set(hex);
+    v = [_c3.r, _c3.g, _c3.b];
+    RGB.set(hex, v);
+  }
+  return [v[0], v[1], v[2]];
 };
+var TRIG = /* @__PURE__ */ new Map();
+function trig(seg) {
+  let t = TRIG.get(seg);
+  if (!t) {
+    t = { c: new Float64Array(seg), s: new Float64Array(seg) };
+    for (let k = 0; k < seg; k++) {
+      const a = k / seg * Math.PI * 2;
+      t.c[k] = Math.cos(a);
+      t.s[k] = Math.sin(a);
+    }
+    TRIG.set(seg, t);
+  }
+  return t;
+}
+var Grow = class {
+  constructor(T2) {
+    this.T = T2;
+    this.a = new T2(1024);
+    this.length = 0;
+  }
+  room(k) {
+    if (this.length + k <= this.a.length) return;
+    const b = new this.T(Math.max(this.a.length * 2, this.length + k));
+    b.set(this.a.subarray(0, this.length));
+    this.a = b;
+  }
+  push(...v) {
+    this.room(v.length);
+    for (let j = 0; j < v.length; j++) this.a[this.length++] = v[j];
+    return this.length;
+  }
+  p1(x) {
+    if (this.length + 1 > this.a.length) this.room(1);
+    this.a[this.length++] = x;
+  }
+  p2(x, y) {
+    if (this.length + 2 > this.a.length) this.room(2);
+    const a = this.a, l = this.length;
+    a[l] = x;
+    a[l + 1] = y;
+    this.length = l + 2;
+  }
+  p3(x, y, z) {
+    if (this.length + 3 > this.a.length) this.room(3);
+    const a = this.a, l = this.length;
+    a[l] = x;
+    a[l + 1] = y;
+    a[l + 2] = z;
+    this.length = l + 3;
+  }
+  out() {
+    return this.a.slice(0, this.length);
+  }
+};
+var F32 = () => new Grow(Float32Array);
+var U32 = () => new Grow(Uint32Array);
 var Buf = class {
   constructor() {
-    this.p = [];
-    this.n = [];
-    this.c = [];
-    this.t = [];
-    this.i = [];
+    this.p = F32();
+    this.n = F32();
+    this.c = F32();
+    this.t = F32();
+    this.i = U32();
+  }
+  // one vertex (position, normal, colour, pattern)
+  vert(x, y, z, nx, ny, nz, c, pat, sc) {
+    this.p.p3(x, y, z);
+    this.n.p3(nx, ny, nz);
+    this.c.p3(c[0], c[1], c[2]);
+    this.t.p2(pat, sc);
   }
   quad(v0, v1, v2, v3, n, c, pat, sc) {
+    const b = this.p.length / 3, nx = n[0], ny = n[1], nz = n[2];
+    this.vert(v0[0], v0[1], v0[2], nx, ny, nz, c, pat, sc);
+    this.vert(v1[0], v1[1], v1[2], nx, ny, nz, c, pat, sc);
+    this.vert(v2[0], v2[1], v2[2], nx, ny, nz, c, pat, sc);
+    this.vert(v3[0], v3[1], v3[2], nx, ny, nz, c, pat, sc);
+    this.i.p3(b, b + 1, b + 2);
+    this.i.p3(b, b + 2, b + 3);
+  }
+  // an axis-aligned face from its four corners' coordinates (no corner arrays: boxes make most of a room)
+  face(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, nx, ny, nz, c, pat, sc) {
     const b = this.p.length / 3;
-    this.p.push(...v0, ...v1, ...v2, ...v3);
-    for (let k = 0; k < 4; k++) {
-      this.n.push(n[0], n[1], n[2]);
-      this.c.push(c[0], c[1], c[2]);
-      this.t.push(pat, sc);
-    }
-    this.i.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    this.vert(x0, y0, z0, nx, ny, nz, c, pat, sc);
+    this.vert(x1, y1, z1, nx, ny, nz, c, pat, sc);
+    this.vert(x2, y2, z2, nx, ny, nz, c, pat, sc);
+    this.vert(x3, y3, z3, nx, ny, nz, c, pat, sc);
+    this.i.p3(b, b + 1, b + 2);
+    this.i.p3(b, b + 2, b + 3);
   }
   box(x0, y0, z0, x1, y1, z1, c, pat = 0, sc = 1, skip = 0) {
-    if (!(skip & 1)) this.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], c, pat, sc);
-    if (!(skip & 2)) this.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], c, pat, sc);
-    if (!(skip & 4)) this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], c, pat, sc);
-    if (!(skip & 8)) this.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], c, pat, sc);
-    if (!(skip & 16)) this.quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], c, pat, sc);
-    if (!(skip & 32)) this.quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], c, pat, sc);
+    if (!(skip & 1)) this.face(x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, 1, 0, 0, c, pat, sc);
+    if (!(skip & 2)) this.face(x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, -1, 0, 0, c, pat, sc);
+    if (!(skip & 4)) this.face(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, 0, 0, 1, c, pat, sc);
+    if (!(skip & 8)) this.face(x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, 0, 0, -1, c, pat, sc);
+    if (!(skip & 16)) this.face(x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, 0, 1, 0, c, pat, sc);
+    if (!(skip & 32)) this.face(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, 0, -1, 0, c, pat, sc);
   }
-  cyl(x, z, r, y0, y1, c, seg = 12, pat = 0, sc = 1, bot = false) {
+  // a flat disc of seg steps at height y (lid / base): ny 1 faces up, -1 down
+  disc(x, z, r, y, ny, c, seg, pat, sc) {
+    const T2 = trig(seg), b = this.p.length / 3;
+    this.vert(x, y, z, 0, ny, 0, c, pat, sc);
+    for (let k = 0; k < seg; k++) this.vert(x + T2.c[k] * r, y, z + T2.s[k] * r, 0, ny, 0, c, pat, sc);
     for (let k = 0; k < seg; k++) {
-      const a0 = k / seg * Math.PI * 2, a1 = (k + 1) / seg * Math.PI * 2, am = (a0 + a1) / 2;
-      const p0 = [x + Math.cos(a0) * r, z + Math.sin(a0) * r], p1 = [x + Math.cos(a1) * r, z + Math.sin(a1) * r];
-      this.quad([p1[0], y0, p1[1]], [p0[0], y0, p0[1]], [p0[0], y1, p0[1]], [p1[0], y1, p1[1]], [Math.cos(am), 0, Math.sin(am)], c, pat, sc);
+      const k1 = (k + 1) % seg;
+      if (ny > 0) this.i.p3(b, b + 1 + k1, b + 1 + k);
+      else this.i.p3(b, b + 1 + k, b + 1 + k1);
+    }
+  }
+  // upright cylinder with a lid (and a base with bot); 8 sides or more shade round, fewer stay faceted
+  cyl(x, z, r, y0, y1, c, seg = 12, pat = 0, sc = 1, bot = false) {
+    const T2 = trig(seg);
+    if (seg >= 8) {
       const b = this.p.length / 3;
-      this.p.push(x, y1, z, p1[0], y1, p1[1], p0[0], y1, p0[1]);
-      for (let q = 0; q < 3; q++) {
-        this.n.push(0, 1, 0);
-        this.c.push(c[0], c[1], c[2]);
-        this.t.push(pat, sc);
+      for (let k = 0; k < seg; k++) {
+        const cs = T2.c[k], sn = T2.s[k], px = x + cs * r, pz = z + sn * r;
+        this.vert(px, y0, pz, cs, 0, sn, c, pat, sc);
+        this.vert(px, y1, pz, cs, 0, sn, c, pat, sc);
       }
-      this.i.push(b, b + 1, b + 2);
-      if (bot) {
-        const e = this.p.length / 3;
-        this.p.push(x, y0, z, p0[0], y0, p0[1], p1[0], y0, p1[1]);
-        for (let q = 0; q < 3; q++) {
-          this.n.push(0, -1, 0);
-          this.c.push(c[0], c[1], c[2]);
-          this.t.push(pat, sc);
-        }
-        this.i.push(e, e + 1, e + 2);
+      for (let k = 0; k < seg; k++) {
+        const a0 = b + 2 * k, a1 = b + 2 * ((k + 1) % seg);
+        this.i.p3(a1, a0, a0 + 1);
+        this.i.p3(a1, a0 + 1, a1 + 1);
+      }
+    } else {
+      for (let k = 0; k < seg; k++) {
+        const k1 = (k + 1) % seg, am = (k + 0.5) / seg * Math.PI * 2;
+        const p0x = x + T2.c[k] * r, p0z = z + T2.s[k] * r, p1x = x + T2.c[k1] * r, p1z = z + T2.s[k1] * r;
+        this.face(p1x, y0, p1z, p0x, y0, p0z, p0x, y1, p0z, p1x, y1, p1z, Math.cos(am), 0, Math.sin(am), c, pat, sc);
       }
     }
+    this.disc(x, z, r, y1, 1, c, seg, pat, sc);
+    if (bot) this.disc(x, z, r, y0, -1, c, seg, pat, sc);
   }
   // a quad with its own normal at each corner (curved surfaces shade smoothly)
   quadN(v0, v1, v2, v3, n0, n1, n2, n3, c, pat, sc) {
     const b = this.p.length / 3;
-    this.p.push(...v0, ...v1, ...v2, ...v3);
-    this.n.push(...n0, ...n1, ...n2, ...n3);
-    for (let k = 0; k < 4; k++) {
-      this.c.push(c[0], c[1], c[2]);
-      this.t.push(pat, sc);
-    }
-    this.i.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    this.vert(v0[0], v0[1], v0[2], n0[0], n0[1], n0[2], c, pat, sc);
+    this.vert(v1[0], v1[1], v1[2], n1[0], n1[1], n1[2], c, pat, sc);
+    this.vert(v2[0], v2[1], v2[2], n2[0], n2[1], n2[2], c, pat, sc);
+    this.vert(v3[0], v3[1], v3[2], n3[0], n3[1], n3[2], c, pat, sc);
+    this.i.p3(b, b + 1, b + 2);
+    this.i.p3(b, b + 2, b + 3);
   }
   // oriented box: centre o, unit axes u, v (world; w = u x v), half sizes hu, hv, hw
   obox(o, u, v, hu, hv, hw, c, pat = 0, sc = 1) {
@@ -18548,117 +18638,101 @@ var Buf = class {
   }
   // surface of revolution round the vertical axis at (x, z): prof = [[r, y], ...] from the bottom up (world y),
   // smooth normals; a lid on top (and the bottom with bot) where the profile ends off the axis. A profile that comes
-  // back down inside itself makes an open vessel (cup, vase, lampshade): its inner face looks inward.
+  // back down inside itself makes an open vessel (cup, vase, lampshade): its inner face looks inward. One ring of
+  // vertices per profile point, shared by the quads above and below it.
   lathe(x, z, prof, seg, c, pat = 0, sc = 1, top = true, bot = false) {
-    const n = prof.length, pn = [];
+    const n = prof.length, T2 = trig(seg), b = this.p.length / 3;
     for (let j = 0; j < n; j++) {
       const p0 = prof[Math.max(0, j - 1)], p1 = prof[Math.min(n - 1, j + 1)];
-      const dr = p1[0] - p0[0], dy = p1[1] - p0[1], L4 = Math.hypot(dr, dy) || 1;
-      pn.push([dy / L4, -dr / L4]);
-    }
-    for (let k = 0; k < seg; k++) {
-      const a0 = k / seg * Math.PI * 2, a1 = (k + 1) / seg * Math.PI * 2;
-      const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
-      for (let j = 0; j < n - 1; j++) {
-        const [r0, y0] = prof[j], [r1, y1] = prof[j + 1];
-        if (r0 < 1e-4 && r1 < 1e-4) continue;
-        const N0 = pn[j], N1 = pn[j + 1];
-        this.quadN(
-          [x + c1 * r0, y0, z + s1 * r0],
-          [x + c0 * r0, y0, z + s0 * r0],
-          [x + c0 * r1, y1, z + s0 * r1],
-          [x + c1 * r1, y1, z + s1 * r1],
-          [c1 * N0[0], N0[1], s1 * N0[0]],
-          [c0 * N0[0], N0[1], s0 * N0[0]],
-          [c0 * N1[0], N1[1], s0 * N1[0]],
-          [c1 * N1[0], N1[1], s1 * N1[0]],
-          c,
-          pat,
-          sc
-        );
-      }
-      const [rt, yt] = prof[n - 1];
-      if (top && rt > 1e-4) {
-        const b = this.p.length / 3;
-        this.p.push(x, yt, z, x + c1 * rt, yt, z + s1 * rt, x + c0 * rt, yt, z + s0 * rt);
-        for (let q = 0; q < 3; q++) {
-          this.n.push(0, 1, 0);
-          this.c.push(c[0], c[1], c[2]);
-          this.t.push(pat, sc);
-        }
-        this.i.push(b, b + 1, b + 2);
-      }
-      const [rb, yb] = prof[0];
-      if (bot && rb > 1e-4) {
-        const b = this.p.length / 3;
-        this.p.push(x, yb, z, x + c0 * rb, yb, z + s0 * rb, x + c1 * rb, yb, z + s1 * rb);
-        for (let q = 0; q < 3; q++) {
-          this.n.push(0, -1, 0);
-          this.c.push(c[0], c[1], c[2]);
-          this.t.push(pat, sc);
-        }
-        this.i.push(b, b + 1, b + 2);
+      const dr = p1[0] - p0[0], dy = p1[1] - p0[1], L4 = Math.hypot(dr, dy) || 1, nr = dy / L4, ny = -dr / L4;
+      const r = prof[j][0], y = prof[j][1];
+      for (let k = 0; k < seg; k++) {
+        const cs = T2.c[k], sn = T2.s[k];
+        this.vert(x + cs * r, y, z + sn * r, cs * nr, ny, sn * nr, c, pat, sc);
       }
     }
+    for (let j = 0; j < n - 1; j++) {
+      if (prof[j][0] < 1e-4 && prof[j + 1][0] < 1e-4) continue;
+      const r0 = b + j * seg, r1 = r0 + seg;
+      for (let k = 0; k < seg; k++) {
+        const k1 = (k + 1) % seg;
+        this.i.p3(r0 + k1, r0 + k, r1 + k);
+        this.i.p3(r0 + k1, r1 + k, r1 + k1);
+      }
+    }
+    const [rt, yt] = prof[n - 1], [rb, yb] = prof[0];
+    if (top && rt > 1e-4) this.disc(x, z, rt, yt, 1, c, seg, pat, sc);
+    if (bot && rb > 1e-4) this.disc(x, z, rb, yb, -1, c, seg, pat, sc);
   }
   tri(v0, v1, v2, n, c, pat = 0, sc = 1) {
     const b = this.p.length / 3;
-    this.p.push(...v0, ...v1, ...v2);
-    for (let k = 0; k < 3; k++) {
-      this.n.push(n[0], n[1], n[2]);
-      this.c.push(c[0], c[1], c[2]);
-      this.t.push(pat, sc);
-    }
-    this.i.push(b, b + 1, b + 2);
+    this.vert(v0[0], v0[1], v0[2], n[0], n[1], n[2], c, pat, sc);
+    this.vert(v1[0], v1[1], v1[2], n[0], n[1], n[2], c, pat, sc);
+    this.vert(v2[0], v2[1], v2[2], n[0], n[1], n[2], c, pat, sc);
+    this.i.p3(b, b + 1, b + 2);
   }
   pack() {
-    return { p: new Float32Array(this.p), n: new Float32Array(this.n), c: new Float32Array(this.c), t: new Float32Array(this.t), i: new Uint32Array(this.i) };
+    return { p: this.p.out(), n: this.n.out(), c: this.c.out(), t: this.t.out(), i: this.i.out() };
   }
 };
 var TBuf = class {
   constructor() {
-    this.p = [];
-    this.n = [];
-    this.c = [];
-    this.uv = [];
-    this.i = [];
+    this.p = F32();
+    this.n = F32();
+    this.c = F32();
+    this.uv = F32();
+    this.i = U32();
   }
   // corners counter-clockwise seen from the front: bottom-left, bottom-right, top-right, top-left; uvr [u0, v0, u1, v1]
   quad(v0, v1, v2, v3, n, uvr, c) {
-    const b = this.p.length / 3;
-    this.p.push(...v0, ...v1, ...v2, ...v3);
+    const b = this.p.length / 3, P3 = this.p, N2 = this.n, C3 = this.c;
+    P3.p3(v0[0], v0[1], v0[2]);
+    P3.p3(v1[0], v1[1], v1[2]);
+    P3.p3(v2[0], v2[1], v2[2]);
+    P3.p3(v3[0], v3[1], v3[2]);
     for (let k = 0; k < 4; k++) {
-      this.n.push(n[0], n[1], n[2]);
-      this.c.push(c[0], c[1], c[2]);
+      N2.p3(n[0], n[1], n[2]);
+      C3.p3(c[0], c[1], c[2]);
     }
-    this.uv.push(uvr[0], uvr[1], uvr[2], uvr[1], uvr[2], uvr[3], uvr[0], uvr[3]);
-    this.i.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    this.uv.p2(uvr[0], uvr[1]);
+    this.uv.p2(uvr[2], uvr[1]);
+    this.uv.p2(uvr[2], uvr[3]);
+    this.uv.p2(uvr[0], uvr[3]);
+    this.i.p3(b, b + 1, b + 2);
+    this.i.p3(b, b + 2, b + 3);
   }
   pack() {
-    return { p: new Float32Array(this.p), n: new Float32Array(this.n), c: new Float32Array(this.c), uv: new Float32Array(this.uv), i: new Uint32Array(this.i) };
+    return { p: this.p.out(), n: this.n.out(), c: this.c.out(), uv: this.uv.out(), i: this.i.out() };
   }
 };
 var ABuf = class {
   constructor() {
-    this.p = [];
-    this.a = [];
-    this.i = [];
+    this.p = F32();
+    this.a = F32();
+    this.i = U32();
   }
   quad(v0, v1, v2, v3, a0, a1, a2, a3) {
-    const b = this.p.length / 3;
-    this.p.push(...v0, ...v1, ...v2, ...v3);
-    this.a.push(a0, a1, a2, a3);
-    this.i.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    const b = this.p.length / 3, P3 = this.p;
+    P3.p3(v0[0], v0[1], v0[2]);
+    P3.p3(v1[0], v1[1], v1[2]);
+    P3.p3(v2[0], v2[1], v2[2]);
+    P3.p3(v3[0], v3[1], v3[2]);
+    this.a.p2(a0, a1);
+    this.a.p2(a2, a3);
+    this.i.p3(b, b + 1, b + 2);
+    this.i.p3(b, b + 2, b + 3);
   }
   pack() {
-    return { p: new Float32Array(this.p), a: new Float32Array(this.a), i: new Uint32Array(this.i) };
+    return { p: this.p.out(), a: this.a.out(), i: this.i.out() };
   }
 };
+var layers = () => ({ solid: new Buf(), glow: new Buf(), glass: new Buf(), metal: new Buf(), decal: new TBuf(), glowTex: new TBuf(), ao: new ABuf() });
 var Kit = class {
   constructor(u, art) {
     this.u = u;
     this.art = art;
-    this.L = { solid: new Buf(), glow: new Buf(), glass: new Buf(), metal: new Buf(), decal: new TBuf(), glowTex: new TBuf(), ao: new ABuf() };
+    this.L = layers();
+    this.later = [];
     this.cols = [];
     this.lights = [];
     this.rugs = [];
@@ -18911,6 +18985,23 @@ var Kit = class {
   }
   pick(arr) {
     return arr[Math.floor(this.rnd() * arr.length)];
+  }
+  // work that can wait (the stock on the shelves: thousands of packs and bottles): kept for Units.stock, which runs a
+  // few ms of it a frame once the room is up. Each piece gets its own random stream, so it makes the same thing
+  // whenever it runs.
+  defer(fn) {
+    const seed = this.rnd() * 4294967296 >>> 0;
+    if (this.later) this.later.push([fn, seed]);
+    else this.runWith(fn, seed);
+  }
+  runWith(fn, seed) {
+    const r = this.rnd;
+    this.rnd = mulberry32(seed);
+    try {
+      fn();
+    } finally {
+      this.rnd = r;
+    }
   }
   r(a, b) {
     return a + (b - a) * this.rnd();
@@ -20667,7 +20758,7 @@ function surfaceMaterial(LU) {
         varying vec2 vPat; varying vec3 vWPu; varying vec3 vNu; uniform float uNight; ${LIGHT_PARS}
         ${GLSL_NOISE}
         ${SUN_F}`).replace("#include <color_fragment>", `#include <color_fragment>
-        float patRough = -1.0;
+        float patRough = -1.0, patGloss = 0.0;
         if (vPat.x > 0.5) {
           vec3 an = abs(vNu);
           vec2 uv = an.y > 0.5 ? vWPu.xz : (an.x > 0.5 ? vec2(vWPu.z, vWPu.y) : vec2(vWPu.x, vWPu.y));
@@ -20718,7 +20809,7 @@ function surfaceMaterial(LU) {
             float panel = 1.0 - smoothstep(0.0, 0.02, min(fract(uv.x / 0.9), 1.0 - fract(uv.x / 0.9))) ;
             c = mix(c, c * 0.55, low); c = mix(c, c * 0.45, panel * low * 0.6); c = mix(c, vec3(0.9, 0.86, 0.78), rail * 0.7);
           } else if (id < 10.5) { // glossy lacquer / glass tiles
-            patRough = 0.1;
+            patRough = 0.1; patGloss = 1.0;
           } else if (id < 11.5) { // large porcelain tiles: thin grout, every tile a hair different
             vec2 q = uv / sc; vec2 f = fract(q); vec2 i = floor(q);
             float aa = clamp(1.0 - max(fwidth(q.x), fwidth(q.y)) * 4.0, 0.0, 1.0);
@@ -20804,6 +20895,12 @@ function surfaceMaterial(LU) {
           // sky and street light come in through the glass front and fade a few metres into the room
           float skyF = mix(0.55, 0.07, smoothstep(0.4, 7.0, dot(vWPu.xz, uFront.xy) - uFront.z));
           reflectedLight.indirectDiffuse *= skyF; reflectedLight.indirectSpecular *= skyF;
+          // glossy things (bottles, lacquer, porcelain, machines) mirror the lit room, strongest at a glancing angle
+          // (Fresnel): dark glass reads as glass, not black plastic
+          if (patGloss > 0.0) {
+            float fr = pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), 5.0);
+            reflectedLight.indirectSpecular += mix(vec3(0.04), vec3(1.0), fr) * uAmb * 1.6;
+          }
         }
 ` + LIGHT_LOOP);
   });
@@ -21141,6 +21238,20 @@ var Units = class {
     u.mp.LU.uSide.value.set(u.F.rx, u.F.rz, u.F.ox * u.F.rx + u.F.oz * u.F.rz, u.doorA);
     u.geo = {};
     u.meshes = [];
+    u.cols = [];
+    this.addMeshes(u, k);
+    if (k.later.length) {
+      u.later = { k, i: 0 };
+      k.L = layers();
+      k.cols = [];
+    } else u.later = null;
+    if (u.lodHide) u.lodHide(true);
+    u.built = true;
+    this.active.push(u);
+    this.dirty = true;
+  }
+  // what a Kit has drawn and its collision boxes, into the scene for unit u
+  addMeshes(u, k) {
     const mats2 = { solid: u.mp.solid, glow: this.glowMat, glass: this.glassMat, metal: u.mp.metal, decal: u.mp.decal, glowTex: this.glowTexMat, ao: this.aoMat };
     for (const name of ["solid", "glow", "glass", "metal", "decal", "glowTex", "ao"]) {
       const pk = k.L[name].pack();
@@ -21153,13 +21264,28 @@ var Units = class {
       this.scene.add(m);
       u.meshes.push(m);
     }
-    u.cols = k.cols.map((o) => this.statics.add({ ...o, building: true }));
-    if (u.lodHide) u.lodHide(true);
-    u.built = true;
-    this.active.push(u);
-    this.dirty = true;
+    for (const o of k.cols) u.cols.push(this.statics.add({ ...o, building: true }));
+  }
+  // the deferred shelf stock of the built units: up to budget ms a frame; a unit's stock becomes meshes when it is all
+  // made (a big shop's packs and bottles take a few frames instead of one long one)
+  stock(budget) {
+    const t0 = performance.now();
+    for (const u of this.active) {
+      const L4 = u.later;
+      if (!L4) continue;
+      const k = L4.k, q = k.later;
+      while (L4.i < q.length && performance.now() - t0 < budget) {
+        const [fn, seed] = q[L4.i++];
+        k.runWith(fn, seed);
+      }
+      if (L4.i < q.length) return;
+      this.addMeshes(u, k);
+      u.later = null;
+      if (performance.now() - t0 >= budget) return;
+    }
   }
   drop(u) {
+    u.later = null;
     for (const o of u.cols || []) this.statics.removeNow(o);
     for (const m of u.meshes || []) {
       this.scene.remove(m);
@@ -21277,6 +21403,7 @@ var Units = class {
     const P3 = G.player;
     if (!P3) return;
     const px = P3.vehicle ? P3.vehicle.x : P3.pos.x, pz = P3.vehicle ? P3.vehicle.z : P3.pos.z;
+    this.stock(4);
     this.t -= dt;
     if (this.t <= 0) {
       this.t = 0.3;

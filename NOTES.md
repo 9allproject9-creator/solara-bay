@@ -725,3 +725,55 @@ Built on branch map-overhaul (one commit per verified piece), merged into main w
   checked in shots with no errors.
 - Weak spots: Luna Island is plain by day (the night strip is the point); the night sea shows no reflections of the
   city lights; the handling numbers come from the flat-ground bench and one in-game run, not from long play.
+
+## Round 23 (user request 2026-12-05): "건물 안 완전 퀄리티 좋고 실제처럼 더 개선시켜줘. 뭐 더 꾸며도 되고 너 알아서 해" (left running overnight), then "한국어로 좀 작업해라"
+Built on branch interior-overhaul (one commit per verified piece), merged into main when playable.
+- Foundation (91773ed): one interior art atlas (a canvas, height-sorted packing) for posters, menus, TV and arcade
+  screens, signs, product labels; decal faces lit by the shop (decal) or lit from inside (glowTex); soft contact
+  shadows under furniture and darkening into the corners as a multiply layer (ABuf); oriented boxes, lathes (bottles,
+  cups) and tubes. Sun through the glass only: three.js draws shadow casters' back faces, so inside a shell every
+  point read as sunlit (odd diagonal bands across floors); the interior shaders now find, per vertex, where the ray to
+  the sun crosses the storefront plane, take sun only where that point is in the glass (not the kick plates, header,
+  mullions or door frame) and look the shadow up there. The old shops' global point light (it followed under new
+  shops' ceilings as a white blob) is on for them only. Room shells by kind (tile grid / open ceiling with ducts,
+  sprinkler mains and cable trays / plaster / cove light), skirting, cornices, new floor and wall patterns (porcelain,
+  terrazzo, hex tiles, parquet, vinyl, rubber, plaster, striped paper, wood boards), fixtures (grid panels,
+  downlights, LED bars, track spots) and fittings (cassette AC, sprinklers, smoke detectors, CCTV dome, exit sign,
+  extinguisher, switches, door mat, OPEN neon, hours sticker). tools/lab.js interiorLab (shots of a unit's room).
+- Shop fixtures (623ae98, shopfit.js): stock as printed packs (an atlas product face on a box of its colour, 1-4
+  facings, sold-out gaps); gondolas, end caps, wall shelves, glass-door coolers (LED strips, wire shelves, cans two
+  high, PET, soju, beer, stock behind), cigarette wall, ice-cream freezer, window counter and stools, microwave corner,
+  POS counter, steamer, gum rack, ATM, staff door. New convenience store, liquor store and pharmacy layouts.
+- Furniture and clothes (2c93db3, furnish.js): cafe chairs, bar stools, tables (napkin holder, condiments, vase or
+  number), booths, sofas, potted plants (atlas leaf cards, fig trees), tablecloths, place settings, candles; garments
+  on hangers (T-shirts, shirts, dresses, coats, trousers) thick enough to touch, in colour runs; boutique layout
+  (feature wall, rails and folded shelves, four-way racks, folded-clothes table, dress forms under spots, fitting
+  rooms).
+- Interiors by kind (5e3f717, fitout.js, funfit.js): cafe, diner, pizza, bar, barber, laundromat, gym, bank, tattoo,
+  arcade, surf shop, lobbies (apartment, office, hotel). Outline-cut plates (surfboards, decks, cabinet sides).
+- The old free-standing shops (6021a3b): the 8 old shops (2 stores, 2 diners, 2 gun shops, clothes, safehouse) had
+  box interiors. interiors.js keeps the building (walls, pillars, header, roof, glass, door leaves, collision, sign)
+  and hands the room to Units (addLegacy): built when near, dropped when far, clerk and customers like the units'.
+  Store / diner / clothes use the unit layouts; new ones for the gun shop (gunfit.js: glass cases with handguns on
+  felt, counter and POS, partition with a gate, long-gun wall, ammo shelves and gondolas, camo racks, vests, safes,
+  gear wall, range door and targets) and the safehouse (homefit.js: a loft - living room, bedroom, kitchen with an
+  island, dining table, sideboard, split AC, desk with a heist board, curtains). A stand-in room (one vertex-colour
+  mesh: floor, walls, ceiling, blocks of the fittings) shows until the real one is built. The door side comes from
+  seed bit 3 (seed parity put 6 of 7 doors on one side; now 3 and 4). Checked: all 8 build, clerk labels, customers,
+  counter prompts, the door is open and the glass beside it blocks.
+- Build performance (e9bc865): a whole shop was built in one frame - liquor store 132 ms, large store 93-126 ms, gun
+  shop 29 ms; 95% of it in lathes and cylinders (bottles, cans). Now (1) the stock (shelf fills, cooler drink rows,
+  gun displays) is deferred (Kit.defer) and made 4 ms a frame (Units.stock), each piece with its own random stream so
+  the result does not depend on the slicing; (2) lathes and smooth cylinders share one ring of vertices per profile
+  point (184 -> 57 vertices a bottle), trig tables, no temporary arrays; (3) the buffers are growing Float32Array /
+  Uint32Array (half the memory, and the 50-70 ms GC pauses after a big shop are gone); (4) hex colours are parsed
+  once. Medians now: liquor 4.0 ms, store 4.4-5.8, gun shop 5.9, pharmacy 2.5, laundromat 4.8, arcade 6.7; stock
+  slices 4-7 ms; all 1188 units build without errors (average 6.1 ms). Inside a shop: 5.5-10 ms a frame, 1.3-2.1M
+  triangles (1024x768). Cylinders of 8+ sides now shade round (they were faceted).
+- Glossy surfaces (pattern 10: bottles, lacquer, porcelain, machines) mirror the lit room with a Fresnel term (uAmb),
+  so dark glass reads as glass rather than black plastic.
+- Atlas height 3072 -> 3328 (the ammo and price-strip cells did not fit, and then every room build threw).
+- Weak spots: the gun shop's open black ceiling keeps it dim; dark bottles still get few lamp highlights (no real
+  reflections); the stock appears a few frames after the room (built ~62 m away, so normally unseen); a big shop's
+  build can still meet a GC pause now and then (seen in stress loops, 60-95 ms); the clothes-shop clash (a four-way
+  rack 3 cm from the till) was found by a collision probe, so other layouts may hide similar ones.

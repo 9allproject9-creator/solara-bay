@@ -666,3 +666,62 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
   bottom of the view (the eye is 3 cm above the comb); sprinting shows no arms; near plane 0.05 costs depth precision
   far away (distant z-fighting possible, not seen in the shots); in first person the head is invisible to every camera
   (a reflection would show the body without it).
+
+## Round 22 (user request 2026-12-04/05): the map - "건물 전부 갈아엎기, 맵 확장, 밤·비·네온 풍경" ("하루 걸려도 되고 사용량 다 써도 되니까 제대로 만들어"), the lens drops, "거리에 왜이렇게 네온이 많냐", then "자동차 A나D로 옆으로 꺾을 때 너무 드리프트 돼서 운전이 어려워"
+Built on branch map-overhaul (one commit per verified piece), merged into main when playable.
+- Lens drops (ae3a8c3): a drop flipped the view and magnified far-away things, so on a wet night it showed the black
+  sky as a black disc. Now a small convex lens: what is right behind it, slightly enlarged and blurred, a glint on
+  top, a bright lower rim, no dark ring; fewer and smaller, only near the screen edges. Strongest in the chase view,
+  weak on foot, almost none in first person; none in the cockpit view, indoors, underwater or under a roof.
+- Window depth (2ea965c): every facade's glass sits 6-32 cm behind the wall (parallax in the shader), with reveals,
+  sills, lintels / keystones on stone, mullions and transoms by building kind, sun shadows in the reveal; the glass
+  reflects a skyline of the other buildings (lit windows at night). The depth fades out with distance (no shimmer).
+- Buildings by district (60407b4): rounded art-deco hotels on the beach front (eave bands round the corners, wrapped
+  corner windows, neon at night), Mediterranean houses with hipped terracotta roofs, shutters and balconies, row
+  houses, striped awnings; brick walk-ups with fire escapes in the old town; steel-window lofts with murals in the arts
+  district; chamfered glass towers, rounded towers and a four-step stone art-deco skyscraper downtown. Window grids are
+  centred per wall, floors are whole storeys. Rounded corners collide as 3 boxes + 4 cylinders (checked on 40
+  buildings). Small details (balconies, awnings, fire escapes, AC units) only within 430 m.
+- Skyline (9ced31e): glass panes tilted a little each so reflections break up; glass crowns or louvred penthouses
+  (walkable) on downtown towers.
+- Shop interiors (80c0e64, 265ca5a): real lights per shop computed in the shader (up to 12, near ones merged) with a
+  bounce term from wall / floor / ceiling colours; fixtures by shop kind (panels, downlights, pendants, sconces, a
+  chandelier, bar LED strips, a pool-table lamp); the club has moving colour spots on a glossy LED floor; people inside
+  take the shop's light. Decor: electronics (TV wall, glowing devices), clothes (hanging garments, fitting rooms,
+  mirrors), arcade cabinets, hotel lobby (marble columns, sofas, flowers), office lobby security gates.
+- Fewer neons (dab019a): no more neon tubes round whole ground floors; signs by shop kind - neon only for bars, clubs,
+  arcades, tattoo, diners and hotels, light boxes for shops, pharmacies, banks..., plain letters for cafes,
+  restaurants, clothes...; sign text is the shop's Korean name; extra wall signs cut from 2/3 to 3/10; beach hotels:
+  half have no neon; tower LED outlines on 30% of towers.
+- Shop light on the street (64adc5f): shopstrip.js bakes, per street, a 1 m-step "shop light map" along the shopfront
+  line (window colour / brightness, signs, vertical neon). At night pavements get the window light spilling out; on
+  wet nights the road reflects windows, signs and neon at their real place and height (streaked by rain, only when
+  the shop faces the viewer). Ground-floor windows read the same map, so a lit pavement always has a lit window.
+  GPU (978x897): downtown night rain 7.3 ms / clear day 6.7 ms.
+- Luna Island and two bridges (adc0d9a): 21 blocks (7x3) across the strait north of downtown, a night-life strip
+  round a central plaza (bars, clubs, arcades, diners), pastel art-deco, white marina buildings, metal-panel modern;
+  promenade, beach, palms, volleyball. Two cable-stayed bridges (bridges.js: arched decks on box girders and piers,
+  stay cables from an A-frame pylon, lit at night: warm gold west, cool white east). Ground is now
+  y-aware - layout.baseGround / groundHeight(x, z, y): a point more than UNDER_DECK (1 m) below a deck is under it,
+  so swimmers, boats, debris and the camera under a bridge are no longer snapped onto the deck; every caller passes
+  its height. Piers and pylons collide (pylon legs in 3 m slices so the walkway beside them stays open).
+- Ferris wheel (1b878c5, world/wheel.js): white double-ring truss, staggered spokes, A-frame legs with bracing,
+  16 pastel octagonal gondolas that stay level and sway, one turn per 4 min; LEDs on the rims / spokes / hub only at
+  night, four patterns; a lit sign. (The old one had neon boxes lit all day.)
+- Moon Fountain (5c6e756, world/fountain.js): 24 m travertine basin in Luna's plaza, a ~14 m crescent moon on a
+  column with a turning star hung from its upper horn, 12 arching jets that breathe in turn and 6 small bubblers;
+  wind ripples, foam where the jets land, rain rings; underwater lights at night, the moon glows softly (brighter at
+  the edges). 8 benches facing it (people sit there); the basin is a low wall you walk round.
+- Car handling (d1b9e10): holding A or D at speed spun every car. Cause: the stability assist pulled the yaw rate
+  towards the kinematic rate (vF / L) tan(delta), which at speed with full digital lock is ~4x what the tyres can hold
+  (mu g / v), so the assist itself rotated the car into a spin. Now its target is capped at 0.75 mu g / v (the
+  handbrake keeps the free target), and the rear tyres get 1.15x grip off the handbrake so a quick flick straightens
+  itself (with equal grip front and rear, both axles slid and nothing damped the yaw). tools/drivetest.mjs runs the
+  real Vehicle code on flat ground with scripted keys: body slip holding A at 72 km/h 69-86 deg (spin) -> 3-4,
+  108 km/h 82-89 -> 4-7, lift-off mid-corner 85-88 -> 5-6, left-right flick 22-66 -> 5-8, wet <= 9; how far the car
+  turns in 1 s unchanged (24-36 deg); handbrake drifts 71-87 deg as before. In game (bridge deck): sedan 62.6 -> 3.9,
+  muscle 78.9 -> 4.0.
+- Lab: camLab (free-camera shots on a grid, per-frame tick hook), gpuLab (GPU timer query per shot). Every piece
+  checked in shots with no errors.
+- Weak spots: Luna Island is plain by day (the night strip is the point); the night sea shows no reflections of the
+  city lights; the handling numbers come from the flat-ground bench and one in-game run, not from long play.

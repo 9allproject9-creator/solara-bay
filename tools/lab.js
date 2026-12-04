@@ -285,3 +285,75 @@ window.fightSeq = async (name, opt = {}) => {
   await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.85) });
   return name;
 };
+
+// grabSeq(name, opt): a grapple played out frame by frame (60 per second) with keys pressed for the player on the
+// given frames - keys: { frame: 'KeyQ' | 'Space' | 'click' | [...] }, held: { KeyD: [from, to] } (the camera stays
+// behind the player, who starts facing +z: D is the player's right) - against a pedestrian standing in front
+// (foe: { d, x, tough, state }). npcGrab: the frame that pedestrian reaches for the player instead. Each capture is
+// drawn from every view (offsets from the pair's middle at that frame, or from where they started with fixed: true),
+// one column per capture (shots/<name>.jpg). Returns the frames on which the grapple's state changed.
+window.grabSeq = async (name, opt = {}) => {
+  const G = window.__G, R = G.renderer, r = R.r, cam = G.camera, P = G.player, I = G.input;
+  const TW = opt.TW || 280, TH = opt.TH || 340;
+  r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
+  G.atmos.setHour(opt.hour ?? 13); G.atmos.timeFrozen = true;
+  const noW = G.cheats.noWanted; G.cheats.noWanted = true;
+  r.setSize(TW, TH, false); cam.aspect = TW / TH; cam.updateProjectionMatrix(); R.composer.setSize(TW, TH);
+  const [x, z] = opt.at || [-640, 110];
+  if (P.weapon.id !== 'fist') P.equip('fist');
+  for (let i = 0; i < 900 && (P.isDown || P.getup); i++) window.__frame(); // (still down from the last one: let him get up)
+  P.pos.x = x; P.pos.z = z; P.heading = 0; P.vel.set(0, 0, 0); P.health = P.maxHealth; P.counterT = 0;
+  const fo = opt.foe || {};
+  const foe = G.peds.add(new (G.peds.list[0].constructor)());
+  foe.storyId = 'lab'; foe.health = foe.maxHealth = fo.hp || 5000; foe.tough = !!fo.tough;
+  foe.pos.set(x + (fo.x || 0), P.pos.y, z + (fo.d ?? 1.0)); foe.heading = Math.PI; foe.vel.set(0, 0, 0);
+  const caps = opt.caps, views = opt.views || [[2.7, 1.3, 0, 1.0], [1.5, 1.45, -2.4, 1.0], [-1.7, 1.45, 2.4, 1.05]];
+  const keys = opt.keys || {}, held = opt.held || {};
+  const c = document.createElement('canvas'); c.width = caps.length * TW; c.height = views.length * TH; const g = c.getContext('2d');
+  const last = caps[caps.length - 1][0], log = [];
+  const mid0 = { x: (P.pos.x + foe.pos.x) / 2, z: (P.pos.z + foe.pos.z) / 2 };
+  let ci = 0, prev = '';
+  try {
+    for (let f = 0; f <= last; f++) {
+      G.cam.yaw = Math.PI;
+      if (!P.grab && !P.heldBy) P.human.s.fightT = Math.max(P.human.s.fightT, 2);
+      if (!foe.grab && !foe.heldBy && !foe.isDown && !foe.getup) {
+        foe.state = fo.state || 'script'; foe.go = null; foe.pose = null; foe.faceH = Math.atan2(P.pos.x - foe.pos.x, P.pos.z - foe.pos.z);
+        if (fo.state === 'fight') foe.human.s.fightT = Math.max(foe.human.s.fightT, 2);
+      }
+      if (opt.npcGrab === f) {
+        foe.grab = { v: P, ph: 'reach', t: 0, dur: 0.34, ht: 0, knees: 0, hit: false, sw: -1, h0: 0, dirH: 0 };
+        const s = foe.human.s; s.fightT = Math.max(s.fightT, 1.5); s.punch = -1; s.pp = null;
+      }
+      for (const k of [].concat(keys[f] || [])) { if (k === 'click') I.mPressed[0] = true; else I.pressed.add(k); }
+      for (const [k, [a, b]] of Object.entries(held)) { if (f >= a && f <= b) I.down.add(k); else I.down.delete(k); }
+      if (opt.each) opt.each(f, foe);
+      window.__frame();
+      const pg = P.grab, fg = foe.grab;
+      const sig = [pg ? 'P:' + pg.ph : '', fg ? 'F:' + fg.ph : '', foe.heldBy ? 'foeHeld' : '', P.heldBy ? 'Pheld' : '', foe.isDown ? 'foeDown' : '', P.isDown ? 'Pdown' : '',
+        P.stunT > 0 ? 'Pstun' : '', foe.staggerT > 0 ? 'foeStag' : '', P.tearT !== undefined ? 'Ptear' : '', foe.tearT !== undefined ? 'foeTear' : ''].filter(Boolean).join(' ');
+      const hp = G.hud ? (G.hud.actionPrompt || '').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim() : '';
+      if (sig + hp !== prev) {
+        prev = sig + hp;
+        log.push(`${f}: ${sig || '-'} | d ${Math.hypot(foe.pos.x - P.pos.x, foe.pos.z - P.pos.z).toFixed(2)} Ph ${P.heading.toFixed(2)} foeHp ${Math.round(foe.health)} Php ${Math.round(P.health)}${P.held ? ' esc ' + P.held.esc.toFixed(1) + '/' + P.held.need : ''}${hp ? ' [' + hp + ']' : ''}`);
+      }
+      while (ci < caps.length && caps[ci][0] === f) {
+        const m = opt.fixed ? mid0 : { x: (P.pos.x + foe.pos.x) / 2, z: (P.pos.z + foe.pos.z) / 2 };
+        views.forEach(([ox, oy, oz, ly], vi) => {
+          cam.position.set(m.x + ox, P.pos.y + oy, m.z + oz); cam.lookAt(m.x, P.pos.y + ly, m.z);
+          cam.updateMatrixWorld(); R.render();
+          g.drawImage(r.domElement, ci * TW, vi * TH);
+        });
+        g.fillStyle = '#000a'; g.fillRect(ci * TW, 0, TW, 22); g.fillStyle = '#fff'; g.font = 'bold 14px sans-serif'; g.fillText(caps[ci][1], ci * TW + 6, 16);
+        ci++;
+      }
+    }
+  } finally {
+    for (const k of Object.keys(held)) I.down.delete(k);
+    P.grab = null; P.heldBy = null; P.held = null; P.stunT = 0; P.tearT = undefined; P.grapQ = null;
+    G.peds.remove(foe);
+    G.atmos.timeFrozen = false; G.cheats.noWanted = noW; R.resize();
+  }
+  await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.85) });
+  return log;
+};

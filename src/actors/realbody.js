@@ -582,6 +582,39 @@ export class RealBody {
     else if (this.phoneMesh) this.phoneMesh.visible = false;
     if (!filming && (human.umbrella || 0) > 0.01 && !human.gunPose && !human.ikL) this.solveUmbrella(human, human.umbrella);
     else if (this.umbMesh) this.umbMesh.visible = false;
+    // grappling: both hands onto the other body (collar / forearms)
+    if (human.grip && human.grip.w > 0.01 && !human.gunPose && !human.ikL && camD2 < 30 * 30) this.solveGrip(human, human.grip);
+  }
+
+  // grappling: each hand onto a point in the world - the holder's on the other one's collar, the held one's on the
+  // forearms holding them - the fist on the point (the wrist a hand short of it), elbows down and a little out
+  solveGrip(human, g) {
+    const av = this.av, F = this.F, P = this.P, bones = this.bones, ix = av.index;
+    const iRU = ix.Bip01_R_UpperArm, iRE = ix.Bip01_R_Forearm, iRH = ix.Bip01_R_Hand;
+    const iLU = ix.Bip01_L_UpperArm, iLE = ix.Bip01_L_Forearm, iLH = ix.Bip01_L_Hand, iHead = ix.Bip01_Head;
+    if ([iRU, iRE, iRH, iLU, iLE, iLH, iHead].some((i) => i === undefined)) return;
+    if (av.parent[iRH] !== iRE || av.parent[iRE] !== iRU || av.parent[iLH] !== iLE || av.parent[iLE] !== iLU) return;
+    if (!this.armIx) {
+      const set = new Set();
+      for (const i0 of [iRH, iLH, iHead]) { let i = i0; while (i > 0) { set.add(i); i = av.parent[i]; } }
+      this.armIx = [...set].sort((a, b) => a - b);
+    }
+    if (this.palm === undefined) { const f2 = ix.Bip01_L_Finger2; this.palm = f2 !== undefined ? av.bindP[f2].length() * 0.65 : 0.07 / av.unit; }
+    P[0].copy(bones[0].position);
+    for (const i of this.armIx) { const pi = av.parent[i]; P[i].copy(av.bindP[i]).applyQuaternion(F[pi]).add(P[pi]); }
+    const inv = _m.copy(bones[0].parent.matrixWorld).invert(), rmw = human.root.matrixWorld;
+    const fwd = _b1.set(0, 0, 1).transformDirection(rmw).transformDirection(inv);
+    const up = _b2.set(0, 1, 0).transformDirection(rmw).transformDirection(inv);
+    const left = _b3.set(1, 0, 0).transformDirection(rmw).transformDirection(inv);
+    for (let side = 0; side < 2; side++) {
+      const W = side ? g.R : g.L;
+      if (!W) continue;
+      const iU = side ? iRU : iLU, iE = side ? iRE : iLE, iH = side ? iRH : iLH;
+      const tgt = _w4.copy(W).applyMatrix4(inv);
+      tgt.addScaledVector(_w5.copy(tgt).sub(P[iU]).normalize(), -this.palm);
+      const pole = _g10.copy(up).multiplyScalar(-0.8).addScaledVector(left, side ? -0.5 : 0.5).addScaledVector(fwd, -0.15);
+      this.solveArm(iU, iE, iH, tgt, pole, Math.min(1, g.w), null);
+    }
   }
 
   // filming on a phone: the right hand held up at eye height, arm's length out, the phone upright with its screen

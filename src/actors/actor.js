@@ -6,6 +6,7 @@ import { GRAVITY } from '../core/config.js';
 import { clamp, damp, dampAngle, wrapAngle } from '../core/math.js';
 import { groundHeight, SEA_LEVEL } from '../world/layout.js';
 import { BLOW } from './humanoid.js';
+import { endGrab, release } from '../combat/grapple.js';
 
 const _mh = {}; // scratch raycast hit for moveSafe
 const HALF_PI = Math.PI / 2;
@@ -39,6 +40,9 @@ export class Actor {
   // opt: { kind: 'hit' | 'ko' | 'air' | 'spin', spin: turn rate in the air (rad/s) }
   knock(vx, vy, vz, dmg = 0, by = null, opt = null) {
     if (this.vehicle) return;
+    // (off their feet: no holding on and no being held)
+    if (this.grab) endGrab(this);
+    if (this.heldBy) release(this);
     const going = this.fall && this.lie > 0.05; // (already on the way down or lying: it carries on as it is)
     this.vel.set(vx, vy, vz);
     this.grounded = false;
@@ -97,6 +101,7 @@ export class Actor {
     }
     this.health -= amount;
     this.lastHitBy = by;
+    if (this.grab && this.grab.ph === 'reach') endGrab(this); // (hit while the hands were going out)
     if (dx || dz) { this.hitDx = dx; this.hitDz = dz; } // (which way a fatal hit sends the body over)
     this.human.hitReact(0, 0.6);
     if (this.health <= 0) { this.health = 0; this.die(by); }

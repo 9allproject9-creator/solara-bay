@@ -11,6 +11,7 @@ import { CELL, N, SIG_CYCLE, sigOffset, blockAt, groundHeight } from '../world/l
 import { clamp, rand, randInt, damp, dampAngle, pick, wrapAngle, smoothstep } from '../core/math.js';
 import { voiceProfile } from '../audio/speech.js';
 import { CONVOS } from '../game/dialogue.js';
+import { GRAB, grabbable, paired, startGrab, endGrab, release, stepGrab, stepHeld, npcHoldAI, grabAnim, gripTargets } from '../combat/grapple.js';
 
 const ANGRY = new Set(['hitByCar', 'nearMiss', 'jacked', 'crashed', 'bump', 'punched', 'fightBack', 'honk', 'copFreeze', 'copArrest',
   'stareAngry', 'stareThreat', 'stareFight', 'stareLeave', 'argue', 'fightTaunt', 'muggerDemand', 'soldierShout']);
@@ -344,6 +345,14 @@ export class Ped extends Actor {
   // up in time, or they slip it. A jab is the hardest to see coming; a tough guy reads more of them
   onIncoming(by, hitIn, kind) {
     if (this.state !== 'fight' || this.isDown || this.getup || this.dodgeK || this.human.s.punch >= 0) return;
+    if (kind === 'grab') {
+      // hands going for the collar go round a guard: slip them or be caught (not while reeling or grabbing)
+      if (!(this.staggerT > 0) && !this.grab && Math.random() < 0.16 * (this.tough ? 1.4 : 1)) {
+        this.blockT = 0; this.dodgeK = pick(['slipL', 'slipR', 'sway']); this.dodgeT = 0; this.dodgeMv = 0;
+        this.dodgeDur = this.human.dodge(this.dodgeK);
+      }
+      return;
+    }
     if (this.blockT > 0) { this.blockT = Math.max(this.blockT, 0.35); return; } // (already covered up)
     const sk = this.tough ? 1.4 : 1, r = Math.random();
     // still reeling from the last one: no reading this one - but after two in a row they cover up
@@ -377,6 +386,21 @@ export class Ped extends Actor {
     if (d <= reach + 0.02) return [dvx, dvz, speed];
     const v = Math.min(4.5, (d - reach) / Math.max(0.06, this.lungeT + dt));
     return [(dx / d) * v, (dz / d) * v, v];
+  }
+
+  // grappling: held (the hold carries the body; tearing free is in stepHeld), or holding / reaching (the knees and
+  // the throw are npcHoldAI's). Returns the velocity to move at, or null when not grappling
+  updateGrapple(dt) {
+    if (this.tearT !== undefined) { this.tearT += dt; if (this.tearT >= GRAB.tear) this.tearT = undefined; }
+    this.grabCd = Math.max(0, (this.grabCd || 0) - dt);
+    if (this.heldBy && !this.isDown) return stepHeld(this, dt);
+    if (this.grab) {
+      stepGrab(this, dt);
+      if (this.grab) { npcHoldAI(this); this.punchCd = Math.max(this.punchCd, 0.45); }
+      else this.grabCd = Math.max(this.grabCd, rand(2.5, 4));
+      return [0, 0];
+    }
+    return null;
   }
 
   // ---------------- AI ----------------
@@ -587,6 +611,11 @@ export class Ped extends Actor {
         // (slipping: the dodge carries the body; covered up: a slow shuffle)
         if (this.dodgeK) { dvx = 0; dvz = 0; speed = 0; }
         else if (this.blockT > 0) { dvx *= 0.4; dvz *= 0.4; speed *= 0.4; }
+        if (d < 1.25 && !this.dodgeK && !(this.blockT > 0) && !this.hitAt && this.human.s.punch < 0 && !(this.grabCd > 0) && !pl.grab && grabbable(pl)
+          && Math.random() < (pl.blocking ? 1.3 : 0.12) * (this.tough ? 1.5 : 1) * dt) {
+          startGrab(this, pl); this.grabCd = rand(3, 5);
+          break;
+        }
         if (d < 1.32 && this.punchCd <= 0 && !this.dodgeK) { // (in close: the step-in covers the rest)
           this.punchCd = rand(0.75, 1.35);
           const ht = this.human.punch();
@@ -813,7 +842,9 @@ export class Ped extends Actor {
     }
     this.wasDown = downNow;
     let dvx = 0, dvz = 0;
-    if (!this.isDown && !this.getup) [dvx, dvz] = this.updateAI(dt);
+    const grap = this.updateGrapple(dt);
+    if (grap) [dvx, dvz] = grap;
+    else if (!this.isDown && !this.getup) [dvx, dvz] = this.updateAI(dt);
     else if (!this.dead && this.downT < 0.2 && !this.scene) {
       if (this.state === 'fight' && !this.koDecided) { this.koDecided = true; if (this.tough || Math.random() < 0.4) { this.timer = Math.max(this.timer, 10); } else { this.state = 'flee'; this.timer = rand(5, 9); this.threat = { x: G.player.pos.x, z: G.player.pos.z }; } }
       else if (this.state !== 'fight') { this.state = 'flee'; this.timer = rand(5, 9); if (!this.threat) this.threat = { x: G.player.pos.x, z: G.player.pos.z }; }
@@ -823,6 +854,9 @@ export class Ped extends Actor {
       if (this.state === 'patron') { this.pos.x = this.home.x; this.pos.z = this.home.z; this.heading = this.home.heading; }
       this.pos.y = groundHeight(this.pos.x, this.pos.z);
       this.vel.set(0, 0, 0); this.speedNow = 0; this.grounded = true;
+    } else if (grap) {
+      // (held: straight to the hold point - walls still stop it; holding: standing to it)
+      this.physics(dt, dvx, dvz, this.heldBy ? 1 / Math.max(dt, 1e-3) : 14);
     } else if (this.staggerT > 0 && !this.isDown) {
       // rocked by a punch: the blow's momentum dies away over a step or two before the AI drives again
       this.staggerT -= dt;
@@ -832,7 +866,7 @@ export class Ped extends Actor {
       const lunging = this.lungeT > 0 && (this.state === 'fight' || this.state === 'brawl');
       this.physics(dt, dvx, dvz, this.isDown ? 0 : lunging ? 18 : (this.state === 'flee' || this.state === 'fight' ? 9 : 6));
     }
-    if (!this.isDown && !this.getup && this.state !== 'fight' && !(this.staggerT > 0)) {
+    if (!grap && !this.isDown && !this.getup && this.state !== 'fight' && !(this.staggerT > 0)) {
       if (this.speedNow > 0.25 && this.state !== 'brawl') this.heading = dampAngle(this.heading, Math.atan2(this.vel.x, this.vel.z), this.state === 'flee' ? 9 : 5.5, dt);
       else if (this.faceH !== undefined) this.heading = dampAngle(this.heading, this.faceH, 6, dt);
     }
@@ -861,13 +895,15 @@ export class Ped extends Actor {
       this.animAcc += dt;
       if (!(d2 > 55 * 55 && ((this.uid + G.frame) & 1))) {
         const Pm = {
-          speed: this.state === 'patron' && this.home && this.home.run ? 3.0 : this.speedNow, grounded: this.grounded, cower: this.state === 'cower', down: this.isDown, swim: this.swimming,
+          speed: this.state === 'patron' && this.home && this.home.run ? 3.0 : this.speedNow, grounded: this.grounded, cower: this.state === 'cower' && !grap, down: this.isDown, swim: this.swimming,
           sprint: this.speedNow > 5, sit: seated, bench: true, chair: seated, pose: this.isDown || this.getup ? null : this.pose,
           look, idleStyle: this.idleStyle, drunk: this.drunk, lie: this.lie, block: this.blockT > 0 && !this.isDown,
           // squared up or rocked back: the legs go the way the body travels, not the way it faces
-          moveYaw: this.staggerT > 0 || this.state === 'fight' || this.state === 'brawl' ? wrapAngle(Math.atan2(this.vel.x, this.vel.z) - this.heading) : undefined,
+          moveYaw: this.staggerT > 0 || this.state === 'fight' || this.state === 'brawl' || grap ? wrapAngle(Math.atan2(this.vel.x, this.vel.z) - this.heading) : undefined,
+          grab: grabAnim(this),
         };
         if (this.animExtra) Object.assign(Pm, this.animExtra());
+        gripTargets(this, this.animAcc);
         this.human.animate(this.animAcc, Pm);
         this.animAcc = 0;
       }
@@ -898,6 +934,9 @@ export class Peds {
     return ped;
   }
   remove(ped) {
+    ped.removed = true;
+    if (ped.grab) endGrab(ped);
+    if (ped.heldBy) release(ped);
     const i = this.list.indexOf(ped);
     if (i >= 0) this.list.splice(i, 1);
     const j = G.chars.indexOf(ped);
@@ -1245,7 +1284,7 @@ export class Peds {
         const d2 = dx * dx + dz * dz;
         if (d2 > 4.84 || d2 < 1e-6) continue;
         const d = Math.sqrt(d2);
-        if (d < 0.62) {
+        if (d < 0.62 && !paired(a, b)) {
           const push = (0.62 - d) * 0.45;
           a.moveSafe(-(dx / d) * push, -(dz / d) * push);
           b.moveSafe((dx / d) * push, (dz / d) * push);
@@ -1260,7 +1299,7 @@ export class Peds {
       }
       // the player
       if (a.bumpCd > 0) a.bumpCd -= dt;
-      if (!pl.vehicle && !pl.isDown) {
+      if (!pl.vehicle && !pl.isDown && !paired(a, pl)) {
         const dx = pl.pos.x - a.pos.x, dz = pl.pos.z - a.pos.z;
         const d2 = dx * dx + dz * dz;
         if (d2 < 0.45 && d2 > 1e-6) {

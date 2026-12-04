@@ -580,6 +580,90 @@ const DODGE = {
     spineX: [[0.09, 0.12], [0.22, 0.12]], hipYr: [[0.09, -0.1], [0.22, -0.1]], heelR: [[0.09, -0.2], [0.22, -0.2]],
   } },
 };
+// grappling. Holding someone by the collar (absolute values for these channels, blended over the stance): squared
+// up to them, leaning in, both hands at their collar with the elbows down and in. Held by the collar: hands up on
+// the forearms holding you, leaning back away from it a little, chin down and eyes on them (the realistic head sits
+// tipped back at rest: less than this and the held one stares at the sky). (On a realistic body IK then puts the
+// hands exactly on the other body; these angles are the arms' starting shape and the whole of it on the plain body.)
+const HOLD = {
+  hipYr: -0.06, chestY: 0.02, spineX: 0.2, chestX: 0.05, headX: 0.15, headY: 0.13,
+  uaLx: -1.15, uaLy: 0, uaLz: -0.05, faLx: -1.3, uaRx: -1.15, uaRy: 0, uaRz: 0.05, faRx: -1.3,
+  shLy: -0.1, shRy: 0.1, shLz: 0.04, shRz: -0.04,
+};
+const HELD = {
+  hipYr: -0.1, chestY: 0, spineX: -0.04, chestX: 0, headX: 0.3, headY: 0.1,
+  uaLx: -0.85, uaLy: 0, uaLz: -0.25, faLx: -1.8, uaRx: -0.85, uaRy: 0, uaRz: 0.25, faRx: -1.8,
+  shLy: -0.05, shRy: 0.05, shLz: 0.08, shRz: -0.08,
+};
+// grapple moves, keyed like the punches (offsets from HOLD / HELD; a sided one is written going to the right and
+// mirrored for the left)
+const GRAB_MOVES = {
+  // the hands go out to the collar with a lean and a half step in, level at its height - not dipping to the belt on
+  // the way (IK finishes the job on a realistic body)
+  reach: { dur: 0.34, fL: 0, fR: 0, keys: {
+    uaLx: [[0.1, -0.3], [0.24, 0]], uaRx: [[0.1, -0.3], [0.24, 0]], faLx: [[0.1, 0.3], [0.24, 0]], faRx: [[0.1, 0.3], [0.24, 0]],
+    spineX: [[0.12, 0.12], [0.24, 0.04], [0.34, 0]], fwd: [[0.12, 0.05], [0.24, 0.02], [0.34, 0]],
+  } },
+  // ... at nothing: all the way out and back empty
+  miss: { dur: 0.5, fL: 0, fR: 0, keys: {
+    uaLx: [[0.14, -0.45], [0.3, -0.15]], uaRx: [[0.14, -0.45], [0.3, -0.15]], faLx: [[0.14, 1.0], [0.3, 0.45]], faRx: [[0.14, 1.0], [0.3, 0.45]],
+    spineX: [[0.14, 0.2], [0.3, 0.1]], fwd: [[0.14, 0.07], [0.3, 0.03]], heelR: [[0.14, 0.3], [0.3, 0.1]],
+  } },
+  // a knee: the collar pulled down into it, hips driving forward, up on the toes of the standing foot (the rising
+  // leg itself is posed after the planted-feet solve)
+  knee: { dur: 0.5, fL: 0, fR: 0, keys: {
+    uaLx: [[0.08, 0.1], [0.2, 0.32], [0.28, 0.32]], uaRx: [[0.08, 0.1], [0.2, 0.32], [0.28, 0.32]],
+    faLx: [[0.2, -0.25], [0.28, -0.25]], faRx: [[0.2, -0.25], [0.28, -0.25]],
+    spineX: [[0.08, 0.08], [0.2, -0.12], [0.28, -0.12]], headX: [[0.2, 0.12], [0.28, 0.12]],
+    fwd: [[0.08, -0.02], [0.2, 0.08], [0.28, 0.08]], dip: [[0.08, 0.02], [0.2, -0.03], [0.28, -0.03]], heelL: [[0.2, 0.3], [0.28, 0.3]],
+  } },
+  // a shove: a little load, then both arms drive out straight through the chest with a step in
+  shove: { dur: 0.44, fL: 0, fR: 0, keys: {
+    uaLx: [[0.06, 0.12], [0.13, -0.5, 'i'], [0.24, -0.5]], uaRx: [[0.06, 0.12], [0.13, -0.5, 'i'], [0.24, -0.5]],
+    faLx: [[0.06, -0.2], [0.13, 1.05, 'i'], [0.24, 1.05]], faRx: [[0.06, -0.2], [0.13, 1.05, 'i'], [0.24, 1.05]],
+    uaLz: [[0.13, 0.1], [0.24, 0.1]], uaRz: [[0.13, -0.1], [0.24, -0.1]], shLy: [[0.13, -0.15], [0.24, -0.15]], shRy: [[0.13, 0.15], [0.24, 0.15]],
+    spineX: [[0.06, -0.06], [0.13, 0.16], [0.24, 0.16]], headX: [[0.13, -0.05], [0.24, -0.05]],
+    fwd: [[0.06, -0.02], [0.13, 0.09], [0.24, 0.09]], dip: [[0.13, 0.02], [0.24, 0.02]], heelR: [[0.13, 0.35], [0.24, 0.35]],
+  } },
+  // a throw to the right (the body itself pivots - the actor turns it): hips sink to load, the chest leads round,
+  // leaning away from it; after letting go both arms follow through out the way they went
+  throw: { dur: 0.7, fL: 0, fR: 0, sided: true, keys: {
+    dip: [[0.16, 0.07], [0.42, 0.05]], spineX: [[0.16, 0.12], [0.42, 0.02]],
+    chestY: [[0.16, -0.2], [0.42, -0.4], [0.56, -0.25]], hipYr: [[0.16, -0.08], [0.42, -0.15]],
+    spineZ: [[0.16, -0.08], [0.42, -0.18], [0.56, -0.1]], headY: [[0.42, -0.15]],
+    uaLx: [[0.42, -0.1], [0.52, -0.45]], faLx: [[0.42, 0], [0.52, 0.7]], uaLz: [[0.42, -0.2], [0.52, -0.45]],
+    uaRx: [[0.42, 0.05], [0.52, -0.2]], faRx: [[0.42, 0], [0.52, 0.6]], uaRz: [[0.42, -0.25], [0.52, -0.6]],
+    heelL: [[0.3, 0.25], [0.5, 0.25]], heelR: [[0.3, 0.2]],
+  } },
+  // the grip torn off: the arms knocked apart, rocked back
+  broken: { dur: 0.42, fL: 0, fR: 0, keys: {
+    uaLz: [[0.1, 0.55], [0.22, 0.4]], uaRz: [[0.1, -0.55], [0.22, -0.4]], uaLx: [[0.1, -0.25]], uaRx: [[0.1, -0.25]],
+    faLx: [[0.1, 0.5]], faRx: [[0.1, 0.5]], spineX: [[0.1, -0.16], [0.24, -0.08]], headX: [[0.1, -0.1]], fwd: [[0.1, -0.05], [0.24, -0.03]],
+  } },
+  // held while being swung round (to the holder's right = the held one's left): hauled along by the collar, the
+  // upper body leads and the feet drag, head turned to where it's going
+  held_throw: { dur: 0.7, fL: 0, fR: 0, sided: true, keys: {
+    spineZ: [[0.3, -0.2], [0.42, -0.25]], spineX: [[0.3, 0.1]], headY: [[0.42, 0.3]], dip: [[0.3, 0.04]],
+  } },
+  // tearing free: a dip, then both forearms drive up and out through the holder's arms
+  tear: { dur: 0.4, fL: 0, fR: 0, keys: {
+    uaLx: [[0.07, 0.25], [0.16, -0.75], [0.26, -0.5]], uaRx: [[0.07, 0.25], [0.16, -0.75], [0.26, -0.5]],
+    uaLz: [[0.07, -0.15], [0.16, 0.85], [0.26, 0.6]], uaRz: [[0.07, 0.15], [0.16, -0.85], [0.26, -0.6]],
+    faLx: [[0.16, 0.9], [0.26, 0.6]], faRx: [[0.16, 0.9], [0.26, 0.6]],
+    spineX: [[0.07, 0.18], [0.16, -0.12], [0.26, -0.05]], headX: [[0.16, -0.08]], fwd: [[0.16, -0.05], [0.3, -0.03]],
+  } },
+};
+const _go = { fwd: 0, dip: 0, heelL: 0, heelR: 0, yawL: 0, yawR: 0, shift: 0, spineZ: 0 };
+// a move's offsets left <-> right (a throw to the left)
+function mirrorMove(O) {
+  const sw = (a, b, neg) => { const t = O[a] || 0; O[a] = neg ? -(O[b] || 0) : (O[b] || 0); O[b] = neg ? -t : t; };
+  sw('uaLx', 'uaRx'); sw('faLx', 'faRx'); sw('heelL', 'heelR');
+  sw('uaLz', 'uaRz', true); sw('uaLy', 'uaRy', true); sw('shLy', 'shRy', true); sw('shLz', 'shRz', true);
+  for (const k of ['hipYr', 'chestY', 'spineZ', 'headY', 'shift']) if (O[k]) O[k] = -O[k];
+}
+// the joints a grappler's hands go to, on the realistic skeleton and on the plain rig
+const REAL_JOINT = { neck: 'Bip01_Neck', chest: 'Bip01_Spine2', elbowL: 'Bip01_L_Forearm', wristL: 'Bip01_L_Hand', elbowR: 'Bip01_R_Forearm', wristR: 'Bip01_R_Hand' };
+const PROC_JOINT = { neck: 'neck', chest: 'chest', elbowL: 'faL', wristL: 'haL', elbowR: 'faR', wristR: 'haR' };
 // how a body ends up lying (one is picked per fall, maybe mirrored, then jittered): on the back the front faces up,
 // so limbs at rest lie in the body's plane or a little behind it; face down they lie in it or a little in front
 const LIE_BACK = [
@@ -706,7 +790,9 @@ export class Humanoid {
       rc: 0, rcV: 0, carryW: 0, rlW: 0,
       blockW: 0, bhP: 0, bhV: 0, dodgeKind: null, dodgeT: 0,
       fall: null, fallT: 0, landN: 0, landT: 9, lpP: 0, lpV: 0, apP: 0, apV: 0,
+      grabW: 0, heldW: 0, gutP: 0, gutV: 0,
     };
+    this.grip = null; // grappling: world points for the hands (realistic body IK), set by the actor each frame
     this.ikL = null; // where the left hand goes on the gun this frame (solved on the realistic skeleton)
     this.gunPose = null; // where the gun itself should be (the right hand is placed to hold it there)
     this.real = null;
@@ -782,6 +868,13 @@ export class Humanoid {
   }
   // a blow taken on the raised arms knocks them back into the face (a stiff spring)
   blockHit(pow = 1) { this.s.bhV += pow * 7; }
+  // a knee in the stomach: winded, the body folds over it (a soft spring - down fast, up over half a second)
+  gutHit(pow = 1) { this.s.gutV += pow * 9.5; }
+  // where a joint is in the world (a grappler's hands go to another body's collar / forearms)
+  jointWorld(name, out) {
+    const b = this.real ? this.real.byName[REAL_JOINT[name]] : this.pb[PROC_JOINT[name]];
+    return b ? b.getWorldPosition(out) : out.copy(this.root.position);
+  }
   // a fall begins (kind: 'hit' a topple, 'ko' a limp collapse, 'air' thrown, 'spin' turned round, 'limp' dead):
   // how the limbs react on the way down and how the body ends up lying are picked fresh every time
   beginFall(kind = 'hit', dir = 1) {
@@ -995,7 +1088,12 @@ export class Humanoid {
     // ---- fighting: stance + jab / cross / hook / uppercut ----
     s.lastPunchT += dt;
     s.fightT = Math.max(0, s.fightT - dt);
-    const fightOn = (s.fightT > 0 || Pm.pose === 'guard') && s.downW < 0.3 && s.sitW < 0.3 && s.swimW < 0.3 && s.cowerW < 0.3 && s.airW < 0.5;
+    // grappling (holding / held / tearing free) and the winded fold
+    const GP = Pm.grab || null;
+    s.grabW = damp(s.grabW, GP && GP.role === 'att' ? 1 : 0, GP && GP.role === 'att' ? 16 : 8, dt);
+    s.heldW = damp(s.heldW, GP && GP.role === 'vic' ? 1 : 0, GP && GP.role === 'vic' ? 18 : 8, dt);
+    { const h = Math.min(dt, 1 / 30); s.gutV += (-49 * s.gutP - 10.5 * s.gutV) * h; s.gutP += s.gutV * h; }
+    const fightOn = (s.fightT > 0 || Pm.pose === 'guard' || !!GP) && s.downW < 0.3 && s.sitW < 0.3 && s.swimW < 0.3 && s.cowerW < 0.3 && s.airW < 0.5;
     s.fightW = damp(s.fightW, fightOn ? 1 : 0, s.punch >= 0 ? 16 : 7, dt);
     let hipFwd = 0, thYL = 0, thYR = 0, legW = 0;
     if (s.fightW > 0.01) {
@@ -1029,6 +1127,33 @@ export class Humanoid {
       O.headX -= O.spineX * 0.8;
       for (const k in V) if (O[k]) V[k] += O[k] * w;
       spineZ += O.spineZ * w; headZ -= O.spineZ * 0.6 * w; hipShift += O.shift * w;
+      // grappling: holding someone by the collar / held by them - the pose takes the arms and squares the body up;
+      // the move under way (reach, knee, shove, throw, the grip torn off / tearing free) goes on top
+      if (s.grabW > 0.01 || s.heldW > 0.01) {
+        const gw = s.grabW * w, hw = s.heldW * w;
+        if (gw > 0.01) for (const k in HOLD) V[k] = lerp(V[k], HOLD[k], gw);
+        if (hw > 0.01) for (const k in HELD) V[k] = lerp(V[k], HELD[k], hw);
+        const GO = _go;
+        for (const k in GO) GO[k] = 0;
+        const M = GP && GRAB_MOVES[GP.ph];
+        if (M && GP.t < M.dur) { addMove(M, GP.t, 1, GO); if (M.sided && GP.sw > 0) mirrorMove(GO); }
+        const mw = GP && GP.role === 'att' ? gw : hw;
+        for (const k in GO) if (GO[k] && k in V) V[k] += GO[k] * mw;
+        O.fwd += GO.fwd * mw; O.dip += GO.dip * mw; O.heelL += GO.heelL * mw; O.heelR += GO.heelR * mw;
+        spineZ += GO.spineZ * mw; headZ -= GO.spineZ * 0.5 * mw; hipShift += GO.shift * mw;
+        // held: twisting and pulling against the grip
+        if (hw > 0.01 && GP && GP.ph === 'held') {
+          const st = GP.str || 0, k1 = Math.sin(st * 7.3 + s.downSeed * 5), k2 = Math.sin(st * 4.1 + 1.3);
+          V.hipYr += k2 * 0.07 * hw; V.chestY += k1 * 0.1 * hw; V.headY += k1 * 0.08 * hw; V.spineX -= Math.abs(k2) * 0.05 * hw;
+        }
+      }
+      // winded: folded over at the waist, hips back, knees giving, the arms come in to the stomach
+      const gp = s.gutP * w;
+      if (Math.abs(gp) > 1e-3) {
+        V.spineX += gp * 0.95; V.chestX += gp * 0.15; V.headX -= gp * 0.2;
+        V.uaLx += gp * 0.5; V.uaRx += gp * 0.5; V.uaLz -= gp * 0.15; V.uaRz += gp * 0.15;
+        O.fwd -= gp * 0.08; O.dip += gp * 0.05;
+      }
       // blocking: the shell comes up fast; a blow on it knocks the arms back into the face and the head and chest
       // back a little (a stiff spring), and they come straight back
       s.blockW = damp(s.blockW, Pm.block && s.punch < 0 && !s.dodgeKind ? 1 : 0, 18, dt);
@@ -1066,6 +1191,11 @@ export class Humanoid {
           if (i) { thR = lerp(thR, p, still); thRz = lerp(thRz, a, still); knR = lerp(knR, kn, still); ftR = lerp(ftR, ft, still); thYR = yaw; }
           else { thL = lerp(thL, p, still); thLz = lerp(thLz, a, still); knL = lerp(knL, kn, still); ftL = lerp(ftL, ft, still); thYL = yaw; }
         }
+      }
+      // a knee from the hold: the rear leg drives up into them, thigh level, shin hanging, toes pointed
+      if (GP && GP.role === 'att' && GP.ph === 'knee') {
+        const t = GP.t, kk = (t < 0.2 ? smoothstep(0.02, 0.2, t) : 1 - smoothstep(0.28, 0.5, t)) * w * s.grabW;
+        if (kk > 0.001) { thR = lerp(thR, -1.45, kk); knR = lerp(knR, 1.75, kk); ftR = lerp(ftR, 0.5, kk); thRz = lerp(thRz, -0.04, kk); thYR *= 1 - kk; }
       }
     } else if (s.punch >= 0) s.punch = -1;
     // ---- sit (driving) ----
@@ -1326,7 +1456,8 @@ export class Humanoid {
     }
     if (s.hit > 0) { const k = Math.min(1, s.hit) * upright; knL += 0.16 * k; knR += 0.16 * k; hipY -= 0.018 * k; }
     const ht = s.hitT;
-    s.flinch = ht < 0.8 ? smoothstep(0, 0.12, ht) * (1 - smoothstep(0.4, 0.8, ht)) * upright * (1 - s.sitW) * (1 - s.aimW) : 0;
+    // (no hands to the face in a grapple: they're on the other one)
+    s.flinch = ht < 0.8 ? smoothstep(0, 0.12, ht) * (1 - smoothstep(0.4, 0.8, ht)) * upright * (1 - s.sitW) * (1 - s.aimW) * (1 - Math.max(s.grabW, s.heldW)) : 0;
     if (s.flinch > 0.01) {
       const f = s.flinch * (1 - 0.5 * s.fightW); // (a fighter's guard is already up)
       uaLx = lerp(uaLx, -0.72, f); uaRx = lerp(uaRx, -0.72, f); uaLz = lerp(uaLz, -0.1, f); uaRz = lerp(uaRz, 0.1, f);
@@ -1371,4 +1502,4 @@ export class Humanoid {
   }
 }
 // (lab: the stance, feet and moves can be tuned live through G.player.human.constructor.FIGHT)
-Humanoid.FIGHT = { STANCE, FEET, MOVES, BLOCK, DODGE, LIE_BACK, LIE_FACE };
+Humanoid.FIGHT = { STANCE, FEET, MOVES, BLOCK, DODGE, LIE_BACK, LIE_FACE, HOLD, HELD, GRAB_MOVES };

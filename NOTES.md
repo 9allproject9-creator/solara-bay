@@ -555,3 +555,31 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
 - Publishing from now on: after asset changes, `npm run build && node tools/artifact-files.mjs > files.json` and
   publish every entry (patch mode); after code-only changes publishing index.html alone is enough (patch mode keeps
   the asset files).
+- Grapples (src/combat/grapple.js). Q with fists reaches for whoever is in front (1.45 m, within ~63 deg of the body
+  or the camera, in sight) and takes the collar: the hands go through a guard (that's what a grab is for), but a
+  pedestrian can slip it (16 %, x1.4 tough) and a punch landing while the hands are out stops it. From the hold:
+  click = knee (15, folds them over; the third - or any under 30 health - knocks them out), Space = shove (a
+  stumble back or, 35-60 %, down), Q = throw - swung round the shorter way and let go ~45 deg past the line, the way
+  WASD points or, with no keys, to the side with more room (two raycasts). Presses during a move wait 0.35 s.
+- Held: a pedestrian tears free after ~1.5-3.7 s (sooner if tough / already fighting; each knee adds 0.45 s); the
+  player mashes Space or click (4 presses, 6 out of a tough guy's grip, the count decays 1.1/s). Torn off, the holder is
+  rocked back and the counter (click) opens. A pedestrian in a fist fight grabs at 0.12/s - 1.3/s while the player
+  holds a block, so turtling gets punished (x1.5 tough) - then knees at 0.5 and 1.3 s and throws (60 %) or shoves.
+- Not grabbable: police, people kept in place by a mission or a scene (keep), anyone down, seated, in a car, a shop
+  or a scripted moment; the player only on foot. State lives on the actors (a.grab {v, ph, t...}, v.heldBy, v.held):
+  the holder's update runs stepGrab, the held one's stepHeld follows the hold point with its own physics (walls stop
+  it), the crowd push-apart skips a pair, knock / death / removal / bust / respawn end it on both sides.
+- Bodies: HOLD / HELD poses and GRAB_MOVES (reach, miss, knee, shove, throw and held_throw - written to the right and
+  mirrored -, broken, tear) in humanoid.js, the winded fold as a spring (gutHit); realbody.js solveGrip puts both
+  hands on the other body by two-bone IK (the holder's on the collar, the held one's on the holder's forearms).
+- Lab: tools/lab.js grabSeq(name, { keys: {frame: 'KeyQ'|'Space'|'click'}, held: {KeyD: [from, to]}, npcGrab, foe,
+  caps, views }) presses keys through G.input on fixed frames (no wanted level meanwhile) and logs every change of
+  state. Measured and fixed there: the reach went for the belt (wrists 0.30-0.42 m under the other one's neck, the IK
+  only catching up as it landed) -> HOLD upper arms -0.9 -> -1.15, hips squarer, reach keys level, the reach's IK
+  weight follows it at once -> wrists 0.09 m under the neck from a third of the way. The held one stared at the sky
+  (head bone 20 deg behind its idle angle: the realistic head sits tipped back at procedural zero) -> HELD spine
+  -0.1 -> -0.04, chest -0.05 -> 0, head 0.12 -> 0.3: eyes on the holder. The escape dots flickered (floor of a
+  decaying count) -> rounded, the last never lit.
+- Weak spots: one throw (only its angle changes), one knee, one shove; no grapples between two pedestrians; the held
+  body is carried to the hold point rather than stepping, so fast turns slide its feet a little; a shove sends them
+  only ~0.9 m; a missed grab leaves the arms out ~0.8 s; no sound of its own for taking the collar.

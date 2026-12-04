@@ -7,6 +7,7 @@ import { Humanoid, playerPalette, PLAYER_VARIANT, BLOW } from './humanoid.js';
 import { Inventory, WEAPONS, WEAPON_BY_ID, makeGunMesh } from '../combat/weapons.js';
 import { clamp, damp, dampAngle, wrapAngle, lerp, smoothstep } from '../core/math.js';
 import { groundHeight } from '../world/layout.js';
+import { GRAB, grabbable, startGrab, endGrab, release, stepGrab, stepHeld, tearFree, grabKnee, grabShove, grabThrow, grabAnim, gripTargets } from '../combat/grapple.js';
 
 const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _e = new THREE.Euler();
 const _ej = new THREE.Vector3(), _ej2 = new THREE.Vector3();
@@ -40,7 +41,7 @@ export class Player extends Actor {
     this.deadT = 0;
     this.stats = { kills: 0, stunts: 0, distance: 0 };
     this.voice = { gender: 'm', pitch: 0.9, rate: 1.05, seed: 0.73, label: '나', id: 'player' };
-    this.defTips = { block: 0, dodge: 0, counter: 0 }; // (how often each has been used: the hints stop after a few)
+    this.defTips = { block: 0, dodge: 0, counter: 0, grab: 0 }; // (how often each has been used: the hints stop after a few)
     this.equip('fist');
   }
 
@@ -101,6 +102,7 @@ export class Player extends Actor {
   bust() {
     if (this.state === 'dead' || this.state === 'busted') return;
     this.state = 'busted';
+    endGrab(this); if (this.heldBy) release(this);
     this.deadT = 0;
     if (this.vehicle) this.exitVehicle(false);
     if (G.hud) G.hud.big('체포되었습니다', '보석금이 청구됩니다', 'busted');
@@ -117,6 +119,8 @@ export class Player extends Actor {
     this.dead = false;
     this.downT = 0;
     this.lie = 0; this.fall = null;
+    endGrab(this); if (this.heldBy) release(this);
+    this.stunT = 0; this.tearT = undefined; this.grapQ = null;
     this.state = 'foot';
     const fee = Math.min(this.money, kind === 'busted' ? 1000 : 500);
     this.money -= fee;
@@ -377,68 +381,75 @@ export class Player extends Actor {
     if (dl > 0) { dx /= dl; dz /= dl; }
     const sprint = I.isDown('ShiftLeft') || I.isDown('ShiftRight');
     const w = this.weapon;
-    // (with fists the right button is the block, not an aim)
-    this.aiming = !ui && I.mb[2] && !this.swimming && !this.isDown && !w.melee;
-    // fists: no sprinting through a punch; with the guard up you move in a shuffle (sprinting drops the guard)
     const hs = this.human.s;
-    if (sprint && dl > 0) hs.fightT = 0;
-    this.updateDefence(dt, I, ui, w);
+    // grappling - holding someone by the collar, held by someone, or rocked back out of one - has its own controls
+    // and moves the body itself: the rest of the on-foot controls wait
+    const grap = this.updateGrapple(dt, I, ui, dx, dz, dl);
+    // (with fists the right button is the block, not an aim)
+    this.aiming = !grap && !ui && I.mb[2] && !this.swimming && !this.isDown && !w.melee;
+    // fists: no sprinting through a punch; with the guard up you move in a shuffle (sprinting drops the guard)
+    if (sprint && dl > 0 && !grap) hs.fightT = 0;
+    if (!grap) this.updateDefence(dt, I, ui, w);
+    else { this.blocking = false; this.dodge = null; }
     const guardUp = w.melee && hs.fightT > 0 && !this.swimming;
-    let speed = this.swimming ? 2.3 : this.aiming ? 2.6 : sprint ? 7.4 : 4.6;
-    if (hs.punch >= 0 && !this.swimming) speed = Math.min(speed, 1.5);
-    else if (this.blocking) speed = Math.min(speed, 1.7);
-    else if (guardUp) speed = Math.min(speed, 2.6);
-    if (this.dodge) speed = 0; // (the dodge carries the body itself)
-    if (G.cheats.superJump && sprint) speed *= 1.25;
-    this.physics(dt, dx * speed * (dl > 0 ? 1 : 0), dz * speed * (dl > 0 ? 1 : 0), this.isDown ? 0 : 14);
-    const lock = this.updateMeleeLock(dt, guardUp);
+    if (!grap) {
+      let speed = this.swimming ? 2.3 : this.aiming ? 2.6 : sprint ? 7.4 : 4.6;
+      if (hs.punch >= 0 && !this.swimming) speed = Math.min(speed, 1.5);
+      else if (this.blocking) speed = Math.min(speed, 1.7);
+      else if (guardUp) speed = Math.min(speed, 2.6);
+      if (this.dodge) speed = 0; // (the dodge carries the body itself)
+      if (G.cheats.superJump && sprint) speed *= 1.25;
+      this.physics(dt, dx * speed * (dl > 0 ? 1 : 0), dz * speed * (dl > 0 ? 1 : 0), this.isDown ? 0 : 14);
+      const lock = this.updateMeleeLock(dt, guardUp);
 
-    if (!this.isDown && !this.getup) {
-      if (this.aiming || (I.mb[0] && !w.melee && !ui)) {
-        this.heading = dampAngle(this.heading, cam.yaw + Math.PI, 18, dt);
-      } else if (lock) {
-        this.heading = dampAngle(this.heading, Math.atan2(lock.pos.x - this.pos.x, lock.pos.z - this.pos.z), this.lungeT > 0 ? 22 : 12, dt);
-      } else if (this.blocking) {
-        this.heading = dampAngle(this.heading, cam.yaw + Math.PI, 12, dt);
-      } else if (dl > 0 && !this.dodge) {
-        this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 11, dt);
-      }
-      // (squared up with fists, Space is the dodge)
-      if (!ui && I.hit('Space') && this.grounded && !this.swimming) {
-        if (w.melee && hs.fightW > 0.5) this.startDodge(dx, dz, dl);
-        else {
-          this.vel.y = G.cheats.superJump ? 17 : 6.6;
-          this.grounded = false;
-          if (G.audio) G.audio.jump();
+      if (!this.isDown && !this.getup) {
+        if (this.aiming || (I.mb[0] && !w.melee && !ui)) {
+          this.heading = dampAngle(this.heading, cam.yaw + Math.PI, 18, dt);
+        } else if (lock) {
+          this.heading = dampAngle(this.heading, Math.atan2(lock.pos.x - this.pos.x, lock.pos.z - this.pos.z), this.lungeT > 0 ? 22 : 12, dt);
+        } else if (this.blocking) {
+          this.heading = dampAngle(this.heading, cam.yaw + Math.PI, 12, dt);
+        } else if (dl > 0 && !this.dodge) {
+          this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 11, dt);
         }
-      }
-      if (!ui && I.hit('KeyF')) {
-        const v = this.findEnterable();
-        if (v) this.enterVehicle(v);
-      }
-      // search a body
-      const body = G.peds && !this.aiming && this.grounded && !this.swimming ? G.peds.lootable(this.pos.x, this.pos.z) : null;
-      if (body && G.hud && !G.hud.missionPrompt) {
-        G.hud.actionPrompt = '<span class="kc">E</span> 주머니 뒤지기';
-        if (!ui && I.hit('KeyE')) this.startLoot(body);
-      }
-      // weapons
-      if (!ui && !G.wheelOpen) {
-        for (const ww of WEAPONS) if (I.hit('Digit' + ww.key) && this.inv.has(ww.id)) this.equip(ww.id);
-        if (I.wheel) this.cycleWeapon(I.wheel > 0 ? 1 : -1);
-        if (I.hit('KeyR')) this.reload();
-        if (this.meleeQ) { this.meleeQ.t -= dt; if (this.meleeQ.t <= 0) { const q = this.meleeQ; this.meleeQ = null; this.meleeHit(q.w, q.counter); } }
-        this.handleFire(dt, I);
-      }
-      // fists: what the right button and Space do now (until they've been used a few times), and the counter
-      if (G.hud && w.melee && !G.hud.actionPrompt) {
-        const tips = this.defTips;
-        if (this.counterT > 0 && tips.counter < 4) G.hud.actionPrompt = '<span class="kc">클릭</span> 반격!';
-        else if (guardUp && (tips.block < 2 || tips.dodge < 2)) G.hud.actionPrompt = '<span class="kc">우클릭</span> 막기 &nbsp; <span class="kc">Space</span> 피하기 (A·D로 방향)';
+        // (squared up with fists, Space is the dodge)
+        if (!ui && I.hit('Space') && this.grounded && !this.swimming) {
+          if (w.melee && hs.fightW > 0.5) this.startDodge(dx, dz, dl);
+          else {
+            this.vel.y = G.cheats.superJump ? 17 : 6.6;
+            this.grounded = false;
+            if (G.audio) G.audio.jump();
+          }
+        }
+        if (!ui && I.hit('KeyF')) {
+          const v = this.findEnterable();
+          if (v) this.enterVehicle(v);
+        }
+        // search a body
+        const body = G.peds && !this.aiming && this.grounded && !this.swimming ? G.peds.lootable(this.pos.x, this.pos.z) : null;
+        if (body && G.hud && !G.hud.missionPrompt) {
+          G.hud.actionPrompt = '<span class="kc">E</span> 주머니 뒤지기';
+          if (!ui && I.hit('KeyE')) this.startLoot(body);
+        }
+        // weapons
+        if (!ui && !G.wheelOpen) {
+          for (const ww of WEAPONS) if (I.hit('Digit' + ww.key) && this.inv.has(ww.id)) this.equip(ww.id);
+          if (I.wheel) this.cycleWeapon(I.wheel > 0 ? 1 : -1);
+          if (I.hit('KeyR')) this.reload();
+          if (this.meleeQ) { this.meleeQ.t -= dt; if (this.meleeQ.t <= 0) { const q = this.meleeQ; this.meleeQ = null; this.meleeHit(q.w, q.counter); } }
+          this.handleFire(dt, I);
+        }
+        // fists: what the right button and Space do now (until they've been used a few times), and the counter
+        if (G.hud && w.melee && !G.hud.actionPrompt) {
+          const tips = this.defTips;
+          if (this.counterT > 0 && tips.counter < 4) G.hud.actionPrompt = '<span class="kc">클릭</span> 반격!';
+          else if (guardUp && (tips.block < 2 || tips.dodge < 2 || tips.grab < 2)) G.hud.actionPrompt = '<span class="kc">우클릭</span> 막기 &nbsp; <span class="kc">Space</span> 피하기 (A·D로 방향) &nbsp; <span class="kc">Q</span> 잡기';
+        }
       }
     }
     this.stats.distance += this.speedNow * dt;
     const pitch = clamp(-cam.pitch, -1.1, 1.1);
+    gripTargets(this, dt);
     this.human.animate(dt, {
       speed: this.speedNow, grounded: this.grounded, aim: (this.aiming || this.cooldown > 0.05 || I.mb[0]) && !w.melee && !this.swimming,
       aimPitch: pitch, twoHand: w.twoHand, sprint: sprint && this.speedNow > 5.5, down: this.isDown, swim: this.swimming, lie: this.lie,
@@ -446,7 +457,7 @@ export class Player extends Actor {
       moveYaw: (this.aiming || guardUp) && !this.swimming ? wrapAngle(Math.atan2(this.vel.x, this.vel.z) - this.heading) : undefined,
       // the gun in hand (its shape tells the left hand where to go) and the reload under way
       gun: this.gun && this.gun.visible !== false && !this.swimming ? this.gun : null, block: this.blocking,
-      reload: this.reloadT > 0 ? this.reloadP || 0 : undefined, reloadKind: this.reloadKind,
+      reload: this.reloadT > 0 ? this.reloadP || 0 : undefined, reloadKind: this.reloadKind, grab: grabAnim(this),
     });
     this.updateGunParts(dt);
     if (this.gun) this.gun.visible = !this.swimming && !this.isDown;
@@ -494,6 +505,93 @@ export class Player extends Actor {
     this.dodgeCd = dur + 0.12;
     this.blocking = false;
     this.defTips.dodge++;
+  }
+  // ---------------- fists: grappling ----------------
+  // Q with fists reaches for whoever is in front and takes them by the collar (or grabs at the air). From the hold:
+  // click drives a knee into the body, Space shoves them off, Q again swings them round and throws them - the way
+  // WASD points, or with no keys out to whichever side has more room. Held by someone, mash Space (or click) to
+  // tear the grip off. A press made while the last move is still playing is kept for a moment. Returns true while
+  // a grapple - or being rocked back out of one - has the body.
+  updateGrapple(dt, I, ui, dx, dz, dl) {
+    this.grabCd = Math.max(0, (this.grabCd || 0) - dt);
+    if (this.tearT !== undefined) { this.tearT += dt; if (this.tearT >= GRAB.tear) this.tearT = undefined; }
+    const hud = G.hud;
+    const prompt = (html) => { if (hud && !hud.missionPrompt) hud.actionPrompt = html; };
+    // held by the collar: no walking (the hold carries the body), and the grip to fight
+    if (this.heldBy) {
+      const h = this.held;
+      const [vx, vz] = stepHeld(this, dt);
+      if (this.heldBy && h) {
+        h.esc = Math.max(0, h.esc - dt * 1.1);
+        if (!ui && (I.hit('Space') || I.mPressed[0])) h.esc += 1;
+        if (h.esc >= h.need) tearFree(this);
+        // (the last dot is never shown lit: the press that would light it is the one that breaks free)
+        else { const n = Math.min(h.need - 1, Math.round(h.esc)); prompt('<span class="kc">Space</span> 연타로 뿌리치기 &nbsp;' + '●'.repeat(n) + '○'.repeat(h.need - n)); }
+      }
+      this.physics(dt, vx, vz, 1 / Math.max(dt, 1e-3));
+      return true;
+    }
+    // holding someone (or the hands on their way): the move under way plays out, the next one waits for the hold
+    if (this.grab) {
+      if (!ui) {
+        if (I.mPressed[0]) this.grapQ = { k: 'knee', t: 0.35 };
+        else if (I.hit('Space')) this.grapQ = { k: 'shove', t: 0.35 };
+        else if (I.hit('KeyQ')) this.grapQ = { k: 'throw', t: 0.35, dir: dl > 0 ? Math.atan2(dx, dz) : null };
+      }
+      stepGrab(this, dt);
+      const g = this.grab, q = this.grapQ;
+      if (q && (q.t -= dt) <= 0) this.grapQ = null;
+      if (q && g && g.ph === 'hold' && g.v) {
+        this.grapQ = null;
+        if (q.k === 'knee') grabKnee(this);
+        else if (q.k === 'shove') grabShove(this);
+        else grabThrow(this, q.dir ?? this.openSide());
+      }
+      if (this.grab && this.grab.ph === 'hold' && this.grab.v) prompt('<span class="kc">클릭</span> 무릎 &nbsp; <span class="kc">Space</span> 밀치기 &nbsp; <span class="kc">Q</span> 던지기 (WASD로 방향)');
+      if (!this.grab) { this.grabCd = 0.35; this.grapQ = null; }
+      this.physics(dt, 0, 0, 14); // (the reach steps in by itself, a throw turns the body)
+      return true;
+    }
+    // rocked back out of one (shoved off, the grip torn away): the momentum dies away before you have the legs back
+    if (this.stunT > 0) {
+      this.stunT -= dt;
+      const f = Math.exp(-6.5 * dt);
+      this.physics(dt, this.vel.x * f, this.vel.z * f, 1 / Math.max(dt, 1e-3));
+      return true;
+    }
+    // Q with fists: reach for them
+    if (!ui && I.hit('KeyQ') && this.weapon.melee && !this.isDown && !this.getup && this.grounded && !this.swimming
+      && this.grabCd <= 0 && this.human.s.punch < 0 && !this.dodge && !this.meleeQ) {
+      this.blocking = false; this.meleeLock = null; this.grapQ = null;
+      startGrab(this, this.findGrabTarget());
+      this.defTips.grab++;
+      this.physics(dt, 0, 0, 14);
+      return true;
+    }
+    return false;
+  }
+  // who a grab is for: in reach (the hands step in the last bit), in front of the player or the camera, in sight
+  findGrabTarget() {
+    const camH = G.cam.yaw + Math.PI;
+    let best = null, bs = 1e9;
+    for (const a of G.chars) {
+      if (a === this || !grabbable(a) || Math.abs(a.pos.y - this.pos.y) > 0.8) continue;
+      const dx = a.pos.x - this.pos.x, dz = a.pos.z - this.pos.z, d = Math.hypot(dx, dz);
+      if (d > GRAB.range || d < 0.05) continue;
+      const h = Math.atan2(dx, dz);
+      const off = Math.min(Math.abs(wrapAngle(h - this.heading)), Math.abs(wrapAngle(h - camH)) + 0.15);
+      if (off > 1.1) continue;
+      if (!G.world.statics.los(this.pos.x, this.pos.y + 1.3, this.pos.z, a.pos.x, a.pos.y + 1.3, a.pos.z, true)) continue;
+      const sc = d + off * 1.2 - (a === this.meleeLock ? 0.5 : 0);
+      if (sc < bs) { bs = sc; best = a; }
+    }
+    return best;
+  }
+  // a throw with no direction given goes out to whichever side has more room (not into the wall)
+  openSide() {
+    const h = this.heading, p = this.pos, hit = {};
+    const room = (a) => (G.world.statics.raycast(p.x, p.y + 1, p.z, Math.sin(a), 0, Math.cos(a), 3.5, hit) ? hit.t : 3.5);
+    return room(h - 1.9) >= room(h + 1.9) ? h - 1.9 : h + 1.9;
   }
   // the moment a punch can go past: the head is already moving, not yet back
   evading() { return !!this.dodge && this.dodge.t > 0.02 && this.dodge.t < 0.34; }

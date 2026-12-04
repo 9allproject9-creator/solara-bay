@@ -359,3 +359,64 @@ window.grabSeq = async (name, opt = {}) => {
   await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.85) });
   return log;
 };
+
+// fpLab([[label, { weapon, pitch, yaw, frames, keys: { f: code | 'click' | 'rclick' }, held: { code: [a, b] },
+// mb: { 0: [a, b], 2: [a, b] }, foe: true, each(f, P, foe) }], ...], name, { W, H, cols, at, hour }): the player's
+// own first-person view (camera mode 2) as the game draws it, one frame per entry, in a contact sheet
+window.fpLab = async (shots, name, opt = {}) => {
+  const G = window.__G, R = G.renderer, r = R.r, cam = G.camera, P = G.player, I = G.input;
+  const W = opt.W || 480, H = opt.H || 300, cols = opt.cols || 3, rows = Math.ceil(shots.length / cols);
+  r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
+  G.atmos.setHour(opt.hour ?? 13); G.atmos.timeFrozen = true;
+  const noW = G.cheats.noWanted; G.cheats.noWanted = true;
+  r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); R.composer.setSize(W, H);
+  const c = document.createElement('canvas'); c.width = cols * W; c.height = rows * H; const g = c.getContext('2d');
+  const [x, z] = opt.at || [-640, 110];
+  const mode0 = G.cam.mode, log = [];
+  let foe = null;
+  try {
+    for (let k = 0; k < shots.length; k++) {
+      const [label, o = {}] = shots[k];
+      I.pressed.clear(); I.mPressed[0] = I.mPressed[2] = false; I.mb[0] = I.mb[2] = false; I.down.clear();
+      for (let i = 0; i < 600 && (P.isDown || P.getup || P.grab || P.heldBy); i++) window.__frame();
+      const wid = o.weapon || 'fist';
+      if (!P.inv.has(wid)) P.inv.give(wid, 200);
+      if (P.weapon.id !== wid) P.equip(wid);
+      P.pos.x = x; P.pos.z = z; P.vel.set(0, 0, 0); P.health = P.maxHealth; P.heading = o.heading ?? 0;
+      G.cam.mode = o.mode ?? 2; G.cam.yaw = (o.yaw ?? 0) + Math.PI; G.cam.pitch = o.pitch ?? 0;
+      if (o.foe && !foe) {
+        foe = G.peds.add(new (G.peds.list[0].constructor)());
+        foe.storyId = 'lab'; foe.health = foe.maxHealth = 5000;
+      }
+      if (foe) {
+        foe.hidden = !o.foe;
+        foe.pos.set(x + (o.foeX || 0), P.pos.y, z + (o.foeD ?? 1.0)); foe.heading = Math.PI; foe.vel.set(0, 0, 0);
+      }
+      const n = o.frames ?? 40, keys = o.keys || {}, held = o.held || {}, mb = o.mb || {};
+      for (let f = 0; f <= n; f++) {
+        G.cam.yaw = (o.yaw ?? 0) + Math.PI; G.cam.pitch = o.pitch ?? 0;
+        if (foe && o.foe && !foe.grab && !foe.heldBy && !foe.isDown && !foe.getup) {
+          foe.state = 'script'; foe.go = null; foe.pose = null; foe.faceH = Math.atan2(P.pos.x - foe.pos.x, P.pos.z - foe.pos.z);
+        }
+        for (const kk of [].concat(keys[f] || [])) {
+          if (kk === 'click') I.mPressed[0] = true; else if (kk === 'rclick') I.mPressed[2] = true; else I.pressed.add(kk);
+        }
+        for (const [kk, [a, b]] of Object.entries(held)) { if (f >= a && f <= b) I.down.add(kk); else I.down.delete(kk); }
+        for (const [bi, [a, b]] of Object.entries(mb)) I.mb[bi] = f >= a && f <= b;
+        if (o.each) o.each(f, P, foe);
+        window.__frame();
+      }
+      g.drawImage(r.domElement, (k % cols) * W, Math.floor(k / cols) * H);
+      g.fillStyle = '#000a'; g.fillRect((k % cols) * W, Math.floor(k / cols) * H, W, 24);
+      g.fillStyle = '#fff'; g.font = 'bold 15px sans-serif'; g.fillText(label, (k % cols) * W + 8, Math.floor(k / cols) * H + 17);
+      log.push(label + ': near ' + cam.near.toFixed(2) + ' cam ' + cam.position.toArray().map((v) => v.toFixed(2)).join(',') + ' heading ' + P.heading.toFixed(2));
+      I.mb[0] = I.mb[2] = false; I.down.clear();
+    }
+  } finally {
+    I.mb[0] = I.mb[2] = false; I.down.clear(); I.pressed.clear();
+    if (foe) G.peds.remove(foe);
+    G.cam.mode = mode0; G.atmos.timeFrozen = false; G.cheats.noWanted = noW; R.resize();
+  }
+  await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.85) });
+  return log;
+};

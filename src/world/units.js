@@ -14,6 +14,7 @@ import { drawSign, signMaterial, GLOW } from './textures.js';
 import { mulberry32 } from '../core/math.js';
 import { Ped } from '../ai/peds.js';
 import { InteriorArt } from './interiorart.js';
+import * as SF from './shopfit.js';
 
 const HC = 4.15;            // interior ceiling height
 const BUILD_R = 62, DROP_R = 95, MAX_ACTIVE = 12, PEOPLE_R = 36;
@@ -296,6 +297,11 @@ class Kit {
     return true;
   }
   take(a0, a1, d0, d1) { this.taken.push([a0, a1, d0, d1]); }
+  // a collision block with nothing drawn (furniture built from many small parts)
+  colBox(a0, a1, d0, d1, h = 1.2) {
+    const r = unitAABB(this.u, Math.min(a0, a1), Math.max(a0, a1), Math.min(d0, d1), Math.max(d0, d1));
+    this.cols.push({ kind: 'box', minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3], minY: -1, maxY: CURB_H + Math.min(h, 2.4) });
+  }
   // the ceiling: what hangs or sits there already (lights, air-con, ducts)
   ceilTake(a0, a1, d0, d1) { this.ceilUsed.push([a0, a1, d0, d1]); }
   ceilBusy(a, d, r) { for (const c of this.ceilUsed) if (a + r > c[0] && a - r < c[1] && d + r > c[2] && d - r < c[3]) return true; return false; }
@@ -323,21 +329,6 @@ const PRODUCT = ['#d23b2c', '#f2b705', '#2d7ac9', '#2c9a59', '#f07ab0', '#ffffff
 const GARMENT = ['#e07a5f', '#3d85c6', '#f2c14e', '#81b29a', '#ffffff', '#1f2a44', '#f4a6b8', '#6c5a7b', '#2b2b2b', '#c9a46a'];
 
 // ---------- furniture pieces ----------
-function gondola(k, a0, a1, d, h = 1.7) {
-  k.box(a0, a1, d - 0.4, d + 0.4, 0, 0.14, '#3a3c40', { col: true });
-  k.box(a0, a1, d - 0.03, d + 0.03, 0.14, h, '#c9cbcd');
-  k.box(a0, a1, d - 0.42, d + 0.42, h, h + 0.04, '#d6d8da');
-  for (let lv = 0; lv < 4; lv++) {
-    const y = 0.32 + lv * 0.38;
-    k.box(a0, a1, d - 0.4, d + 0.4, y - 0.025, y, '#cfd1d3');
-    for (const side of [-1, 1]) {
-      for (let a = a0 + 0.05; a < a1 - 0.25; a += k.r(0.18, 0.34)) {
-        const w = k.r(0.12, 0.26), hh = k.r(0.12, 0.3);
-        k.box(a, a + w, d + side * 0.08, d + side * 0.36, y, y + hh, k.pick(PRODUCT));
-      }
-    }
-  }
-}
 function wallShelf(k, a0, a1, dBack, h, colors = PRODUCT, depth = 0.4) {
   k.box(a0, a1, dBack - depth, dBack, 0, 0.12, '#3a3c40', { col: true });
   k.box(a0, a1, dBack - 0.04, dBack, 0, h, '#bfc2c6');
@@ -348,16 +339,6 @@ function wallShelf(k, a0, a1, dBack, h, colors = PRODUCT, depth = 0.4) {
       k.box(a, a + w, dBack - depth + 0.05, dBack - 0.06, y, y + hh, k.pick(colors));
     }
   }
-}
-function fridges(k, a0, a1, dBack) {
-  k.box(a0, a1, dBack - 0.75, dBack, 0, 2.3, '#d9dcdf', { col: true });
-  for (let a = a0 + 0.08; a < a1 - 0.9; a += 1.05) {
-    k.box(a, a + 0.97, dBack - 0.77, dBack - 0.75, 0.2, 2.1, '#d6f0ff', { layer: 'glow', k: 0.9 });
-    for (let y = 0.45; y < 2.0; y += 0.38) for (let q = 0; q < 6; q++) k.box(a + 0.08 + q * 0.14, a + 0.18 + q * 0.14, dBack - 0.7, dBack - 0.5, y, y + k.r(0.18, 0.3), k.pick(PRODUCT));
-    k.box(a + 0.95, a + 1.02, dBack - 0.8, dBack - 0.74, 0.2, 2.1, '#8a8f96');
-  }
-  k.box(a0, a1, dBack - 0.8, dBack - 0.75, 2.1, 2.3, '#2b6cb0');
-  for (let a = a0 + 1.2; a < a1 - 0.6; a += 2.4) k.light(a, dBack - 1.1, 1.3, '#d6f0ff', 3.5, 3.5, 0);
 }
 function counter(k, a0, a1, d0, d1, body = '#f0efe9', top = '#3a2e26', h = 1.05) {
   k.box(a0, a1, d0, d1, 0, h - 0.04, body, { col: true });
@@ -684,7 +665,7 @@ function fittings(k, u, sh) {
 // ---------- styles (floor colour, pattern, scale | wall colour, pattern) ----------
 const STY = {
   store: { floor: ['#dcdad3', 11, 0.6], wall: ['#ece9e1', 0], ceil: '#f2f2ee' },
-  liquor: { floor: ['#5e4a3a', 2, 1], wall: ['#6b2f2f', 9], ceil: '#e8e2d6' },
+  liquor: { floor: ['#8a6a4c', 2, 1], wall: ['#e2d3bd', 18], ceil: '#f2ece2' },
   pharmacy: { floor: ['#eceff1', 11, 0.6], wall: ['#f4f7f8', 0], ceil: '#ffffff' },
   cafe: { floor: ['#8a6a4a', 2, 1], wall: ['#d7c3a5', 6], ceil: '#2b2b2b' },
   restaurant: { floor: ['#6e4f3a', 14, 1.0], wall: ['#7a2f2a', 9], ceil: '#efe6d8' },
@@ -709,7 +690,7 @@ const STY = {
 
 // how much light the ceiling fittings give (bars, clubs, arcades and tattoo parlours have none: their own lamps only),
 // and which kinds get small round downlights instead of square panels
-const LUM = { store: 1.15, pharmacy: 1.2, liquor: 0.85, cafe: 0.75, restaurant: 0.8, diner: 1.0, pizza: 0.95, clothes: 1.1, electronics: 1.1, barber: 1.0, laundry: 1.0, gym: 0.9, bank: 0.9, surf: 1.0, office: 1.0, apartment: 0.7, hotel: 0.45, tattoo: 0.8, bar: 0.5, vacant: 0 };
+const LUM = { store: 1.15, pharmacy: 1.2, liquor: 1.35, cafe: 0.75, restaurant: 0.8, diner: 1.0, pizza: 0.95, clothes: 1.1, electronics: 1.1, barber: 1.0, laundry: 1.0, gym: 0.9, bank: 0.9, surf: 1.0, office: 1.0, apartment: 0.7, hotel: 0.45, tattoo: 0.8, bar: 0.5, vacant: 0 };
 const CANS = new Set(['cafe', 'restaurant', 'hotel', 'apartment', 'bank', 'bar']);
 // the ceiling lights: lay-in 'panel's in the grid ceilings, recessed 'can' downlights in plaster, 'linear' LED bars on
 // cables under an open ceiling, a 'track' of spots, surface 'spot' cylinders on rods
@@ -802,41 +783,110 @@ function buildInterior(u, art) {
   const R = (a, b) => k.r(a, b);
   switch (kind) {
     case 'store': {
-      const ca = dA > 0 ? -W2 + 2.6 : W2 - 2.6;
-      counter(k, ca - 1.6, ca + 1.6, 2.0, 2.8);
-      register(k, ca + 0.5, 2.35);
-      k.box(ca - 1.4, ca - 0.6, 2.0, 2.8, 1.07, 1.5, '#f2c14e', { k: 0.8 }); // lottery display
-      u.counter = { a: ca, d: 2.4 }; u.staff = { a: ca, d: 3.6 };
-      wallShelf(k, ca - 1.8, ca + 1.8, 4.6, 2.2);
-      const aStart = dA > 0 ? ca + 2.4 : -W2 + 0.8, aEnd = dA > 0 ? W2 - 0.8 : ca - 2.4;
-      for (let d = 4.0; d < back - 2.6; d += 2.2) gondola(k, aStart + 0.6, aEnd - 0.6, d, 1.6);
-      fridges(k, -W2 + 0.2, W2 - 0.2, back);
-      k.box(aEnd - 0.9, aEnd - 0.1, 0.9, 1.6, 0, 1.6, '#3d3f44', { col: true }); // ATM
-      k.box(aEnd - 0.85, aEnd - 0.15, 0.88, 0.9, 0.9, 1.4, '#7ad3ff', { layer: 'glow' });
-      for (let i = 0; i < 2; i++) u.spots.push({ a: R(aStart + 1, aEnd - 1), d: 4.0 + 2.2 * i - 0.75, h: 0, pose: 'browse' });
+      // a 24-hour convenience store: the counter by the window on the far side from the door with the lit cigarette
+      // wall behind the clerk, glass-door drink coolers along the back, island shelving, the window counter with
+      // stools and an ice-cream chest, the ATM and the noodle corner by the door, a staff door in the back corner
+      const sg = dA > 0 ? -1 : 1, sd = -sg, wC = sg * (W2 - 0.12), wD = sd * (W2 - 0.12);
+      const X = (x) => wC - sg * x, xMax = u.uw - 0.24;   // x: distance from the counter-side wall
+      const span = (x0, x1) => [Math.min(X(x0), X(x1)), Math.max(X(x0), X(x1))];
+      const cLen = Math.min(3.2, u.uw * 0.3), [cA0, cA1] = span(0, cLen);
+      SF.shopCounter(k, cA0, cA1, 2.05, 2.7, { body: '#f4f3ee', top: '#2c2d30', band: '#e8302f' });
+      const posA = X(cLen * 0.38);
+      SF.posTerminal(k, posA, 2.42);
+      SF.impulseRack(k, X(cLen * 0.62), 2.12);
+      SF.warmer(k, X(cLen - 0.4), 2.42);
+      u.counter = { a: posA, d: 2.4 }; u.staff = { a: posA, d: 3.35 };
+      SF.cigCabinet(k, cA0, cA1, 4.0);
+      SF.wallShelves(k, 'a', cA0, cA1, 4.34, 2.1, [1, 1, 0], { s: 1, take: false, head: 3 });
+      // the back wall: staff door in the corner, then coolers (an open chiller of lunch boxes at the far end)
+      const cf = back - 0.74;
+      SF.staffDoor(k, 'back', X(0.8));
+      const kx0 = 1.55, chill = xMax - kx0 > 6 ? 2.3 : 0;
+      SF.coolers(k, ...span(kx0, xMax - chill), back, { head: 1 });
+      if (chill) SF.wallShelves(k, 'a', ...span(xMax - chill + 0.04, xMax), back, 2.0, [0, 1, 1], { dep: 0.7, head: 9, lit: true, back: '#2a2b2e', end: '#2a2b2e' });
+      // door side: ATM by the window, the noodle corner, then household goods on the wall
+      SF.atm(k, X(xMax - 0.3), 1.75, [sg, 0, 0]);
+      SF.noodleStation(k, wD, 3.1, sd);
+      if (cf - 1.25 - 4.0 > 1.2) SF.wallShelves(k, 'd', 4.0, cf - 1.25, wD, 2.0, [2, 2, 5], { s: -sd, head: 2 });
+      // counter side, behind the cash wrap
+      const side = cf - 1.25 - 5.0 > 1.2;
+      if (side) SF.wallShelves(k, 'd', 5.0, cf - 1.25, wC, 2.0, [5, 2, 3], { s: -sg });
+      // the window: ice-cream chest next to the counter, then the window counter up to the door
+      const winEnd = u.uw - 3.43;
+      let wx = cLen + 0.3;
+      if (winEnd - wx > 3.4) { SF.iceChest(k, X(wx + 0.75), 0.74); wx += 1.85; }
+      if (winEnd - wx > 1.4) { SF.windowBar(k, ...span(wx, winEnd)); u.spots.push({ a: X((wx + winEnd) / 2), d: 1.3, h: Math.PI, pose: 'drink' }); }
+      // island shelving: past the cash wrap near the front, from the side shelves further back
+      const xg1 = xMax - 2.05, cats = [[0, 0, 1], [1, 1, 0], [2, 2, 5], [0, 1, 5]], heads = [0, 3, 2, -1];
+      for (let d = 3.3, r = 0; d + 0.42 + 1.2 < cf; d += 2.1, r++) {
+        const xg0 = d - 0.42 < 4.76 + 1.2 ? cLen + 1.5 : side ? 1.72 : 1.2;
+        if (xg1 - xg0 < 1.2) continue;
+        const parts = xg1 - xg0 > 5.2 ? [[xg0, (xg0 + xg1) / 2 - 0.6], [(xg0 + xg1) / 2 + 0.6, xg1]] : [[xg0, xg1]];
+        for (const [p0, p1] of parts) SF.gondola(k, ...span(p0, p1), d, r === 0 ? 1.55 : 1.75, cats[r % 4], { head: heads[r % 4], catsB: cats[(r + 1) % 4] });
+        SF.endCap(k, X(xg1), d, -sg, r === 0 ? 1.55 : 1.75, [0, 4, 1]);
+        u.spots.push({ a: X(R(xg0 + 0.5, xg1 - 0.5)), d: d - 0.95, h: 0, pose: 'browse' });
+      }
+      u.spots.push({ a: X(R(kx0 + 0.6, xMax - chill - 0.6)), d: cf - 0.7, h: 0, pose: 'browse' });
       break;
     }
     case 'liquor': {
-      counter(k, -1.6, 1.6, 2.2, 3.0, '#3a2e26', '#2a201a');
-      register(k, 0.6, 2.6);
-      u.counter = { a: 0, d: 2.6 }; u.staff = { a: 0, d: 3.8 };
-      const bottles = ['#2f6b3f', '#5a3a1e', '#7a1f2c', '#c9a46a', '#1d3d5e', '#e8e2d6'];
-      wallShelf(k, -W2 + 0.2, W2 - 0.2, back, 2.6, bottles, 0.35);
-      wallShelf(k, -W2 + 0.12 + 0.35, -W2 + 0.5, back - 0.5, 2.2, bottles, 0.3);
-      for (let a = -W2 + 1.6; a < W2 - 1.6; a += 3.2) if (Math.abs(a) > 2.2) gondola(k, a - 1.0, a + 1.0, D * 0.62, 1.4);
-      fridges(k, W2 - 3.4, W2 - 0.2, D * 0.45);
-      u.spots.push({ a: -W2 + 2.2, d: D * 0.62 - 0.9, h: 0, pose: 'browse' });
+      // a bottle shop: the counter on the far side from the door with the lit premium shelf behind the clerk, whisky
+      // and the beer / soju coolers along the back, wine on the side walls and on low islands
+      const sg = dA > 0 ? -1 : 1, sd = -sg, wC = sg * (W2 - 0.12), wD = sd * (W2 - 0.12);
+      const X = (x) => wC - sg * x, xMax = u.uw - 0.24;
+      const span = (x0, x1) => [Math.min(X(x0), X(x1)), Math.max(X(x0), X(x1))];
+      const cLen = Math.min(2.8, u.uw * 0.27), [cA0, cA1] = span(0, cLen);
+      SF.shopCounter(k, cA0, cA1, 2.0, 2.65, { body: '#3a2a1e', top: '#1b1916', pat: 22, sc: 1 });
+      const posA = X(cLen * 0.42);
+      SF.posTerminal(k, posA, 2.36);
+      u.counter = { a: posA, d: 2.33 }; u.staff = { a: posA, d: 3.3 };
+      const wood = { back: '#6a4a32', end: '#4e3626', board: '#8a6646', lip: '#3a2a1e', lit: true };
+      SF.wallShelves(k, 'a', cA0, cA1, 4.3, 2.3, null, { ...wood, s: -1, take: false, head: 5, lit: true, fill: SF.bottleFill(k, ['whisky', 'whisky', 'gin', 'wine']) });
+      SF.wallShelves(k, 'a', cA0, cA1, 4.3, 1.9, null, { ...wood, lit: false, s: 1, take: false, fill: SF.bottleFill(k, ['soju', 'soju', 'beer']) });
+      // the back wall: staff door, whisky, then the coolers
+      const cf = back - 0.74, xw = Math.max(2.6, xMax * 0.5);
+      SF.staffDoor(k, 'back', X(0.8), '#5a3e2a');
+      SF.wallShelves(k, 'a', ...span(1.45, xw), back, 2.4, null, { ...wood, head: 5, lit: true, fill: SF.bottleFill(k, ['whisky', 'gin', 'whisky', 'whisky']) });
+      SF.coolers(k, ...span(xw + 0.05, xMax), back, { types: ['beer', 'can', 'beer', 'soju', 'beer'], head: 6 });
+      // wine on the side walls
+      const wine = SF.bottleFill(k, ['wine']);
+      if (back - 1.65 - 5.0 > 1.2) SF.wallShelves(k, 'd', 5.0, back - 1.65, wC, 2.2, null, { ...wood, s: -sg, fill: wine });
+      if (cf - 1.2 - 1.5 > 1.2) SF.wallShelves(k, 'd', 1.5, cf - 1.2, wD, 2.2, null, { ...wood, s: -sd, fill: wine, head: 5 });
+      // low wine islands
+      const xg1 = xMax - 0.42 - 1.3;
+      for (let d = 3.3; d + 0.42 + 1.25 < cf; d += 2.2) {
+        const xg0 = d - 0.42 < 4.72 + 1.2 ? cLen + 1.4 : 1.72;
+        if (xg1 - xg0 < 1.2) continue;
+        const parts = xg1 - xg0 > 4.6 ? [[xg0, (xg0 + xg1) / 2 - 0.6], [(xg0 + xg1) / 2 + 0.6, xg1]] : [[xg0, xg1]];
+        for (const [p0, p1] of parts) SF.gondola(k, ...span(p0, p1), d, 1.45, null, { ...wood, fill: wine, fillB: SF.bottleFill(k, ['wine', 'wine', 'whisky']) });
+        u.spots.push({ a: X(R(xg0 + 0.5, xg1 - 0.5)), d: d - 0.95, h: 0, pose: 'browse' });
+      }
+      u.spots.push({ a: X(R(xw + 0.6, xMax - 0.6)), d: cf - 0.7, h: 0, pose: 'browse' });
       break;
     }
     case 'pharmacy': {
-      counter(k, -2.4, 2.4, back - 2.2, back - 1.4, '#ffffff', '#cfe8d9');
-      register(k, 1.0, back - 1.8);
-      k.box(-1.0, 1.0, back - 0.13, back - 0.11, 2.5, 3.1, '#4dff88', { layer: 'glow' }); // Rx sign
-      k.light(0, back - 0.7, 2.8, '#4dff88', 3, 3.5, 0);
-      u.counter = { a: 0, d: back - 1.8 }; u.staff = { a: 0, d: back - 0.7 };
-      wallShelf(k, -2.6, 2.6, back, 2.4, ['#ffffff', '#e8f4ff', '#d7f2e0', '#ffd6d6', '#2d7ac9']);
-      for (let d = 2.4; d < back - 3.2; d += 2.1) gondola(k, -W2 + 1.0, -0.8, d, 1.5), gondola(k, 0.8, W2 - 1.0, d, 1.5);
-      u.spots.push({ a: -W2 + 2, d: 3.4, h: 0, pose: 'browse' });
+      // a pharmacy: the dispensing counter across the back with boxed medicine on the shelves behind, a lit green
+      // cross, a small drinks cooler, health products on the side walls and on low islands
+      const cD0 = back - 2.3, cD1 = back - 1.65;
+      SF.shopCounter(k, -2.4, 2.4, cD0, cD1, { body: '#ffffff', top: '#d8e6dd', band: '#14935a' });
+      SF.posTerminal(k, 1.0, cD0 + 0.36);
+      SF.impulseRack(k, -0.9, cD0 + 0.08);
+      u.counter = { a: 0, d: cD0 + 0.33 }; u.staff = { a: 0, d: back - 1.1 };
+      SF.wallShelves(k, 'a', -2.8, 2.8, back, 2.3, [3, 3, 3, 2], { head: 10 });
+      k.box(-0.27, 0.27, back - 0.04, back, 2.98, 3.52, '#f4f7f8', { noAO: true });
+      k.box(-0.08, 0.08, back - 0.06, back - 0.04, 3.03, 3.47, '#33e07a', { layer: 'glow', k: 1.4 });
+      k.box(-0.22, 0.22, back - 0.06, back - 0.04, 3.17, 3.33, '#33e07a', { layer: 'glow', k: 1.4 });
+      k.light(0, back - 0.6, 3.2, '#4dff88', 1.4, 3.0, 0);
+      const nd = Math.floor((W2 - 0.12 - 2.95 - 0.05) / 0.74);
+      if (nd >= 1) SF.coolers(k, 2.95, 2.95 + nd * 0.74, back, { types: ['pet', 'can', 'pet', 'can'], head: 1 });
+      for (const s of [-1, 1]) if (back - 2.1 - 1.6 > 1.2) SF.wallShelves(k, 'd', 1.6, back - 2.1, s * (W2 - 0.12), 2.1, s > 0 ? [3, 2, 2] : [3, 3, 2], { s: -s, head: s > 0 ? 7 : 4 });
+      const g0 = -W2 + 1.75, g1 = W2 - 1.75;
+      for (let d = 2.7, r = 0; d + 0.42 + 1.4 < cD0; d += 2.1, r++) {
+        if (g1 - g0 < 1.2) break;
+        const parts = g1 - g0 > 4.8 ? [[g0, -0.6], [0.6, g1]] : [[g0, g1]];
+        for (const [p0, p1] of parts) SF.gondola(k, p0, p1, d, 1.45, r % 2 ? [3, 2] : [3, 3, 5], { head: r % 2 ? 7 : 11 });
+        u.spots.push({ a: R(g0 + 0.5, g1 - 0.5), d: d - 0.95, h: 0, pose: 'browse' });
+      }
       break;
     }
     case 'cafe': {

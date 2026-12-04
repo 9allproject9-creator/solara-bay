@@ -631,6 +631,8 @@ function drawPriceStrip(g, x, y, w, h) {
 }
 
 // ---------- products (one front face per cell) ----------
+// each product cell's pack colour, for the box behind its printed face (filled when the atlas is drawn)
+export const PRODUCT_BG = [];
 const P_NAMES = ['바삭칩', '꿀호떡', '해물라면', '콘플레이크', '초코바', '버터쿠키', '감자스틱', '오렌지', '새우깡깡', '고소한콩', '딸기잼', '참치캔', '즉석밥', '컵라면', '김스낵', '팝콘',
   '세탁세제', '섬유유연제', '두루마리', '물티슈', '주방세제', '샴푸', '치약', '바디워시',
   '두통약', '감기약', '비타C', '소화제', '밴드', '파스', '종합비타민', '눈영양제',
@@ -644,9 +646,10 @@ function drawProduct(g, x, y, w, h, i) {
   let bg, fg, ac;
   if (cat <= 1) { bg = vivid[Math.floor(rnd() * vivid.length)]; fg = '#ffffff'; ac = vivid[Math.floor(rnd() * vivid.length)]; }
   else if (cat === 2) { bg = soft[Math.floor(rnd() * soft.length)]; fg = '#1f4e8c'; ac = ['#1f8ad6', '#2fbf71', '#ff7a1a', '#7a3dbf'][Math.floor(rnd() * 4)]; }
-  else if (cat === 3) { bg = '#ffffff'; fg = '#1d1d1f'; ac = ['#14935a', '#1f5fae', '#d23b2c', '#ff7a1a'][i % 4]; }
+  else if (cat === 3) { const m = i % 8; bg = ['#ffffff', '#1f5fae', '#ffffff', '#ff7a1a', '#e9f4ff', '#14935a', '#fff4e6', '#d23b2c'][m]; fg = m === 1 || m === 3 || m === 5 || m === 7 ? '#ffffff' : '#1d1d1f'; ac = ['#14935a', '#ffffff', '#d23b2c', '#ffd23f', '#1f5fae', '#ffffff', '#ff7a1a', '#ffffff'][m]; }
   else if (cat === 4) { bg = ['#d31027', '#2f9e44', '#ff8c00', '#111111', '#f2c14e', '#7fd3ff', '#f4e1c1', '#ffffff'][i % 8]; fg = i % 8 === 3 ? '#b8ff3d' : (i % 8 >= 6 ? '#1f4e8c' : '#ffffff'); ac = '#ffffff'; }
   else { bg = ['#3a2a20', '#2f6b3f', '#1d1d1f', '#f2f2f2', '#2a2c30', '#1f5fae', '#f4f0e6', '#c8281e'][i % 8]; fg = i % 8 === 3 || i % 8 === 6 ? '#1d1d1f' : '#ffffff'; ac = '#ffd23f'; }
+  PRODUCT_BG[i] = bg;
   g.fillStyle = bg; g.fillRect(x, y, w, h);
   g.fillStyle = grad(g, x, y, x + w, y, ['rgba(0,0,0,0.18)', 'rgba(255,255,255,0.14)', 'rgba(0,0,0,0.22)']); g.fillRect(x, y, w, h);   // the pack's curve
   const style = Math.floor(rnd() * 4);
@@ -673,6 +676,22 @@ function drawBottleLabel(g, x, y, w, h, i) {
   g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
   fit(g, name, x + w / 2, y + h * 0.42, Math.round(h * 0.26), w * 0.8, KO);
   g.font = `700 ${Math.round(h * 0.14)}px ${DISP}`; g.fillText(['1998', 'AGED 12', 'PREMIUM', '16.9%', 'LONDON DRY', '2019', 'SINGLE CASK', 'DARK'][k], x + w / 2, y + h * 0.75);
+}
+// a row of cigarette packs in the lit case behind a convenience-store counter: brand colour, white band, a stripe
+function drawCigRow(g, x, y, w, h, i) {
+  const rnd = mulberry32(7700 + i * 13);
+  const brands = [['#1d1d1f', '#d9b25f'], ['#ffffff', '#c8281e'], ['#1f4e8c', '#ffffff'], ['#ffffff', '#1f5fae'], ['#c8281e', '#ffffff'], ['#2f6b3f', '#ffffff'], ['#e8e2d6', '#3a2a20'], ['#5a6b7a', '#ffffff'], ['#ffffff', '#2fa8e0'], ['#7a1f2c', '#d9b25f']];
+  g.fillStyle = '#121214'; g.fillRect(x, y, w, h);
+  const n = 14, pw = w / n;
+  for (let k = 0; k < n; k++) {
+    const b = brands[Math.floor(rnd() * brands.length)], px = x + k * pw + 2, ww = pw - 4, top = y + 3, hh = h - 6;
+    g.fillStyle = b[0]; g.fillRect(px, top, ww, hh);
+    g.fillStyle = b[1]; g.fillRect(px, top + hh * 0.62, ww, hh * 0.14);
+    if (rnd() < 0.5) { g.beginPath(); g.arc(px + ww / 2, top + hh * 0.34, ww * 0.18, 0, 7); g.fill(); }
+    else g.fillRect(px + ww * 0.2, top + hh * 0.28, ww * 0.6, hh * 0.1);
+    g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(px, top, ww * 0.18, hh);
+    g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(px + ww * 0.85, top, ww * 0.15, hh);
+  }
 }
 function drawMagazine(g, x, y, w, h, i) {
   const rnd = mulberry32(5000 + i * 3);
@@ -774,7 +793,7 @@ function drawBankSign(g, x, y, w, h, i) {
   g.font = `${Math.round(h * 0.5)}px ${KO}`; g.fillText(['1번 창구', '2번 창구', '3번 창구', '4번 창구', '상담', 'VIP'][i % 6], x + w / 2, y + h * 0.5);
 }
 function drawShelfHeader(g, x, y, w, h, i) {
-  const L = [['과자 · 스낵', '#e8302f'], ['음료', '#1f5fae'], ['생활용품', '#2f8a3a'], ['라면 · 즉석식품', '#ff7a1a'], ['건강 · 의약품', '#14935a'], ['와인 · 위스키', '#7a1f2c'], ['맥주 · 소주', '#c98a1a'], ['스킨케어', '#ff6fae']][i % 8];
+  const L = [['과자 · 스낵', '#e8302f'], ['음료', '#1f5fae'], ['생활용품', '#2f8a3a'], ['라면 · 즉석식품', '#ff7a1a'], ['건강 · 의약품', '#14935a'], ['와인 · 위스키', '#7a1f2c'], ['맥주 · 소주', '#c98a1a'], ['스킨케어', '#ff6fae'], ['아이스크림', '#2fa8e0'], ['도시락 · 간편식', '#e8a01a'], ['처방 조제', '#14935a'], ['일반 의약품', '#1f5fae']][i % 12];
   g.fillStyle = L[1]; g.fillRect(x, y, w, h);
   g.fillStyle = 'rgba(255,255,255,0.15)'; g.fillRect(x, y, w, h * 0.45);
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -854,7 +873,8 @@ export class InteriorArt {
       ['leaves', 256, 256, 2, drawLeaves],
       ['clubvis', 256, 144, 3, drawClubVisual],
       ['bankSign', 192, 64, 6, drawBankSign],
-      ['shelfHead', 256, 48, 8, drawShelfHeader],
+      ['shelfHead', 256, 48, 12, drawShelfHeader],
+      ['cigRow', 512, 40, 3, drawCigRow],
       ['towel', 64, 64, 4, drawTowel],
       ['record', 96, 96, 6, drawRecord],
       ['sale', 160, 224, 1, (g, x, y, w, h) => { g.fillStyle = '#ffd23f'; g.fillRect(x, y, w, h); g.fillStyle = '#c8281e'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 ${Math.round(h * 0.26)}px ${DISP}`; g.fillText('SALE', x + w / 2, y + h * 0.3); g.font = `${Math.round(h * 0.15)}px ${KO}`; g.fillText('1+1', x + w / 2, y + h * 0.56); g.font = `700 ${Math.round(h * 0.07)}px ${KO_TXT}`; g.fillStyle = '#1d1d1f'; g.fillText('행사 상품 확인하세요', x + w / 2, y + h * 0.78); }],

@@ -20,7 +20,7 @@ const PYL = rgb('#d9d6cf'), PIER = rgb('#aaa69d'), CABLE = rgb('#e2e5e9'), FOOT 
 const NOGLOW = [0, 0, 0, 0];
 
 // vertex-coloured geometry with a night glow per vertex (rgb, a = blinks)
-class Acc {
+export class Acc {
   constructor() { this.pos = []; this.nrm = []; this.col = []; this.glow = []; this.idx = []; }
   // a quad p0..p3 (any winding) facing roughly along hint; per-vertex glows optional
   quad(p0, p1, p2, p3, hint, col, g = NOGLOW, g2 = null) {
@@ -65,7 +65,7 @@ class Acc {
     }
   }
   // a thin square tube from a to b (cables), glow fading from a to b
-  tube(a, b, w, col, ga, gb) {
+  tube(a, b, w, col, ga = NOGLOW, gb = ga) {
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d);
     const f = d.map((v) => v / l);
     const up = Math.abs(f[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];

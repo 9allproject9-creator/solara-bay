@@ -1,14 +1,15 @@
 // City variety: suburban streets of single-family houses (gable roofs, garages, driveways, hedges,
 // backyard pools), gas stations (canopy, pumps, price pylon; the store is a regular enterable unit),
 // a construction site with a working tower crane and a climbable concrete frame, a stadium, and a
-// pier with a lit Ferris wheel. Static parts are merged into a handful of meshes; the crane and the
-// wheel animate.
+// pier with a Ferris wheel (world/wheel.js). Static parts are merged into a handful of meshes; the crane and
+// the wheel animate.
 import * as THREE from 'three';
 import { G } from '../core/state.js';
 import { atmoMat } from '../engine/shaderlib.js';
 import { BT, CURB_H, LOT_HALF, PROM } from './layout.js';
 import { GeoAcc, STYLE } from './buildings.js';
 import { mulberry32 } from '../core/math.js';
+import { FerrisWheel } from './wheel.js';
 
 const _c = new THREE.Color();
 const rgb = (hex) => { _c.set(hex); return [_c.r, _c.g, _c.b]; };
@@ -404,46 +405,10 @@ export class Landmarks {
       S.box(x - 0.2, y + 2.6, z - 0.2, x + 2.4, y + 2.8, z + 3.2, kc[k]);
       this.statics.add({ kind: 'box', minX: x, maxX: x + 2.2, minZ: z, maxZ: z + 3, minY: y - 0.3, maxY: y + 2.6, building: true });
     }
-    // Ferris wheel (axis along x, faces the shore)
-    const hz = zB - 22, hy = y + 25, R = 20;
-    for (const s of [-1, 1]) for (const e of [-1, 1]) {
-      S.beam([xc + e * 5.2, y, hz + s * 2.4], [xc, hy, hz + s * 1.5], 0.6, '#e9e6df');
-      this.statics.add({ kind: 'box', minX: xc + e * 5.2 - 0.5, maxX: xc + e * 5.2 + 0.5, minZ: hz + s * 2.4 - 0.5, maxZ: hz + s * 2.4 + 0.5, minY: y - 0.3, maxY: y + 8, building: true });
-    }
-    const wheel = new Acc(), wglow = new Acc();
-    const seg = 48;
-    for (const s of [-1.1, 1.1]) {
-      for (let k = 0; k < seg; k++) {
-        const t0 = (k / seg) * Math.PI * 2, t1 = ((k + 1) / seg) * Math.PI * 2;
-        wheel.beam([Math.cos(t0) * R, Math.sin(t0) * R, s], [Math.cos(t1) * R, Math.sin(t1) * R, s], 0.35, '#f2f2f2');
-        const lr = R + 0.35;
-        wglow.box(Math.cos(t0) * lr - 0.24, Math.sin(t0) * lr - 0.24, s - 0.24, Math.cos(t0) * lr + 0.24, Math.sin(t0) * lr + 0.24, s + 0.24, ['#ff4fd8', '#4fe0ff', '#ffe14f'][k % 3]);
-      }
-      for (let k = 0; k < 24; k++) {
-        const t = (k / 24) * Math.PI * 2;
-        wheel.beam([0, 0, s], [Math.cos(t) * R, Math.sin(t) * R, s], 0.12, '#d9d9d6');
-        if (k % 2 === 0) wglow.beam([Math.cos(t) * 2, Math.sin(t) * 2, s * 1.08], [Math.cos(t) * (R - 0.4), Math.sin(t) * (R - 0.4), s * 1.08], 0.07, k % 4 ? '#ff7ae0' : '#7ae8ff');
-      }
-    }
-    wheel.beam([0, 0, -2.2], [0, 0, 2.2], 1.0, '#9aa0a6');
-    const wg = new THREE.Group();
-    wg.position.set(xc, hy, hz);
-    const wm = new THREE.Mesh(wheel.geo(), atmoMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.5 }), 'lmMetal'));
-    wm.castShadow = true;
-    const wl = new THREE.Mesh(wglow.geo(), atmoMat(new THREE.MeshBasicMaterial({ vertexColors: true }), 'lmGlow'));
-    wg.add(wm); wg.add(wl);
-    this.scene.add(wg);
-    // gondolas (stay level while the wheel turns)
-    const gond = [];
-    const gGeo = new Acc();
-    gGeo.box(-1.0, -2.2, -0.9, 1.0, -0.4, 0.9, '#f2f2ee');
-    gGeo.box(-1.1, -0.4, -1.0, 1.1, -0.2, 1.0, '#c8261e');
-    gGeo.beam([0, -0.2, 0], [0, 0.4, 0], 0.08, '#555');
-    const gMesh = new THREE.InstancedMesh(gGeo.geo(), atmoMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), 'lmSolid'), 16);
-    gMesh.castShadow = true; gMesh.frustumCulled = false;
-    this.scene.add(gMesh);
-    for (let k = 0; k < 16; k++) gond.push((k / 16) * Math.PI * 2);
-    this.anim.push({ type: 'wheel', wg, gMesh, gond, R, x: xc, y: hy, z: hz, t: 0 });
+    // the Ferris wheel, facing the shore; its lit sign stands at the landward end, over the walkway
+    this.ferris = new FerrisWheel(this.scene, this.statics, {
+      x: xc, z: zB - 22, base: y, R: 20, plat: 0.3, platW: x1 - x0 - 0.4, legSpread: 5.2, sign: '솔라라 휠', signZ: -8, pier: true,
+    });
   }
 
   update(dt) {
@@ -457,17 +422,9 @@ export class Landmarks {
         a.hook.position.set(tx, -0.2, 0);
         a.cable.scale.set(1, drop, 1);
         a.load.position.set(0, -drop - 0.3, 0);
-      } else if (a.type === 'wheel') {
-        a.wg.rotation.z = a.t * 0.06;
-        for (let k = 0; k < a.gond.length; k++) {
-          const t = a.gond[k] + a.t * 0.06;
-          p.set(a.x + Math.cos(t) * a.R, a.y + Math.sin(t) * a.R, a.z);
-          m.compose(p, q, s);
-          a.gMesh.setMatrixAt(k, m);
-        }
-        a.gMesh.instanceMatrix.needsUpdate = true;
       }
     }
+    if (this.ferris) this.ferris.update(dt);
   }
 }
 

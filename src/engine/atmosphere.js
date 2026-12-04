@@ -337,6 +337,7 @@ export class Atmosphere {
     U.uFogCol.value.copy(c.hor);
     fog.density = 0.00078 * w.fog * (1 + s.night * 0.25);
     ATMO.uFogSunDir.value.copy(this.sunDir);
+    ATMO.uLightDir.value.copy(this.lightDir);
     ATMO.uFogSunColor.value.copy(U.uSunGlow.value).multiplyScalar(0.45 * smoothstep(-0.14, 0.04, elev));
 
     // shared material uniforms

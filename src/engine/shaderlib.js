@@ -83,7 +83,10 @@ THREE.ShaderChunk.fog_fragment = /* glsl */`
 // (ATMO.uCloudAmt, set by atmosphere.js); materials outside atmoMat read 0 and are left alone.
 ATMO.uCloudAmt = { value: 0 };
 ATMO.uCloudOff = { value: new THREE.Vector2() };
+ATMO.uLightDir = { value: new THREE.Vector3(0, 1, 0) }; // toward the sun (the moon at night)
 THREE.ShaderChunk.lights_pars_begin += /* glsl */`
+// a material may shade the direct light per pixel (buildings: the sun's shadow inside a window recess)
+float gDirShade = 1.0;
 uniform float uCloudAmt;
 uniform vec2 uCloudOff;
 float csH(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -103,7 +106,7 @@ float cloudShade(){
 `;
 THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(
   'getDirectionalLightInfo( directionalLight, directLight );',
-  'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= cloudShade();');
+  'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= cloudShade() * gDirShade;');
 
 // Fog for custom ShaderMaterials: call fogFactorAt(worldPos) in the fragment shader.
 export const GLSL_FOG_FN = /* glsl */`

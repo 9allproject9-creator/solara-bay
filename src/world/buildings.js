@@ -162,6 +162,63 @@ float winMask(vec2 cf, vec2 marg, float soft){
   float wy = smoothstep(marg.y - soft, marg.y + soft, cf.y) * smoothstep(marg.y * 0.7 - soft, marg.y * 0.7 + soft, 1.0 - cf.y);
   return wx * wy;
 }
+// The window opening of a cw x fh cell (x0, y0, x1, y1 in metres from the cell's lower left) and how deep the glass
+// sits behind the wall face, per building style and window type: curtain walls are nearly flush (the gap between
+// openings is the mullion), offices have deep punched windows, classic stone buildings the deepest reveals.
+void openingFor(float style, float wt, float cw, float fh, out vec4 o, out float rd){
+  vec2 marg;
+  if (style < 0.5) { marg = vec2(0.035, 0.08); rd = 0.06; }
+  else if (style < 1.5) { marg = vec2(0.2, 0.2); rd = 0.26; }
+  else if (style < 2.5) { marg = vec2(0.24, 0.26); rd = 0.2; }
+  else if (style < 3.5) { marg = vec2(0.22, 0.24); rd = 0.17; }
+  else if (style < 4.5) { marg = vec2(0.28, 0.2); rd = 0.15; }
+  else { marg = vec2(0.28, 0.2); rd = 0.12; }
+  if (wt > 0.5 && wt < 1.5) { marg = vec2(0.0, 0.3); rd = 0.15; }        // ribbon windows
+  else if (wt > 1.5 && wt < 2.5) { marg = vec2(0.3, 0.13); rd = 0.32; }  // tall classic windows
+  o = vec4(marg.x * cw, marg.y * fh, (1.0 - marg.x) * cw, (1.0 - marg.y * 0.7) * fh);
+}
+// A view ray entering the opening o at p on the wall face, going vt (facade space: x along the facade, y up, z into
+// the wall), meets the glass at depth rd or first one of the reveals (the jambs, the sill, the soffit of the lintel).
+// Returns 1 for glass, 2 for a reveal; hp = the point hit (z = its depth), rn = the reveal's normal.
+float recessHit(vec2 p, vec4 o, float rd, vec3 vt, bool sides, out vec3 hp, out vec3 rn){
+  float tg = rd / vt.z, tx = 1e5, ty = 1e5;
+  if (sides) { if (vt.x > 1e-4) tx = (o.z - p.x) / vt.x; else if (vt.x < -1e-4) tx = (o.x - p.x) / vt.x; }
+  if (vt.y > 1e-4) ty = (o.w - p.y) / vt.y; else if (vt.y < -1e-4) ty = (o.y - p.y) / vt.y;
+  rn = vec3(0.0);
+  if (tg <= tx && tg <= ty) { hp = vec3(p, 0.0) + vt * tg; return 1.0; }
+  if (tx < ty) { hp = vec3(p, 0.0) + vt * tx; rn = vec3(vt.x > 0.0 ? -1.0 : 1.0, 0.0, 0.0); }
+  else { hp = vec3(p, 0.0) + vt * ty; rn = vec3(0.0, vt.y > 0.0 ? -1.0 : 1.0, 0.0); }
+  return 2.0;
+}
+// Direct light reaching a point inside the recess: the ray toward the light (Lt, facade space) has to leave through
+// the opening - the lintel shades the top of the glass when the sun is high, a jamb the side when it is low.
+float recessShade(vec3 hp, vec4 o, vec3 Lt, bool sides){
+  if (hp.z < 0.002) return 1.0;
+  if (Lt.z > -0.02) return 0.0;
+  vec2 e = hp.xy + Lt.xy * (hp.z / -Lt.z);
+  float k = 0.025;
+  float s = smoothstep(o.y - k, o.y + k, e.y) * smoothstep(o.w + k, o.w - k, e.y);
+  if (sides) s *= smoothstep(o.x - k, o.x + k, e.x) * smoothstep(o.z + k, o.z - k, e.x);
+  return s;
+}
+// Other towers reflected in a window (the sky probe alone made every glass tower mirror an empty sky): a skyline
+// around the horizon of the reflected ray, hazy by day, dark with a scatter of lit windows at night; the street
+// below it. rgb = radiance, a = coverage.
+vec4 cityReflect(vec3 R, float seed, vec3 fogC){
+  float e = R.y;
+  if (e > 0.36) return vec4(0.0);
+  float az = atan(R.z, R.x);
+  vec2 cs = vec2(cos(az), sin(az));
+  float h1 = vnoise(cs * 3.2 + seed * 31.0);
+  float h2 = vnoise(cs * 9.0 + seed * 17.0 + 4.1);
+  float sky = 0.02 + 0.22 * h1 * h1 + 0.1 * step(0.55, h2) * h2;
+  float m = 1.0 - smoothstep(sky - 0.006, sky + 0.006, e);
+  vec2 wq = vec2(az * 150.0, e * 170.0);
+  float lit = step(0.7, hash12(floor(wq) + seed * 7.0)) * step(0.35, fract(wq.x)) * step(0.4, fract(wq.y));
+  vec3 col = fogC * (0.3 + 0.25 * h2) * (1.0 - uNight * 0.85) + vec3(1.0, 0.72, 0.42) * lit * uNight * 1.1;
+  col = mix(col, fogC * 0.1 + vec3(0.015), smoothstep(0.0, -0.1, e));
+  return vec4(col, m);
+}
 `;
 
 function facadeMaterial() {
@@ -178,6 +235,8 @@ function facadeMaterial() {
       .replace('#include <common>', `#include <common>
         varying vec2 vFac; varying vec4 vBld; varying vec3 vCol; varying vec3 vTint; varying vec3 vWP; varying vec3 vWN; varying vec4 vCut; varying vec2 vCutId; varying vec2 vMat;
         uniform float uUnits[32];
+        uniform vec3 uLightDir;
+        vec4 gCityRefl = vec4(0.0);
         ${GLSL_NOISE}
         ${GLSL_LAMPS}
         ${FACADE_FN}`)
@@ -195,6 +254,8 @@ function facadeMaterial() {
         float metal = 0.0;
         vec3 emis = vec3(0.0);
         vec3 bumpN = vec3(0.0);
+        vec3 nOver = vec3(0.0);
+        float nOverK = 0.0;
         float hgt = vFac.y;
         if (style > 8.5) {
           // roof: gravel / membrane
@@ -210,53 +271,83 @@ function facadeMaterial() {
           albedo = vCol * (0.85 + 0.2 * n);
           rough = 0.9;
         } else {
-          float fh = vBld.z, cw = vBld.w;
+          float fh = vBld.z, cw = vBld.w, wt = vMat.y;
           bool isHouse = abs(style - 5.0) < 0.5;
-          bool ground = hgt < 4.6 && !isHouse && vMat.y < 2.5;
+          bool ground = hgt < 4.6 && !isHouse && wt < 2.5;
+          bool ribbon = wt > 0.5 && wt < 1.5 && !ground;
+          bool tall = wt > 1.5 && wt < 2.5 && !ground;
           vec2 cell = vec2(vFac.x / cw, (hgt - (isHouse ? 0.35 : 4.6)) / fh);
           vec2 ci = floor(cell);
           vec2 cf = fract(cell);
           vec2 fw2 = fwidth(cell);
           float fw = max(fw2.x, fw2.y);
           float fade = smoothstep(0.25, 0.7, fw);
-          vec2 marg = vec2(0.18, 0.22);
-          if (style < 0.5) marg = vec2(0.035, 0.08);
-          else if (style < 1.5) marg = vec2(0.2, 0.2);
-          else if (style < 2.5) marg = vec2(0.24, 0.26);
-          else if (style < 3.5) marg = vec2(0.22, 0.24);
-          else marg = vec2(0.28, 0.2);
-          if (vMat.y > 0.5 && vMat.y < 1.5) marg = vec2(0.0, 0.3);        // ribbon windows
-          else if (vMat.y > 1.5 && vMat.y < 2.5) marg = vec2(0.3, 0.13);  // tall classic windows
-          float soft = max(fw * 0.6, 0.012);
-          float win = winMask(cf, marg, soft);
-          float winAvg = (1.0 - 2.0 * marg.x) * (1.0 - 1.7 * marg.y);
+          float pf = max(max(fwidth(vFac.x), fwidth(hgt)), 1e-4);   // pixel footprint (m)
+          // ---- the opening of this cell (metres), its reveal depth ----
+          float bw = cw, bh = fh;
+          vec2 pc = cf * vec2(cw, fh);
+          vec4 o; float rd;
+          openingFor(style, wt, cw, fh, o, rd);
+          float winAvg = (o.z - o.x) * (o.w - o.y) / (cw * fh);
           float rnd = hash12(ci + seed * 137.0);
           float floorR = hash12(vec2(ci.y, seed * 91.0));
           float lit = step(rnd, uLitRatio * (0.35 + 1.3 * floorR));
-          if (style < 0.5) {
-            // curtain wall: spandrel bands are opaque glass
-            float spandrel = 1.0 - smoothstep(0.06, 0.1, cf.y) * smoothstep(0.82, 0.78, cf.y);
-            win = mix(win, win * 0.25, spandrel);
-          }
-          // ground floor shop front / lobby
           if (ground) {
-            float gcw = cw * 2.0;
-            float gx = fract(vFac.x / gcw);
-            float gi = floor(vFac.x / gcw);
-            float gw = smoothstep(0.06, 0.08, gx) * smoothstep(0.06, 0.08, 1.0 - gx) * smoothstep(0.35, 0.45, hgt) * smoothstep(3.7, 3.6, hgt);
-            win = gw;
+            // ground floor: shop-window bays two cells wide between piers, on a granite plinth, under a fascia
+            bw = cw * 2.0; bh = 4.6;
+            float gx = vFac.x / bw;
+            ci = vec2(floor(gx), -1.0);
+            pc = vec2(fract(gx) * bw, hgt);
+            o = vec4(0.07 * bw, 0.42, 0.93 * bw, 3.62);
+            rd = 0.34;
             winAvg = 0.6;
-            ci = vec2(gi, -1.0);
             rnd = hash12(ci + seed * 17.0);
             lit = step(rnd, 0.85);
             fade *= 0.3;
           }
-          if (vMat.y > 0.5 && vMat.y < 1.5 && !ground) win *= 1.0 - aaband(fract(vFac.x / cw), 0.0, 0.025) * 0.9; // ribbon mullions
-          if (vMat.x > 5.5 && !ground) { win = 0.0; winAvg = 0.0; }
-          if (vMat.y > 2.5) { win = 0.0; winAvg = 0.0; }                                                      // warehouse: no windows                                          // blank mural wall
-          win = mix(win, winAvg, fade);
+          bool noWin = (vMat.x > 5.5 && !ground) || wt > 2.5;     // mural wall / warehouse
+          if (noWin) winAvg = 0.0;
           lit = mix(lit, uLitRatio * (ground ? 0.85 : 1.0), fade);
-          // wall material
+          rd *= 1.0 - smoothstep(0.05, 0.22, fw);                   // far away the reveals would only shimmer
+          // ---- the view ray in facade space: x along the facade, y up, z into the wall ----
+          vec3 Nw = normalize(vWN);
+          vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), Nw) + vec3(1e-5));
+          vec3 Vd = normalize(vWP - cameraPosition);
+          vec3 vt = vec3(dot(Vd, T), Vd.y, -dot(Vd, Nw));
+          vt.z = max(vt.z, 0.03);
+          vec3 Lt = vec3(dot(uLightDir, T), uLightDir.y, -dot(uLightDir, Nw));
+          float openS = noWin ? 0.0 : (ribbon ? 1.0 : smoothstep(o.x - pf, o.x + pf, pc.x) * smoothstep(o.z + pf, o.z - pf, pc.x))
+            * smoothstep(o.y - pf, o.y + pf, pc.y) * smoothstep(o.w + pf, o.w - pf, pc.y);
+          vec3 hp = vec3(pc, 0.0), rn = vec3(0.0);
+          float hitK = 0.0;                                         // 0 wall, 1 glass, 2 reveal
+          if (openS > 0.0 && fade < 0.99) hitK = rd > 0.004 ? recessHit(pc, o, rd, vt, !ribbon, hp, rn) : 1.0;
+          float glassK = hitK > 0.5 && hitK < 1.5 ? 1.0 : 0.0;
+          float revK = hitK > 1.5 ? openS : 0.0;
+          // ---- frames, mullions, transoms and glazing bars, at the glass ----
+          vec2 q = hp.xy - o.xy, S = o.zw - o.xy;
+          float edgeD = ribbon ? min(q.y, S.y - q.y) : min(min(q.x, S.x - q.x), min(q.y, S.y - q.y));
+          float frm = 0.0;
+          if (glassK > 0.5 && style > 0.5) {
+            float fwid = ground ? 0.07 : tall ? 0.06 : 0.045;
+            frm = 1.0 - smoothstep(fwid - pf, fwid + pf, edgeD);
+            if (ribbon) frm = max(frm, 1.0 - smoothstep(0.03 - pf, 0.03 + pf, abs(fract(hp.x / cw + 0.5) - 0.5) * cw));
+            else if (ground) {
+              frm = max(frm, 1.0 - smoothstep(0.035 - pf, 0.035 + pf, abs(q.y - 2.55)));
+              if (S.x > 4.0) frm = max(frm, 1.0 - smoothstep(0.035 - pf, 0.035 + pf, abs(q.x - S.x * 0.5)));
+            } else if (tall) {
+              float dx = abs(q.x - S.x * 0.5), dy = min(abs(q.y - S.y / 3.0), abs(q.y - S.y * 2.0 / 3.0));
+              frm = max(frm, 1.0 - smoothstep(0.022 - pf, 0.022 + pf, min(dx, dy)));
+            } else {
+              if (S.x > 1.25) frm = max(frm, 1.0 - smoothstep(0.03 - pf, 0.03 + pf, abs(q.x - S.x * 0.5)));
+              if (style > 1.5) frm = max(frm, 1.0 - smoothstep(0.025 - pf, 0.025 + pf, abs(q.y - S.y * 0.74)));
+            }
+            frm *= 1.0 - smoothstep(0.12, 0.3, fw);
+          }
+          float fsel = hash12(vec2(seed, 5.3));
+          vec3 frameC = style < 1.5 ? vec3(0.13, 0.14, 0.15) : (fsel < 0.55 ? vec3(0.86, 0.85, 0.82) : vec3(0.15, 0.16, 0.16));
+          if (style > 3.5 && style < 4.5) frameC = vec3(0.9, 0.9, 0.86);
+          if (ground) frameC = vec3(0.08, 0.08, 0.09);
+          // ---- wall material ----
           vec3 wall = vCol;
           float wn = vnoise(vec2(vFac.x * 0.6, hgt * 0.15)) * 0.6 + vnoise(vec2(vFac.x * 4.0, hgt * 0.5)) * 0.4;
           wall *= 0.86 + 0.22 * wn;
@@ -267,29 +358,29 @@ function facadeMaterial() {
           float matId = vMat.x;
           float pfw = max(fwidth(vFac.x), fwidth(hgt));
           if (matId > 0.5 && matId < 1.5) { // brick
-            vec2 q = vec2(vFac.x / 0.25, hgt / 0.075); q.x += mod(floor(q.y), 2.0) * 0.5;
-            vec2 bf = fract(q);
+            vec2 bq = vec2(vFac.x / 0.25, hgt / 0.075); bq.x += mod(floor(bq.y), 2.0) * 0.5;
+            vec2 bf = fract(bq);
             // distance (metres) to the nearest joint; courses fade to their average well before they alias
             float dm = min(min(bf.x, 1.0 - bf.x) * 0.25, min(bf.y, 1.0 - bf.y) * 0.075);
             float aa = 1.0 - smoothstep(0.008, 0.028, pfw);
             float mortar = 1.0 - smoothstep(0.0045, 0.0045 + max(pfw, 0.002), dm);
-            float bv = 0.84 + 0.26 * hash12(floor(q) + seed * 31.0);
+            float bv = 0.84 + 0.26 * hash12(floor(bq) + seed * 31.0);
             wall *= mix(0.97, bv, aa) * (0.9 + 0.2 * vnoise(vec2(vFac.x, hgt) * 0.35));
             wall = mix(wall, vec3(0.56, 0.54, 0.5) * 0.8, mix(0.07, mortar * 0.6, aa));
             wallRough = 0.93;
           } else if (matId > 1.5 && matId < 2.5) { // limestone blocks
-            vec2 q = vec2(vFac.x / 1.2, hgt / 0.6); q.x += mod(floor(q.y), 2.0) * 0.5;
-            vec2 bf = fract(q);
+            vec2 bq = vec2(vFac.x / 1.2, hgt / 0.6); bq.x += mod(floor(bq.y), 2.0) * 0.5;
+            vec2 bf = fract(bq);
             float aa = 1.0 - smoothstep(0.015, 0.06, pfw);
             float j = (1.0 - smoothstep(0.0, 0.03, min(min(bf.x, 1.0 - bf.x) * 0.5, min(bf.y, 1.0 - bf.y)))) * aa;
-            wall *= 0.92 + 0.12 * hash12(floor(q) + seed * 7.0) * aa;
+            wall *= 0.92 + 0.12 * hash12(floor(bq) + seed * 7.0) * aa;
             wall *= 1.0 - j * 0.32;
             wallRough = 0.8;
           } else if (matId > 2.5 && matId < 3.5) { // precast concrete panels
-            vec2 q = vec2(vFac.x / 3.0, hgt / fh); vec2 bf = fract(q);
+            vec2 bq = vec2(vFac.x / 3.0, hgt / fh); vec2 bf = fract(bq);
             float aa = 1.0 - smoothstep(0.02, 0.09, pfw);
             float j = (1.0 - smoothstep(0.0, 0.012, min(min(bf.x, 1.0 - bf.x), min(bf.y, 1.0 - bf.y)))) * aa;
-            wall *= (0.92 + 0.1 * hash12(floor(q) + seed)) * (1.0 - j * 0.4);
+            wall *= (0.92 + 0.1 * hash12(floor(bq) + seed)) * (1.0 - j * 0.4);
             wall *= 1.0 - smoothstep(0.6, 1.0, vnoise(vec2(vFac.x * 1.5, hgt * 0.3))) * 0.15;
           } else if (matId > 3.5 && matId < 4.5) { // ribbed metal cladding
             float rib = abs(fract(vFac.x / 0.35) - 0.5) * 2.0;
@@ -310,8 +401,31 @@ function facadeMaterial() {
             float pil = aaband(fract(vFac.x / cw), 0.0, 0.08) + aaband(fract(vFac.x / cw), 0.92, 1.0);
             wall *= 1.0 + pil * 0.12;
           }
-          if (ground) wall = mix(wall, vec3(0.16, 0.15, 0.15), 0.55);
-          // ---- glass with an interior-mapped room behind it ----
+          if (ground) {
+            float plinth = 1.0 - smoothstep(0.4 - pf, 0.4 + pf, hgt);
+            float fascia = smoothstep(3.72 - pf, 3.72 + pf, hgt);
+            wall = mix(wall, vec3(0.16, 0.15, 0.15), 0.5);
+            wall = mix(wall, vec3(0.06, 0.06, 0.065), plinth);
+            wall = mix(wall, vec3(0.09, 0.09, 0.1), fascia * 0.75);
+            wallRough = mix(wallRough, 0.35, plinth);
+          } else if (!ribbon && !noWin && style > 0.5 && fade < 0.99) {
+            // a pale stone sill under each window (its shadow on the wall below); a lintel and keystone over the
+            // tall windows of the stone buildings
+            vec3 stoneL = mix(wall, vec3(0.86, 0.84, 0.79), 0.6);
+            float sx = smoothstep(o.x - 0.08 - pf, o.x - 0.08 + pf, pc.x) * smoothstep(o.z + 0.08 + pf, o.z + 0.08 - pf, pc.x);
+            float sill = sx * smoothstep(o.y - 0.08 - pf, o.y - 0.08 + pf, pc.y) * smoothstep(o.y + pf, o.y - pf, pc.y);
+            float under = sx * smoothstep(o.y - 0.26, o.y - 0.09, pc.y) * (1.0 - smoothstep(o.y - 0.09, o.y - 0.08, pc.y));
+            wall = mix(wall, stoneL, sill);
+            wall *= 1.0 - under * 0.25 * clamp(uLightDir.y * 2.0, 0.0, 1.0) * (1.0 - uNight);
+            bumpN += vec3(0.0, 1.0, 0.0) * sill * 0.5;
+            if (tall || (matId > 1.5 && matId < 2.5)) {
+              float hx = smoothstep(o.x - 0.1 - pf, o.x - 0.1 + pf, pc.x) * smoothstep(o.z + 0.1 + pf, o.z + 0.1 - pf, pc.x);
+              float head = hx * smoothstep(o.w - pf, o.w + pf, pc.y) * smoothstep(o.w + 0.2 + pf, o.w + 0.2 - pf, pc.y);
+              float key = step(abs(pc.x - (o.x + o.z) * 0.5), 0.14) * smoothstep(o.w - pf, o.w + pf, pc.y) * smoothstep(o.w + 0.32 + pf, o.w + 0.32 - pf, pc.y);
+              wall = mix(wall, stoneL * 1.04, max(head, key));
+            }
+          }
+          // ---- the room (or shop) behind the glass, interior-mapped from the glass point ----
           float tone = hash12(ci + seed * 3.3);
           vec3 lc = tone < 0.55 ? vec3(1.0, 0.62, 0.3) : (tone < 0.85 ? vec3(1.0, 0.87, 0.68) : vec3(0.62, 0.78, 1.0));
           if (ground) lc = vec3(1.0, 0.88, 0.66);
@@ -322,28 +436,45 @@ function facadeMaterial() {
           float dayAmb = (1.0 - uNight) * (ground ? 0.085 : 0.15) + 0.012;
           float lightOn = lit * (ground ? max(uNight, 0.1) : uNight);
           vec3 roomLit = vec3(0.0);
-          if (win > 0.002 && fade < 0.99) {
-            vec3 Nw0 = normalize(vWN);
-            vec3 T0 = normalize(cross(vec3(0.0, 1.0, 0.0), Nw0) + vec3(1e-5));
-            vec3 Vd = normalize(vWP - cameraPosition);
+          if (glassK > 0.5) {
+            vec2 gcf = hp.xy / vec2(bw, bh);
             float ceilL = 0.0, shopGlow = 0.0;
             vec3 room = ground
-              ? shopRoom(vec2(fract(vFac.x / (cw * 2.0)), clamp(hgt / 4.6, 0.0, 1.0)), ci, seed + 7.0, Vd, T0, Nw0, cw * 2.0, 4.6, 6.0, ceilL, shopGlow)
-              : roomColor(cf, ci, seed, Vd, T0, Nw0, cw, fh, 4.0, ceilL);
+              ? shopRoom(gcf, ci, seed + 7.0, Vd, T, Nw, bw, 4.6, 6.0, ceilL, shopGlow)
+              : roomColor(gcf, ci, seed, Vd, T, Nw, cw, fh, 4.0, ceilL);
             roomLit = room * (dayAmb + lightOn * (ground ? 0.48 : 0.85) * lc) + ceilL * lightOn * lc * (ground ? 0.9 : 1.6) + room * max(shopGlow, 0.0) * 0.6;
             if (shopGlow < -0.5) roomLit = room * (dayAmb * 1.6 + 0.012) + room * streetLight(vWP) * 0.35;
             float blinds = step(0.74, hash12(ci + 9.7)) * (ground ? 0.0 : 1.0);
-            float bl = blinds * step(1.0 - (0.25 + 0.55 * hash12(ci + 4.4)), cf.y) * (0.8 + 0.2 * step(0.5, fract(cf.y * fh * 8.0)));
+            float bl = blinds * step(1.0 - (0.25 + 0.55 * hash12(ci + 4.4)), gcf.y) * (0.8 + 0.2 * step(0.5, fract(gcf.y * fh * 8.0)));
             roomLit = mix(roomLit, vec3(0.78, 0.75, 0.68) * (dayAmb * 0.9 + lightOn * lc * 0.85), bl);
           }
           vec3 roomAvg = vec3(0.46, 0.42, 0.37) * (dayAmb * 0.55 + lightOn * 0.8 * lc);
           roomLit = mix(roomLit, roomAvg, fade);
+          // ---- put it together ----
           float cwall = style < 0.5 ? 1.0 : 0.0;
+          float spand = 0.0;
+          if (cwall > 0.5) { float gy = hp.y / fh; spand = 1.0 - smoothstep(0.06, 0.1, gy) * smoothstep(0.82, 0.78, gy); } // curtain wall: opaque spandrel glass at each slab
+          float winNear = glassK * openS * (1.0 - frm);
+          float win = mix(winNear, winAvg, fade);
+          float roomK = mix(winNear * (1.0 - spand * 0.75), winAvg * (cwall > 0.5 ? 0.8 : 1.0), fade);
           vec3 glassTint = vTint * 2.4 + 0.08;
-          albedo = mix(wall, mix(vec3(0.012), glassTint * 0.4, cwall), win);
-          rough = mix(wallRough, mix(0.045, 0.06, cwall) + 0.04 * hash12(ci + 3.1), win);
-          metal = mix(wallMetal, cwall * 0.62, win);
-          emis = roomLit * win * (cwall > 0.5 ? 0.55 : 1.0);
+          vec3 glassAlb = mix(vec3(0.012), glassTint * 0.4, cwall);
+          float ao = 1.0 - 0.24 * (1.0 - smoothstep(0.0, 0.22, edgeD)) * glassK * step(0.01, rd);   // the recess's corners
+          vec3 revC = cwall > 0.5 ? vCol * 0.9 : wall * 0.86;
+          albedo = mix(wall, revC, revK);
+          rough = mix(wallRough, cwall > 0.5 ? 0.35 : wallRough, revK);
+          metal = mix(wallMetal, cwall > 0.5 ? 0.6 : wallMetal, revK);
+          float frmK = frm * glassK * openS * (1.0 - fade);
+          albedo = mix(albedo, frameC * ao, frmK);
+          rough = mix(rough, 0.45, frmK);
+          metal = mix(metal, style < 1.5 ? 0.5 : 0.1, frmK);
+          albedo = mix(albedo, glassAlb, win);
+          rough = mix(rough, mix(0.045, 0.06, cwall) + 0.04 * hash12(ci + 3.1), win);
+          metal = mix(metal, cwall * 0.62, win);
+          emis = roomLit * roomK * (cwall > 0.5 ? 0.55 : 1.0);
+          if (revK > 0.0) { nOver = T * rn.x + vec3(0.0, 1.0, 0.0) * rn.y; nOverK = revK; }
+          if (hitK > 0.5) gDirShade = mix(1.0, recessShade(hp, o, Lt, !ribbon), openS);
+          if (win > 0.01 && (fade < 0.99 || cwall > 0.5)) gCityRefl = cityReflect(reflect(Vd, Nw), seed, fogColor) * vec4(1.0, 1.0, 1.0, win);
           // night neon: about two buildings in five run a neon tube along the shop-front canopy line and up one
           // corner (pink / cyan / violet), the coastal-city night look
           float neonSel = hash12(vec2(seed * 7.3, 1.7));
@@ -359,15 +490,6 @@ function facadeMaterial() {
           // wet
           albedo *= mix(1.0, 0.7, uWet * (1.0 - win));
           rough = mix(rough, rough * 0.45, uWet);
-          // frame bevel (fake normal from window mask gradient)
-          float e = 0.035;
-          float mx = winMask(fract(vec2((vFac.x + e) / cw, (hgt - 4.6) / fh)), marg, soft);
-          float my = winMask(fract(vec2(vFac.x / cw, (hgt + e - 4.6) / fh)), marg, soft);
-          float raw = winMask(cf, marg, soft);
-          vec2 grad = vec2(mx - raw, my - raw) * (1.0 - fade) * (ground ? 0.0 : 1.0);
-          vec3 Nw = normalize(vWN);
-          vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), Nw) + vec3(1e-5));
-          bumpN = (T * grad.x + vec3(0.0, 1.0, 0.0) * grad.y) * 0.9;
         }
         // street light spill on lower facades
         // (a pool analytic on the ground, so capped on walls: pale walls next to a lamp used to burn white)
@@ -376,7 +498,10 @@ function facadeMaterial() {
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metal;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        if (nOverK > 0.0) normal = normalize(mix(normal, (viewMatrix * vec4(nOver, 0.0)).xyz, nOverK));
         if (dot(bumpN, bumpN) > 0.0) normal = normalize(normal + (viewMatrix * vec4(bumpN, 0.0)).xyz);`)
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+        radiance = mix(radiance, gCityRefl.rgb, gCityRefl.a);`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += emis;');
   });
 }

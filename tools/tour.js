@@ -1,6 +1,7 @@
 // Dev tool: a fixed "photo tour" through the real game camera for before/after comparisons.
 // In the game page console (dev server): await import('/tools/lab.js'); await import('/tools/tour.js');
 // await tour('name') -> shots/name.jpg (contact sheet). Each stop: [label, x, z, camYaw, hour, opts]
+// opts: car, rain, pitch (camera pitch, + = down), mode (camera mode 0/1/2), heading, each(frame)
 window.TOUR = [
   ['downtown day', 52, -42, Math.PI * 0.75, 11.5, {}],
   ['street walk', -620, 41, Math.PI * 0.5, 15, {}],
@@ -28,8 +29,11 @@ window.tour = async (name = 'tour', W = 480, H = 300, cols = 3) => {
       for (let i = 0; i < 200 && P.vehicle !== v; i++) window.__frame();
       if (P.vehicle === v) { v.x = x; v.z = z; v.heading = yaw + Math.PI; }
     }
-    G.cam.yaw = yaw; G.cam.pitch = 0.08;
-    for (let i = 0; i < 90; i++) { G.cam.yaw = yaw; window.__frame(); }
+    const pitch = o.pitch !== undefined ? o.pitch : 0.08;
+    if (o.mode !== undefined) G.cam.mode = o.mode;
+    if (o.heading !== undefined) P.heading = o.heading;
+    G.cam.yaw = yaw; G.cam.pitch = pitch;
+    for (let i = 0; i < 90; i++) { G.cam.yaw = yaw; G.cam.pitch = pitch; if (o.each) o.each(i); window.__frame(); }
     g.drawImage(r.domElement, 0, 0, W0, H0, (k % cols) * W, Math.floor(k / cols) * H, W, H);
     g.fillStyle = '#000a'; g.fillRect((k % cols) * W, Math.floor(k / cols) * H, W, 22);
     g.fillStyle = '#fff'; g.font = 'bold 14px sans-serif'; g.fillText(label, (k % cols) * W + 8, Math.floor(k / cols) * H + 16);

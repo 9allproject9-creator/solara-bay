@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { G } from '../core/state.js';
 import { atmoMat } from '../engine/shaderlib.js';
-import { BT, N, CELL, LAKE, groundHeight } from './layout.js';
+import { BT, N, CELL, LAKE, groundHeight, blockAt } from './layout.js';
 import { mulberry32 } from '../core/math.js';
 
 const C = 6, R = 46, CAP = 20000, PER = 40;
@@ -72,11 +72,7 @@ export class Grass {
     scene.add(this.mesh);
     this.cell = null;
   }
-  blockAt(x, z) {
-    const bx = Math.floor(x / CELL), bz = Math.floor(z / CELL);
-    if (bx < -N || bx >= N || bz < -N || bz >= N) return null;
-    return this.blocks[(bx + N) * 2 * N + (bz + N)];
-  }
+  blockAt(x, z) { return blockAt(this.blocks, x, z); }
   // the lawn of a park block (the ground shader's path pattern, the lake, the pavement ring)
   lawn(x, z) {
     const b = this.blockAt(x, z);

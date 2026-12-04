@@ -31,6 +31,7 @@ const W = {
   midtown: { cafe: 2, store: 2, restaurant: 1.6, barber: 1.6, pharmacy: 1.4, laundry: 1, bar: 1.8, clothes: 1.2, liquor: 1, pizza: 1.8, gym: 1, tattoo: 0.8, arcade: 0.8, electronics: 0.8, vacant: 0.5 },
   outer: { store: 2.6, liquor: 1.8, laundry: 1.8, barber: 1.6, pizza: 1.8, diner: 1.6, tattoo: 1, pharmacy: 1, gym: 0.8, arcade: 0.8, bar: 1, vacant: 1 },
   coast: { bar: 2.6, diner: 1.6, surf: 2, cafe: 2, store: 1.2, pizza: 1.2, club: 1, clothes: 1, restaurant: 1.4, tattoo: 0.6, vacant: 0.4 },
+  luna: { bar: 3, club: 2.2, arcade: 1.6, restaurant: 2, diner: 1.2, cafe: 1.2, tattoo: 1, pizza: 1, store: 1, liquor: 0.8, clothes: 0.8, surf: 0.6, vacant: 0.2 },
 };
 
 export function pickKind(district, rnd) {
@@ -41,4 +42,4 @@ export function pickKind(district, rnd) {
   for (const k in t) { r -= t[k]; if (r <= 0) return k; }
   return 'store';
 }
-export const LOBBY_FOR = (style, district) => (district === 'coast' && style === 4 ? 'hotel' : style === 2 ? 'apartment' : 'office');
+export const LOBBY_FOR = (style, district) => ((district === 'coast' || district === 'luna') && style === 4 ? 'hotel' : style === 2 ? 'apartment' : 'office');

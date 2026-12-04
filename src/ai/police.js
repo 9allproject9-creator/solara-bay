@@ -8,7 +8,7 @@ import { Ped } from './peds.js';
 import { copPalette, COP_VARIANT, COP_VARIANT_F } from '../actors/humanoid.js';
 import { WEAPON_BY_ID, makeGunMesh } from '../combat/weapons.js';
 import { Driver, snapToLane, laneStart, edgeValid } from './traffic.js';
-import { CELL, N, DIRS, nodeValid, groundHeight } from '../world/layout.js';
+import { CELL, N, DIRS, nodeValid, nearestNode, groundHeight } from '../world/layout.js';
 import { clamp, rand, randInt, dampAngle, lerp, wrapAngle } from '../core/math.js';
 import { voiceProfile } from '../audio/speech.js';
 const RADIO = { gender: 'm', pitch: 0.7, rate: 1.12, seed: 0.41, label: '경찰 무전', id: 'radio' };
@@ -37,10 +37,9 @@ function militaryPalette() {
 // BFS over intersections
 function roadPath(x, z, heading, tx, tz) {
   const fx = Math.sin(heading), fz = Math.cos(heading);
-  const clampN = (v) => Math.max(-N, Math.min(N, v));
-  const si = clampN(Math.round((x + fx * 25) / CELL)), sj = clampN(Math.round((z + fz * 25) / CELL));
-  const ei = clampN(Math.round(tx / CELL)), ej = clampN(Math.round(tz / CELL));
-  const key = (i, j) => (i + N) * 64 + (j + N);
+  const [si, sj] = nearestNode(x + fx * 25, z + fz * 25);
+  const [ei, ej] = nearestNode(tx, tz);
+  const key = (i, j) => (i + 64) * 256 + (j + 64);
   const prev = new Map();
   const q = [[si, sj]];
   prev.set(key(si, sj), null);

@@ -152,7 +152,8 @@ export class CameraRig {
     } else this.cine = null;
 
     // keep above water / ground
-    const gy = G.world.groundHeight(pos.x, pos.z);
+    // (under a bridge only when the player is: the camera never drops through the deck)
+    const gy = G.world.groundHeight(pos.x, pos.z, Math.max(pos.y, (veh ? veh.y : p.pos.y) + 0.2));
     pos.y = Math.max(pos.y, gy + 0.3);
 
     this.fov = damp(this.fov, fovTarget, 6, dt);
@@ -176,7 +177,7 @@ export class CameraRig {
       this.cam.rotateZ(Math.sin(t * 2.1 + 5) * 0.05 * sh);
     }
     this.cam.updateMatrixWorld();
-    this.underwater = this.cam.position.y < SEA_LEVEL - 0.05 && G.world.groundHeight(this.cam.position.x, this.cam.position.z) < SEA_LEVEL;
+    this.underwater = this.cam.position.y < SEA_LEVEL - 0.05 && G.world.groundHeight(this.cam.position.x, this.cam.position.z, this.cam.position.y) < SEA_LEVEL;
   }
 
   collide(from, dir, want) {

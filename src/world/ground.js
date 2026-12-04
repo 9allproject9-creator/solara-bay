@@ -1,8 +1,8 @@
 // Ground surfaces: asphalt road grid with analytic markings, raised block slabs (sidewalks, parks,
 // plazas, parking), promenade, sand beach with rounded corners, ocean and distant islands.
 import * as THREE from 'three';
-import { atmoMat, GLSL_NOISE, GLSL_LAMPS, GLSL_SHOPS, GLSL_WET } from '../engine/shaderlib.js';
-import { CELL, HALF_ROAD, N, COAST, PROM, BLOCK_HALF, CURB_H, BT, beachHeight, SEA_LEVEL } from './layout.js';
+import { atmoMat, GLSL_NOISE, GLSL_LAMPS, GLSL_SHOPS, GLSL_WET, GLSL_LAND } from '../engine/shaderlib.js';
+import { CELL, HALF_ROAD, N, COAST, PROM, BLOCK_HALF, CURB_H, BT, beachHeight, SEA_LEVEL, GRIDS, LUNA, BRIDGE, EDGE } from './layout.js';
 import { mulberry32 } from '../core/math.js';
 
 const VWP_VERT = (sh) => {
@@ -20,6 +20,8 @@ SurfOut roadSurface(vec3 wp){
   float ax = abs(d.x), az = abs(d.y);
   bool ns = ax < 8.0;
   bool ew = az < 8.0;
+  // the bridges to Luna Island: one long road, no cross streets
+  if (p.y < ${BRIDGE.z0.toFixed(1)} && p.y > ${BRIDGE.z1.toFixed(1)}) { ew = false; az = 50.0; d.y = 50.0; }
   float n = fbm3(p * 0.33);
   float n2 = vnoise(p * 3.3);
   // sun-bleached asphalt: a touch lighter and warmer than fresh tar, so shaded streets aren't black-navy
@@ -221,7 +223,7 @@ SurfOut blockSurface(vec3 wp, float type, float seed, float ny){
 }
 `;
 
-function roadMaterial() {
+export function roadMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
   return atmoMat(m, 'road', (sh) => {
     VWP_VERT(sh);
@@ -272,7 +274,7 @@ function oceanMaterial() {
     VWP_VERT(sh);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nuniform float uTime;\nuniform float uWet;\n${GLSL_NOISE}
-        float islandD(vec2 p){ vec2 q = abs(p) - ${PROM.toFixed(1)}; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
+        ${GLSL_LAND}
         float seabed(float d){ return d < 70.0 ? 0.12 - 0.017 * d : max(-30.0, -1.07 - (d - 70.0) * 0.06); }
         vec2 wave(vec2 p, vec2 dir, float amp, float k, float w, float t){ float ph = dot(dir, p) * k - w * t; return dir * (amp * k * cos(ph)); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -328,17 +330,19 @@ function pushQuad(pos, nrm, idx, a, b, c, d, n) {
 function buildRoads() {
   const pos = [], nrm = [], idx = [];
   const up = [0, 1, 0];
-  // N-S roads (full length)
-  for (let i = -N; i <= N; i++) {
-    const x = i * CELL;
-    pushQuad(pos, nrm, idx, [x - HALF_ROAD, 0, -COAST], [x - HALF_ROAD, 0, COAST], [x + HALF_ROAD, 0, COAST], [x + HALF_ROAD, 0, -COAST], up);
-  }
-  // E-W roads between N-S roads
-  for (let j = -N; j <= N; j++) {
-    const z = j * CELL;
-    for (let i = -N; i < N; i++) {
-      const x0 = i * CELL + HALF_ROAD, x1 = (i + 1) * CELL - HALF_ROAD;
-      pushQuad(pos, nrm, idx, [x0, 0, z - HALF_ROAD], [x0, 0, z + HALF_ROAD], [x1, 0, z + HALF_ROAD], [x1, 0, z - HALF_ROAD], up);
+  for (const R of GRIDS) {
+    // N-S roads (full length)
+    for (let i = R.i0; i <= R.i1; i++) {
+      const x = i * CELL, za = R.z0 - HALF_ROAD, zb = R.z1 + HALF_ROAD;
+      pushQuad(pos, nrm, idx, [x - HALF_ROAD, 0, za], [x - HALF_ROAD, 0, zb], [x + HALF_ROAD, 0, zb], [x + HALF_ROAD, 0, za], up);
+    }
+    // E-W roads between N-S roads
+    for (let j = R.j0; j <= R.j1; j++) {
+      const z = j * CELL;
+      for (let i = R.i0; i < R.i1; i++) {
+        const x0 = i * CELL + HALF_ROAD, x1 = (i + 1) * CELL - HALF_ROAD;
+        pushQuad(pos, nrm, idx, [x0, 0, z - HALF_ROAD], [x0, 0, z + HALF_ROAD], [x1, 0, z + HALF_ROAD], [x1, 0, z - HALF_ROAD], up);
+      }
     }
   }
   const g = new THREE.BufferGeometry();
@@ -363,12 +367,21 @@ function buildSlabs(blocks) {
   for (const b of blocks) {
     slab(pos, nrm, idx, blk, b.cx - BLOCK_HALF, b.cz - BLOCK_HALF, b.cx + BLOCK_HALF, b.cz + BLOCK_HALF, 0, CURB_H, b.type, (b.seed % 1000) / 10);
   }
-  // promenade ring
+  // promenade rings (the city's north side and the island's south side open where the bridges cross them)
   const P = BT.PROMENADE, y0 = 0.0, y1 = CURB_H;
-  slab(pos, nrm, idx, blk, -PROM, COAST, PROM, PROM, y0, y1, P, 0);
-  slab(pos, nrm, idx, blk, -PROM, -PROM, PROM, -COAST, y0, y1, P, 0);
-  slab(pos, nrm, idx, blk, COAST, -COAST, PROM, COAST, y0, y1, P, 0);
-  slab(pos, nrm, idx, blk, -PROM, -COAST, -COAST, COAST, y0, y1, P, 0);
+  for (const R of GRIDS) {
+    const X0 = R.x0 - EDGE, X1 = R.x1 + EDGE, Z0 = R.z0 - EDGE, Z1 = R.z1 + EDGE;
+    const cx0 = R.x0 - HALF_ROAD, cx1 = R.x1 + HALF_ROAD, cz0 = R.z0 - HALF_ROAD, cz1 = R.z1 + HALF_ROAD;
+    const side = (za, zb, cut) => {
+      let x = X0;
+      if (cut) for (const bx of BRIDGE.xs) { slab(pos, nrm, idx, blk, x, za, bx - BRIDGE.hw, zb, y0, y1, P, 0); x = bx + BRIDGE.hw; }
+      slab(pos, nrm, idx, blk, x, za, X1, zb, y0, y1, P, 0);
+    };
+    side(cz1, Z1, R === LUNA);
+    side(Z0, cz0, R !== LUNA);
+    slab(pos, nrm, idx, blk, cx1, cz0, X1, cz1, y0, y1, P, 0);
+    slab(pos, nrm, idx, blk, X0, cz0, cx0, cz1, y0, y1, P, 0);
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
@@ -392,18 +405,21 @@ function buildBeach() {
       idx.push(a, c, b, b, c, e);
     }
   };
-  const L = PROM, seg = 120;
-  // four sides: +X, -X, +Z, -Z (u along side, v outward)
-  const sides = [
-    (u, d) => [L + d, u], (u, d) => [-L - d, -u], (u, d) => [-u, L + d], (u, d) => [u, -L - d],
-  ];
-  for (const s of sides) {
-    grid((i, j) => { const u = -L + (2 * L * i) / seg; const d = ds[j]; const [x, z] = s(u, d); return [x, z, d]; }, seg + 1, ds.length);
-  }
-  // corners
-  const corners = [[L, L, 0], [-L, L, Math.PI / 2], [-L, -L, Math.PI], [L, -L, Math.PI * 1.5]];
-  for (const [cx, cz, a0] of corners) {
-    grid((i, j) => { const a = a0 + (Math.PI / 2) * (i / 12); const d = Math.max(ds[j], 0); return [cx + Math.cos(a) * d, cz + Math.sin(a) * d, ds[j]]; }, 13, ds.length);
+  // each grid's beach (in the channel the higher of the two shelves shows): four sides +X, -X, +Z, -Z (u along a
+  // side, d outward) and rounded corners
+  for (const R of GRIDS) {
+    const Lx = R.hx + EDGE, Lz = R.hz + EDGE, ox = R.cx, oz = R.cz;
+    const sides = [
+      [(u, d) => [ox + Lx + d, oz + u], Lz], [(u, d) => [ox - Lx - d, oz - u], Lz], [(u, d) => [ox - u, oz + Lz + d], Lx], [(u, d) => [ox + u, oz - Lz - d], Lx],
+    ];
+    for (const [s, L] of sides) {
+      const seg = R === LUNA ? Math.max(8, Math.round(L / 6)) : 120;
+      grid((i, j) => { const u = -L + (2 * L * i) / seg; const d = ds[j]; const [x, z] = s(u, d); return [x, z, d]; }, seg + 1, ds.length);
+    }
+    const corners = [[ox + Lx, oz + Lz, 0], [ox - Lx, oz + Lz, Math.PI / 2], [ox - Lx, oz - Lz, Math.PI], [ox + Lx, oz - Lz, Math.PI * 1.5]];
+    for (const [cx, cz, a0] of corners) {
+      grid((i, j) => { const a = a0 + (Math.PI / 2) * (i / 12); const d = Math.max(ds[j], 0); return [cx + Math.cos(a) * d, cz + Math.sin(a) * d, ds[j]]; }, 13, ds.length);
+    }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

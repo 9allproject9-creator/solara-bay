@@ -136,7 +136,7 @@ class Debris {
       d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
       const wl = d.w.length();
       if (wl > 0.01) { _dq.setFromAxisAngle(_dv.copy(d.w).divideScalar(wl), wl * dt); d.q.premultiply(_dq); }
-      const gy = groundHeight(d.x, d.z);
+      const gy = groundHeight(d.x, d.z, d.y);
       if (gy < SEA_LEVEL - 0.3 && d.y < SEA_LEVEL) { d.life = Math.min(d.life, 1.5); continue; }
       if (d.y < gy + d.sy * 0.5) {
         d.y = gy + d.sy * 0.5;
@@ -726,7 +726,7 @@ export class Fleet {
           wi++;
         }
         // blob shadow
-        const gy = groundHeight(v.x, v.z);
+        const gy = groundHeight(v.x, v.z, v.y + 0.3);
         _e.set(0, v.heading, 0); _q.setFromEuler(_e);
         _p.set(v.x, gy + 0.03, v.z);
         _m2.compose(_p, _q, _s.set(v.spec.W * 1.25, 1, v.spec.L * 1.12));

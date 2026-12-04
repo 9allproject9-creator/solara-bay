@@ -2,7 +2,7 @@
 // stored in a uniform grid. Supports area queries, ray casts and circle resolution.
 
 export class StaticWorld {
-  constructor(min = -1000, size = 2000, cs = 20) {
+  constructor(min = -1400, size = 2400, cs = 20) {
     this.min = min;
     this.cs = cs;
     this.n = Math.ceil(size / cs);

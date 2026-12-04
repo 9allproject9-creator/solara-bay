@@ -7,7 +7,7 @@ import { G } from '../core/state.js';
 import { atmoMat, ATMO } from '../engine/shaderlib.js';
 import { Acc } from './landmarks.js';
 import { GeoAcc, STYLE } from './buildings.js';
-import { BT, CURB_H, PROM, pads, ramps, PORT_Q, SHIP, MARINA, LIGHTHOUSE, TOWER, LAKE } from './layout.js';
+import { BT, CURB_H, PROM, pads, ramps, PORT_Q, SHIP, MARINA, LIGHTHOUSE, TOWER, LAKE, LUNA, EDGE, BRIDGE, islandDist, beachHeight } from './layout.js';
 import { mulberry32 } from '../core/math.js';
 
 const _c = new THREE.Color();
@@ -656,20 +656,23 @@ export class Harbor {
     const sides = [
       { f: (u, d) => [-PROM - d, u], ry: Math.PI / 2, uMin: -640, uMax: 640 },          // Sunset Beach (west)
       { f: (u, d) => [PROM + d, u], ry: -Math.PI / 2, uMin: -640, uMax: 250 },           // Coral Beach (east, south of the marina)
-      { f: (u, d) => [u, -PROM - d], ry: 0, uMin: -620, uMax: 620 },                     // North Shore
+      { f: (u, d) => [u, -PROM - d], ry: 0, uMin: -620, uMax: 620, bridges: true },      // North Shore
+      { f: (u, d) => [u, LUNA.z0 - EDGE - d], ry: 0, uMin: LUNA.x0 - 10, uMax: LUNA.x1 + 10 },              // Luna Beach (north)
+      { f: (u, d) => [u, LUNA.z1 + EDGE + d], ry: Math.PI, uMin: LUNA.x0 - 10, uMax: LUNA.x1 + 10, bridges: true }, // Luna's channel side
     ];
+    const nearBridge = (sd, u) => sd.bridges && BRIDGE.xs.some((bx) => Math.abs(u - bx) < BRIDGE.hw + 12);
     const tcols = ['#f2c14e', '#4fb3bf', '#f28b82', '#9ad0a5'];
     let t = 0;
     for (const sd of sides) {
       for (let u = sd.uMin + 40; u < sd.uMax - 20; u += 170) {
-        if (Math.abs(u - 300) < 30 || Math.abs(u + 260) < 25 || Math.abs(u - 240) < 25 || Math.abs(u - 120) < 25 || Math.abs(u + 320) < 25) continue;
+        if (Math.abs(u - 300) < 30 || Math.abs(u + 260) < 25 || Math.abs(u - 240) < 25 || Math.abs(u - 120) < 25 || Math.abs(u + 320) < 25 || nearBridge(sd, u)) continue;
         const [x, z] = sd.f(u, 24);
         towerAt(x, z, sd.ry, tcols[t++ % 4]);
       }
       // umbrellas + towels in clusters
       for (let k = 0; k < 34; k++) {
         const u = sd.uMin + rnd() * (sd.uMax - sd.uMin), d = 8 + rnd() * 22;
-        if (Math.abs(u - 300) < 25 || Math.abs(u + 260) < 18 || Math.abs(u - 240) < 18) continue;
+        if (Math.abs(u - 300) < 25 || Math.abs(u + 260) < 18 || Math.abs(u - 240) < 18 || nearBridge(sd, u)) continue;
         const n = 1 + Math.floor(rnd() * 3);
         for (let j = 0; j < n; j++) {
           const [x, z] = sd.f(u + j * 3.2, d + (rnd() - 0.5) * 2);
@@ -737,7 +740,7 @@ export class Harbor {
       const tm = mk(towel, atmoMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), 'hbTowel'), this.umb.length);
       const e = new THREE.Euler(), col = new THREE.Color();
       this.umb.forEach((u, i) => {
-        const gy = -0.05 + 0.12 - 0.017 * Math.max(0, Math.abs(Math.abs(u.x) > Math.abs(u.z) ? u.x : u.z) - PROM);
+        const gy = -0.05 + beachHeight(Math.max(0, islandDist(u.x, u.z)));
         e.set(u.tilt, u.ry, u.tilt * 0.5, 'YXZ'); q.setFromEuler(e); p.set(u.x, gy, u.z); s.set(1, 1, 1);
         m.compose(p, q, s);
         pm.setMatrixAt(i, m); cm.setMatrixAt(i, m);

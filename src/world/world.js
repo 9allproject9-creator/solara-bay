@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { StaticWorld } from './collision.js';
 import { buildGround } from './ground.js';
+import { Bridges } from './bridges.js';
 import { buildBuildings } from './buildings.js';
 import { buildShopStrip } from './shopstrip.js';
 import { Props } from './props.js';
@@ -27,6 +28,7 @@ export class World {
   steps() {
     return [
       ['도로와 해변을 까는 중', () => { this.ground = buildGround(this.scene, this.blocks); }],
+      ['루나 아일랜드로 가는 다리를 놓는 중', () => { this.bridges = new Bridges(this.scene, this.statics); }],
       ['빌딩을 올리는 중', () => { this.bdata = buildBuildings(this.scene, this.blocks, this.statics); }],
       ['가로등과 야자수를 심는 중', () => { this.props = new Props(this.scene, this.blocks, this.statics, this.bdata); this.propPlan = planNewProps(this.blocks, this.statics); }],
       ['상점 인테리어를 꾸미는 중', () => { this.interiors = new Interiors(this.scene, this.blocks, this.statics); this.units = new Units(this.scene, this.bdata.units, this.statics); buildShopStrip(this.bdata.shopFacades, this.bdata.units, this.bdata.signs); }],
@@ -124,7 +126,7 @@ export class World {
     return best;
   }
 
-  groundHeight(x, z) { return groundHeight(x, z); }
+  groundHeight(x, z, y) { return groundHeight(x, z, y); }
 
   update(dt) {
     if (this.props) this.props.update(dt);

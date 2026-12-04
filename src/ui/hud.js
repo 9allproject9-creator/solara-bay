@@ -2,68 +2,76 @@
 // speedometer, prompts, toasts, big messages, crosshair & hit markers, full-screen map.
 import { G } from '../core/state.js';
 import { clamp, fmtMoney, lerp } from '../core/math.js';
-import { CELL, N, COAST, PROM, BT, districtName, groundHeight, PORT_Q, SHIP, MARINA, LIGHTHOUSE, TOWER, LAKE } from '../world/layout.js';
+import { CELL, N, COAST, PROM, BT, districtName, groundHeight, PORT_Q, SHIP, MARINA, LIGHTHOUSE, TOWER, LAKE, GRIDS, LUNA, BRIDGE, EDGE, gridAt } from '../world/layout.js';
 import { roadPath } from '../ai/police.js';
 
 const $ = (id) => document.getElementById(id);
-const MAPW = 1700, MAPO = 850; // map image covers [-850, 850] at 1px/m
+const MAPW = 1700, MAPO = 850, MAPH = 2300, MAPOZ = 1450; // map image covers x [-850, 850], z [-1450, 850] at 1px/m
 
 function buildMapImage(world) {
   const c = document.createElement('canvas');
-  c.width = MAPW; c.height = MAPW;
+  c.width = MAPW; c.height = MAPH;
   const g = c.getContext('2d');
-  const X = (x) => x + MAPO;
-  g.fillStyle = '#0c2433'; g.fillRect(0, 0, MAPW, MAPW);
+  const X = (x) => x + MAPO, Z = (z) => z + MAPOZ;
+  g.fillStyle = '#0c2433'; g.fillRect(0, 0, MAPW, MAPH);
   // shallow water + sand
-  g.fillStyle = '#12475a';
-  roundRect(g, X(-PROM - 80), X(-PROM - 80), (PROM + 80) * 2, (PROM + 80) * 2, 120); g.fill();
-  g.fillStyle = '#b8a27a';
-  roundRect(g, X(-PROM - 42), X(-PROM - 42), (PROM + 42) * 2, (PROM + 42) * 2, 42); g.fill();
-  g.fillStyle = '#7a6a58';
-  g.fillRect(X(-PROM), X(-PROM), PROM * 2, PROM * 2);
-  // roads base
+  const ring = (e, r, col) => {
+    g.fillStyle = col;
+    for (const R of GRIDS) {
+      const x0 = R.x0 - EDGE - e, z0 = R.z0 - EDGE - e, w = R.x1 - R.x0 + 2 * (EDGE + e), h = R.z1 - R.z0 + 2 * (EDGE + e);
+      if (r > 0) { roundRect(g, X(x0), Z(z0), w, h, r); g.fill(); } else g.fillRect(X(x0), Z(z0), w, h);
+    }
+  };
+  ring(80, 120, '#12475a'); ring(42, 42, '#b8a27a'); ring(0, 0, '#7a6a58'); ring(-(EDGE - (COAST - 700)), 0, '#9aa3ad');
+  // the bridges over the channel
   g.fillStyle = '#9aa3ad';
-  g.fillRect(X(-COAST), X(-COAST), COAST * 2, COAST * 2);
+  for (const bx of BRIDGE.xs) g.fillRect(X(bx - BRIDGE.hw), Z(BRIDGE.z1), BRIDGE.hw * 2, BRIDGE.len);
+  g.fillStyle = 'rgba(255,226,176,0.55)';
+  for (const bx of BRIDGE.xs) { g.fillRect(X(bx - BRIDGE.hw), Z(BRIDGE.z1), 1.5, BRIDGE.len); g.fillRect(X(bx + BRIDGE.hw - 1.5), Z(BRIDGE.z1), 1.5, BRIDGE.len); }
   // blocks
   for (const b of world.blocks) {
     g.fillStyle = b.type === BT.PARK ? '#3d6b3f' : b.type === BT.PLAZA || b.type === BT.TOWER ? '#5a5650' : b.type === BT.PARKING ? '#3f4349' : b.type === BT.PORT ? '#55524d' : b.type === BT.HOUSES ? '#34413a' : '#2b3038';
-    g.fillRect(X(b.cx - 42), X(b.cz - 42), 84, 84);
+    g.fillRect(X(b.cx - 42), Z(b.cz - 42), 84, 84);
   }
   // buildings
   g.fillStyle = '#3d444f';
-  for (const bl of world.bdata.list) g.fillRect(X(bl.x0), X(bl.z0), bl.x1 - bl.x0, bl.z1 - bl.z0);
+  for (const bl of world.bdata.list) g.fillRect(X(bl.x0), Z(bl.z0), bl.x1 - bl.x0, bl.z1 - bl.z0);
   g.strokeStyle = 'rgba(255,255,255,0.05)';
-  for (const bl of world.bdata.list) g.strokeRect(X(bl.x0) + 0.5, X(bl.z0) + 0.5, bl.x1 - bl.x0 - 1, bl.z1 - bl.z0 - 1);
+  for (const bl of world.bdata.list) g.strokeRect(X(bl.x0) + 0.5, Z(bl.z0) + 0.5, bl.x1 - bl.x0 - 1, bl.z1 - bl.z0 - 1);
   // port quay, ship, marina docks, lake, lighthouse, Sky Tower
-  g.fillStyle = '#6d6a64'; g.fillRect(X(PORT_Q.x0), X(PORT_Q.z0), PORT_Q.x1 - PORT_Q.x0, PORT_Q.z1 - PORT_Q.z0);
+  g.fillStyle = '#6d6a64'; g.fillRect(X(PORT_Q.x0), Z(PORT_Q.z0), PORT_Q.x1 - PORT_Q.x0, PORT_Q.z1 - PORT_Q.z0);
   g.fillStyle = '#b5523b';
-  for (let z = 713; z < 758; z += 13.3) for (let x = PORT_Q.x0 + 10; x < PORT_Q.x1 - 22; x += 12.7) if (Math.floor((x - PORT_Q.x0) / 12.7) % 5 !== 4) g.fillRect(X(x), X(z), 12, 5);
-  g.fillStyle = '#1f3a5c'; g.fillRect(X(SHIP.x0), X(SHIP.z0), SHIP.x1 - SHIP.x0, SHIP.z1 - SHIP.z0);
-  g.fillStyle = '#8a6a4a'; g.fillRect(X(MARINA.x0), X(MARINA.z0), 6, MARINA.z1 - MARINA.z0);
-  for (const pz of [330, 400, 470, 540]) { g.fillRect(X(MARINA.x0), X(pz - 1.5), MARINA.x1 - MARINA.x0, 3); for (let fx = 768; fx < MARINA.x1 - 4; fx += 12) g.fillRect(X(fx), X(pz - 11.5), 1.4, 23); }
-  g.fillStyle = '#2f6f8a'; g.beginPath(); g.arc(X(LAKE.x), X(LAKE.z), LAKE.r, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#5a5650'; g.beginPath(); g.arc(X(LIGHTHOUSE.x), X(LIGHTHOUSE.z), 11, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#e74c3c'; g.beginPath(); g.arc(X(LIGHTHOUSE.x), X(LIGHTHOUSE.z), 4, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#d8d4cc'; g.beginPath(); g.arc(X(TOWER.x), X(TOWER.z), 13, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#8fd3ff'; g.beginPath(); g.arc(X(TOWER.x), X(TOWER.z), 6, 0, Math.PI * 2); g.fill();
+  for (let z = 713; z < 758; z += 13.3) for (let x = PORT_Q.x0 + 10; x < PORT_Q.x1 - 22; x += 12.7) if (Math.floor((x - PORT_Q.x0) / 12.7) % 5 !== 4) g.fillRect(X(x), Z(z), 12, 5);
+  g.fillStyle = '#1f3a5c'; g.fillRect(X(SHIP.x0), Z(SHIP.z0), SHIP.x1 - SHIP.x0, SHIP.z1 - SHIP.z0);
+  g.fillStyle = '#8a6a4a'; g.fillRect(X(MARINA.x0), Z(MARINA.z0), 6, MARINA.z1 - MARINA.z0);
+  for (const pz of [330, 400, 470, 540]) { g.fillRect(X(MARINA.x0), Z(pz - 1.5), MARINA.x1 - MARINA.x0, 3); for (let fx = 768; fx < MARINA.x1 - 4; fx += 12) g.fillRect(X(fx), Z(pz - 11.5), 1.4, 23); }
+  g.fillStyle = '#2f6f8a'; g.beginPath(); g.arc(X(LAKE.x), Z(LAKE.z), LAKE.r, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#5a5650'; g.beginPath(); g.arc(X(LIGHTHOUSE.x), Z(LIGHTHOUSE.z), 11, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#e74c3c'; g.beginPath(); g.arc(X(LIGHTHOUSE.x), Z(LIGHTHOUSE.z), 4, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#d8d4cc'; g.beginPath(); g.arc(X(TOWER.x), Z(TOWER.z), 13, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#8fd3ff'; g.beginPath(); g.arc(X(TOWER.x), Z(TOWER.z), 6, 0, Math.PI * 2); g.fill();
   // center lines
   g.strokeStyle = 'rgba(255,214,120,0.35)'; g.lineWidth = 1;
-  for (let i = -N; i <= N; i++) {
-    g.beginPath(); g.moveTo(X(i * CELL), X(-COAST)); g.lineTo(X(i * CELL), X(COAST)); g.stroke();
-    g.beginPath(); g.moveTo(X(-COAST), X(i * CELL)); g.lineTo(X(COAST), X(i * CELL)); g.stroke();
+  for (const R of GRIDS) {
+    const e = COAST - 700;
+    for (let i = R.i0; i <= R.i1; i++) { g.beginPath(); g.moveTo(X(i * CELL), Z(R.z0 - e)); g.lineTo(X(i * CELL), Z(R.z1 + e)); g.stroke(); }
+    for (let j = R.j0; j <= R.j1; j++) { g.beginPath(); g.moveTo(X(R.x0 - e), Z(j * CELL)); g.lineTo(X(R.x1 + e), Z(j * CELL)); g.stroke(); }
   }
+  for (const bx of BRIDGE.xs) { g.beginPath(); g.moveTo(X(bx), Z(BRIDGE.z0)); g.lineTo(X(bx), Z(BRIDGE.z1)); g.stroke(); }
   // district labels
   const labels = [
     ['솔라라 다운타운', 0, 40, 26], ['올드타운', -360, -260, 24], ['아트 디스트릭트', -360, 260, 24], ['하이츠', 360, -260, 24], ['마리나 디스트릭트', 360, 260, 24],
     ['솔라라 컨테이너 항만', 425, 785, 22], ['솔라라 마리나', 790, 436, 20], ['등대곶', LIGHTHOUSE.x + 10, LIGHTHOUSE.z - 22, 20], ['스카이 타워', TOWER.x, TOWER.z + 30, 20],
     ['선라이즈 호수공원', LAKE.x, LAKE.z + 34, 18], ['선셋 비치', -770, -120, 20], ['코랄 비치', 770, -200, 20], ['노스 쇼어', 0, -770, 20],
     ['웨스트 빌리지', -560, 40, 18], ['이스트 빌리지', 560, 40, 18], ['노스 게이트', 0, -560, 18], ['사우스 게이트', -120, 560, 18],
+    ['루나 아일랜드', LUNA.cx, LUNA.cz, 26], ['루나 비치', LUNA.cx, LUNA.z0 - 52, 20],
+    [BRIDGE.names[0], BRIDGE.xs[0] - 78, (BRIDGE.z0 + BRIDGE.z1) / 2, 16], [BRIDGE.names[1], BRIDGE.xs[1] + 84, (BRIDGE.z0 + BRIDGE.z1) / 2, 16],
   ];
   g.textAlign = 'center'; g.textBaseline = 'middle';
   for (const [t, x, z, size] of labels) {
     g.font = `700 ${size}px "IBM Plex Sans KR", sans-serif`;
-    g.lineWidth = 5; g.strokeStyle = 'rgba(6,10,16,0.75)'; g.strokeText(t, X(x), X(z));
-    g.fillStyle = 'rgba(246,234,210,0.9)'; g.fillText(t, X(x), X(z));
+    g.lineWidth = 5; g.strokeStyle = 'rgba(6,10,16,0.75)'; g.strokeText(t, X(x), Z(z));
+    g.fillStyle = 'rgba(246,234,210,0.9)'; g.fillText(t, X(x), Z(z));
   }
   return c;
 }
@@ -326,7 +334,7 @@ export class HUD {
     g.translate(hw, cy);
     g.rotate(rot);
     g.scale(zoom, zoom);
-    if (this.mapImg) g.drawImage(this.mapImg, -(px + MAPO), -(pz + MAPO));
+    if (this.mapImg) g.drawImage(this.mapImg, -(px + MAPO), -(pz + MAPOZ));
     // route
     if (this.route && this.route.length > 1) {
       g.strokeStyle = '#c792ff'; g.lineWidth = 7 / zoom * (H / 224); g.lineJoin = 'round'; g.lineCap = 'round';
@@ -437,7 +445,7 @@ export class HUD {
     window.addEventListener('mouseup', (e) => {
       if (drag && !drag.moved && G.uiOpen === 'map' && e.target === c) {
         const [wx, wz] = this.mapToWorld(e.clientX, e.clientY);
-        if (Math.abs(wx) < PROM + 60 && Math.abs(wz) < PROM + 60) this.setWaypoint(wx, wz);
+        if (gridAt(wx, wz, -60)) this.setWaypoint(wx, wz);
       }
       drag = null;
     });
@@ -460,7 +468,7 @@ export class HUD {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = '#071a26'; g.fillRect(0, 0, W, H);
     g.setTransform(d * this.mapZoom, 0, 0, d * this.mapZoom, W / 2 - this.mapPan.x * d * this.mapZoom, H / 2 - this.mapPan.z * d * this.mapZoom);
-    if (this.mapImg) g.drawImage(this.mapImg, -MAPO, -MAPO);
+    if (this.mapImg) g.drawImage(this.mapImg, -MAPO, -MAPOZ);
     if (this.route && this.route.length > 1) {
       g.strokeStyle = '#c792ff'; g.lineWidth = 6 / this.mapZoom; g.lineJoin = 'round'; g.lineCap = 'round';
       g.beginPath(); g.moveTo(this.route[0].x, this.route[0].z);

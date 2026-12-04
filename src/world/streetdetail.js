@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { atmoMat } from '../engine/shaderlib.js';
 import { Acc } from './landmarks.js';
-import { BT, CELL, N, CURB_H, PROM, LAMP_POLE, HALF_ROAD, LANE_OFF } from './layout.js';
+import { BT, CELL, N, CURB_H, PROM, LAMP_POLE, HALF_ROAD, LANE_OFF, LUNA, gridAt } from './layout.js';
 import { mulberry32 } from '../core/math.js';
 
 const CHUNK = 350;
@@ -26,20 +26,23 @@ const EW_NAMES = [
   ['3번가', '3RD STREET'], ['선라이즈 로', 'SUNRISE RD'], ['4번가', '4TH STREET'], ['카나리 로', 'CANARY RD'],
   ['5번가', '5TH STREET'], ['도크 로', 'DOCK RD'], ['하버프런트 로', 'HARBORFRONT RD'],
 ];
+// Luna Island's cross streets, north to south (its avenues carry on the city's names)
+const LUNA_EW = [['노스포인트 로', 'NORTH POINT RD'], ['루나 스트립', 'LUNA STRIP'], ['문라이트 애비뉴', 'MOONLIGHT AVE'], ['루나 하버 로', 'LUNA HARBOR RD']];
 export function streetNameAt(x, z) {
   // nearest road: returns the Korean name of the street the point is on (for the HUD / story)
   const i = Math.round(x / CELL), j = Math.round(z / CELL);
   const dx = Math.abs(x - i * CELL), dz = Math.abs(z - j * CELL);
   if (dx < dz && i >= -N && i <= N) return NS_NAMES[i + N][0];
   if (j >= -N && j <= N) return EW_NAMES[j + N][0];
+  if (j >= LUNA.j0 && j <= LUNA.j1) return LUNA_EW[j - LUNA.j0][0];
   return null;
 }
 
 function nameAtlas() {
-  const cw = 512, chh = 128, cols = 2, rows = 16;
+  const cw = 512, chh = 128, cols = 2, rows = 17;
   const c = document.createElement('canvas'); c.width = cw * cols; c.height = chh * rows;
   const x = c.getContext('2d');
-  const all = [...NS_NAMES, ...EW_NAMES];
+  const all = [...NS_NAMES, ...EW_NAMES, ...LUNA_EW];
   all.forEach(([ko, en], k) => {
     const ox = (k % cols) * cw, oy = Math.floor(k / cols) * chh;
     x.fillStyle = '#17643f'; x.fillRect(ox, oy, cw, chh);
@@ -145,7 +148,7 @@ export class StreetDetail {
     for (let side = 0; side < 4; side++) {
       const F = this.frame(b, side);
       const [mx, mz] = F.P(0, 40);
-      if (Math.abs(mx) > PROM - 20 || Math.abs(mz) > PROM - 20) continue;
+      if (!gridAt(mx, mz, 20)) continue;
       const c = this.ch(mx, mz);
       // ---- bus shelter ----
       const pShelter = b.type === BT.HOUSES ? 0.12 : urban ? 0.32 : dist === 'coast' ? 0.28 : 0.18;
@@ -229,7 +232,10 @@ export class StreetDetail {
   // green street-name blades on the signal pole at every intersection
   nameSigns() {
     const { cols, rows } = this.atlas;
-    for (let i = -N + 1; i <= N - 1; i++) for (let j = -N + 1; j <= N - 1; j++) {
+    const at = [];
+    for (let i = -N + 1; i <= N - 1; i++) for (let j = -N + 1; j <= N - 1; j++) at.push([i, j, 15 + (j + N)]);
+    for (let i = LUNA.i0 + 1; i <= LUNA.i1 - 1; i++) for (let j = LUNA.j0 + 1; j <= LUNA.j1 - 1; j++) at.push([i, j, 30 + (j - LUNA.j0)]);
+    for (const [i, j, ewK] of at) {
       const cx = i * CELL, cz = j * CELL;
       const px = cx + 9.2, pz = cz + 9.2;
       const c = this.ch(px, pz);
@@ -252,7 +258,7 @@ export class StreetDetail {
           c.M.box(x - t, yy + H, z0, x + t, yy + H + 0.03, z1, '#2b2e33');
         }
       };
-      blade(15 + (j + N), true);   // E-W road (z = cz) — blade parallel to x
+      blade(ewK, true);            // E-W road (z = cz) — blade parallel to x
       blade(i + N, false);         // N-S road (x = cx) — blade parallel to z
     }
   }
@@ -422,6 +428,12 @@ export class StreetDetail {
         pts.push([i * CELL + lane, along]);   // N-S road
         pts.push([along, i * CELL + lane]);   // E-W road
       }
+    }
+    const rl = mulberry32(31337);
+    const lane = () => (rl() < 0.5 ? -1 : 1) * LANE_OFF[rl() < 0.5 ? 0 : 1];
+    for (let k = 0; k < 2; k++) {
+      for (let i = LUNA.i0; i <= LUNA.i1; i++) for (let j = LUNA.j0; j < LUNA.j1; j++) pts.push([i * CELL + lane(), j * CELL + 20 + rl() * 60]);
+      for (let j = LUNA.j0; j <= LUNA.j1; j++) for (let i = LUNA.i0; i < LUNA.i1; i++) pts.push([i * CELL + 20 + rl() * 60, j * CELL + lane()]);
     }
     const g = new THREE.CircleGeometry(0.42, 18).rotateX(-Math.PI / 2);
     const tex = (() => {

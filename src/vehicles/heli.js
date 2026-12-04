@@ -171,7 +171,7 @@ export class Heli {
     const ox = this.x, oy = this.y, oz = this.z;
     this.x += this.vx * dt; this.y += this.vy * dt; this.z += this.vz * dt;
     // ground
-    const gy = Math.max(groundHeight(this.x, this.z), SEA_LEVEL - 0.2);
+    const gy = Math.max(groundHeight(this.x, this.z, oy), SEA_LEVEL - 0.2);
     if (this.y < gy) {
       if (this.vy < -9) this.damage((-this.vy - 9) * 120);
       this.y = gy; this.vy = Math.max(0, this.vy);

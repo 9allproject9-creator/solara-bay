@@ -3,7 +3,7 @@
 // and spawn / despawn in a ring around the player. Parked cars fill parking lots.
 import * as THREE from 'three';
 import { G } from '../core/state.js';
-import { CELL, N, DIRS, LANE_OFF, STOP_D, nodeValid, signalState, groundHeight } from '../world/layout.js';
+import { CELL, N, DIRS, LANE_OFF, STOP_D, nodeValid, bridgeNode, signalState, groundHeight } from '../world/layout.js';
 import { TRAFFIC_MIX } from '../vehicles/specs.js';
 import { clamp, rand, randInt, pickWeighted, wrapAngle, lerp } from '../core/math.js';
 import { voiceProfile } from '../audio/speech.js';
@@ -72,7 +72,7 @@ export class Driver {
     this.lastWp = { x: sx, z: sz }; // the path segment the car is on starts here (used for pure pursuit)
     const [ex, ez] = laneEnd(e.i, e.j, e.d, e.l);
     const [dx, dz] = DIRS[e.d];
-    this.wps.push({ x: ex, z: ez, stop: true, ni: e.i + dx, nj: e.j + dz, axis: e.d % 2 === 0 ? 0 : 1, edge: e });
+    this.wps.push({ x: ex, z: ez, stop: !bridgeNode(e.i + dx, e.j + dz), ni: e.i + dx, nj: e.j + dz, axis: e.d % 2 === 0 ? 0 : 1, edge: e });
     this.extend();
   }
 
@@ -132,7 +132,7 @@ export class Driver {
         this.wps.push({ x: u * u * p0x + 2 * u * t * c1x + t * t * p2x, z: u * u * p0z + 2 * u * t * c1z + t * t * p2z, turn, side, inter: true });
       }
       const [ex, ez] = laneEnd(ni, nj, nd, nl);
-      this.wps.push({ x: ex, z: ez, stop: true, ni: ni + DIRS[nd][0], nj: nj + DIRS[nd][1], axis: nd % 2 === 0 ? 0 : 1, edge: ne });
+      this.wps.push({ x: ex, z: ez, stop: !bridgeNode(ni + DIRS[nd][0], nj + DIRS[nd][1]), ni: ni + DIRS[nd][0], nj: nj + DIRS[nd][1], axis: nd % 2 === 0 ? 0 : 1, edge: ne });
     }
   }
 

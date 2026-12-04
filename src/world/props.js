@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { atmoMat, ATMO, GLSL_SIGNAL, GLSL_FOG_FN, GLSL_NOISE } from '../engine/shaderlib.js';
-import { CELL, N, CURB_H, LAMP_POLE, PROM, COAST, BT, sigOffset, BLOCK_HALF, groundHeight, PORT_Q, MARINA, LAKE } from './layout.js';
+import { CELL, N, CURB_H, LAMP_POLE, PROM, COAST, BT, sigOffset, BLOCK_HALF, groundHeight, PORT_Q, MARINA, LAKE, GRIDS, LUNA, BRIDGE, inProm } from './layout.js';
 import { mulberry32, clamp } from '../core/math.js';
 import { G } from '../core/state.js';
 import { makeSignAtlas, makeAdAtlas, makeFrondTexture, makeLeafTexture, SIGN_COLS, SIGN_ROWS, AD_COLS, AD_ROWS, SIGN_SPECIAL, SIGN_NEON, GLOW, signMaterial } from './textures.js';
@@ -412,9 +412,10 @@ export class Props {
 
     const addBreakable = (kind, x, z, r, h, ry, groups) => {
       const rec = { kind, x, z, ry, broken: false, timer: 0, inst: null };
-      const col = this.world.add({ kind: 'cyl', x, z, r, minY: -1, maxY: h, prop: rec });
+      const gy = groundHeight(x, z);   // on a bridge deck the post stands 8 m up
+      const col = this.world.add({ kind: 'cyl', x, z, r, minY: gy - 1, maxY: gy + h, prop: rec });
       rec.collider = col;
-      const m = mat4(x, groundHeight(x, z), z, ry);
+      const m = mat4(x, gy, z, ry);
       for (const g of groups) g.add(m, rec);
       this.breakables.push(rec);
       return rec;
@@ -435,6 +436,24 @@ export class Props {
         }
       }
     }
+    // Luna Island's streets, and the bridges over the channel (lamps along their decks only)
+    for (const k of [-1, 0, 1]) {
+      for (let i = LUNA.i0; i <= LUNA.i1; i++) for (let j = LUNA.j0; j < LUNA.j1; j++) {
+        const along = j * CELL + CELL / 2 + k * 30;
+        addBreakable('lamp', i * CELL + LAMP_POLE, along, 0.18, 7.6, Math.PI, [lamps, bulbs, cones]);
+        addBreakable('lamp', i * CELL - LAMP_POLE, along, 0.18, 7.6, 0, [lamps, bulbs, cones]);
+      }
+      for (let j = LUNA.j0; j <= LUNA.j1; j++) for (let i = LUNA.i0; i < LUNA.i1; i++) {
+        const along = i * CELL + CELL / 2 + k * 30;
+        addBreakable('lamp', along, j * CELL + LAMP_POLE, 0.18, 7.6, Math.PI / 2, [lamps, bulbs, cones]);
+        addBreakable('lamp', along, j * CELL - LAMP_POLE, 0.18, 7.6, -Math.PI / 2, [lamps, bulbs, cones]);
+      }
+      for (const bx of BRIDGE.xs) for (let j = LUNA.j1; j < -N; j++) {
+        const along = j * CELL + CELL / 2 + k * 30;
+        addBreakable('lamp', bx + LAMP_POLE, along, 0.18, 7.6, Math.PI, [lamps, bulbs, cones]);
+        addBreakable('lamp', bx - LAMP_POLE, along, 0.18, 7.6, 0, [lamps, bulbs, cones]);
+      }
+    }
 
     // --- traffic signals at every intersection ---
     const corners = [
@@ -442,13 +461,18 @@ export class Props {
       [1, 1, Math.PI, 1], [1, -1, -Math.PI / 2, 0], [-1, -1, 0, 1], [-1, 1, Math.PI / 2, 0],
     ];
     const lampLocal = [new THREE.Vector3(5.2, 5.28, -0.17), new THREE.Vector3(5.2, 4.95, -0.17), new THREE.Vector3(5.2, 4.62, -0.17)];
-    for (let i = -N; i <= N; i++) for (let j = -N; j <= N; j++) {
-      if (Math.abs(i) === N && Math.abs(j) === N) continue;
+    const sigAt = [];
+    for (let i = -N; i <= N; i++) for (let j = -N; j <= N; j++) if (!(Math.abs(i) === N && Math.abs(j) === N)) sigAt.push([i, j, GRIDS[0]]);
+    for (let i = LUNA.i0; i <= LUNA.i1; i++) for (let j = LUNA.j0; j <= LUNA.j1; j++) {
+      if ((i === LUNA.i0 || i === LUNA.i1) && (j === LUNA.j0 || j === LUNA.j1)) continue;
+      sigAt.push([i, j, LUNA]);
+    }
+    for (const [i, j, R] of sigAt) {
       const cx = i * CELL, cz = j * CELL;
       const offs = sigOffset(i, j);
       for (const [sx, sz, ry, axis] of corners) {
         const x = cx + sx * 9.2, z = cz + sz * 9.2;
-        if (Math.abs(x) > PROM - 1 || Math.abs(z) > PROM - 1) continue;
+        if (!inProm(R, x, z, 1)) continue;
         const m = mat4(x, CURB_H, z, ry);
         signals.add(m);
         this.world.add({ kind: 'cyl', x, z, r: 0.2, minY: -1, maxY: 6.1 });
@@ -460,10 +484,10 @@ export class Props {
     }
 
     // --- vegetation & furniture ---
-    const treeAt = (x, z, kind, s = 1) => {
+    const treeAt = (x, z, kind, s = 1, rg = rnd) => {
       const y = groundHeight(x, z);
-      const ry = rnd() * Math.PI * 2;
-      const m = mat4(x, y, z, ry, s * (0.85 + rnd() * 0.3));
+      const ry = rg() * Math.PI * 2;
+      const m = mat4(x, y, z, ry, s * (0.85 + rg() * 0.3));
       if (kind === 'palm') { palmT.add(m); palmC.add(m); this.world.add({ kind: 'cyl', x, z, r: 0.28, minY: -1, maxY: 9 }); }
       else { trunks.add(m); crowns.add(m); cards.add(m); this.world.add({ kind: 'cyl', x, z, r: 0.3, minY: -1, maxY: 4 }); }
     };
@@ -473,6 +497,7 @@ export class Props {
         const pts = [[u, 712], [u, -712], [712, u], [-712, u]];
         const [x, z] = pts[side];
         if (side === 0 && x > PORT_Q.x0 - 8 && x < PORT_Q.x1 + 8) continue; // container quay
+        if (side === 1 && BRIDGE.xs.some((bx) => Math.abs(x - bx) < BRIDGE.hw + 2)) { rnd(); rnd(); continue; } // a bridge leaves here
         treeAt(x, z, 'palm');
         if ((Math.round(u) % 42) === 0) {
           const ry = side === 0 ? 0 : side === 1 ? Math.PI : side === 2 ? Math.PI / 2 : -Math.PI / 2;
@@ -489,11 +514,39 @@ export class Props {
       const pts = [[u, d], [u, -d], [d, u], [-d, u]];
       if (side === 0 && u > PORT_Q.x0 - 10 && u < PORT_Q.x1 + 10) continue;
       if (side === 2 && u > MARINA.z0 - 12 && u < MARINA.z1 + 12) continue;
+      if (side === 1 && BRIDGE.xs.some((bx) => Math.abs(u - bx) < BRIDGE.hw + 4)) { rnd(); rnd(); rnd(); continue; }
       treeAt(pts[side][0], pts[side][1], 'palm', 0.9 + rnd() * 0.25);
+    }
+    // Luna Island: palms along its promenade (a bench now and then) and out on its sand (its own random stream)
+    {
+      const rl = mulberry32(5150), L = LUNA, e = 12, sd = 728 - 700;
+      const nearB = (x, w) => BRIDGE.xs.some((bx) => Math.abs(x - bx) < BRIDGE.hw + w);
+      const palm = (x, z, ry, bench) => {
+        treeAt(x, z, 'palm', 1, rl);
+        if (!bench) return;
+        const [bx, bz] = Math.abs(ry) < 0.1 || Math.abs(ry - Math.PI) < 0.1 ? [x + 7, z] : [x, z + 7];
+        benches.add(mat4(bx, CURB_H, bz, ry + Math.PI));
+        this.benchSpots.push({ x: bx, z: bz, h: ry + Math.PI, taken: null });
+        this.world.add({ kind: 'cyl', x: bx, z: bz, r: 0.6, minY: -1, maxY: 1 });
+      };
+      let n = 0;
+      for (let x = L.x0 - 6; x <= L.x1 + 6; x += 14) {
+        if (!nearB(x, 2)) palm(x, L.z1 + e, 0, n % 3 === 1);
+        palm(x, L.z0 - e, Math.PI, n % 3 === 2);
+        n++;
+      }
+      for (let z = L.z0 - 6; z <= L.z1 + 6; z += 14) { palm(L.x1 + e, z, Math.PI / 2, n % 3 === 1); palm(L.x0 - e, z, -Math.PI / 2, n % 3 === 2); n++; }
+      for (let k = 0; k < 36; k++) {
+        const side = k % 4, d = sd + rl() * 14;
+        const u = side < 2 ? L.x0 + 10 + rl() * (L.x1 - L.x0 - 20) : L.z0 + 10 + rl() * (L.z1 - L.z0 - 20);
+        const pts = [[u, L.z1 + d], [u, L.z0 - d], [L.x1 + d, u], [L.x0 - d, u]];
+        if (side === 0 && nearB(u, 4)) continue;
+        treeAt(pts[side][0], pts[side][1], 'palm', 0.9 + rl() * 0.25, rl);
+      }
     }
     for (const b of blocks) {
       const r2 = mulberry32(b.seed + 7);
-      const coast = b.district === 'coast';
+      const coast = b.district === 'coast' || b.district === 'luna';
       const downtown = b.district === 'downtown';
       // sidewalk trees
       const sideP = b.type === BT.PORT ? 0 : coast ? 0.75 : downtown ? 0.25 : 0.5;

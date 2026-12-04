@@ -350,7 +350,7 @@ export class Weapons {
       d.v.y -= 9.8 * dt;
       o.position.addScaledVector(d.v, dt);
       o.quaternion.multiply(_dq.setFromEuler(_de.set(d.av.x * dt, d.av.y * dt, d.av.z * dt)));
-      const gy = Math.max(groundHeight(o.position.x, o.position.z), G.world.statics.floorAt(o.position.x, o.position.z, o.position.y + 0.3)) + 0.018;
+      const gy = Math.max(groundHeight(o.position.x, o.position.z, o.position.y), G.world.statics.floorAt(o.position.x, o.position.z, o.position.y + 0.3)) + 0.018;
       if (o.position.y < gy) {
         o.position.y = gy;
         if (d.v.y < -1.2 && d.hits < 2) {
@@ -554,7 +554,7 @@ export class Weapons {
         if (G.fx) { G.fx.smoke(ox, oy, oz, 0.75, 0.45); G.fx.fire(ox, oy, oz, 0.5); }
         const dx = p.x - ox, dy = p.y - oy, dz = p.z - oz, L = Math.hypot(dx, dy, dz);
         const h = L > 0 ? this.trace(ox, oy, oz, dx / L, dy / L, dz / L, L, p.shooter, p.shooter && p.shooter.vehicle) : null;
-        if (h || p.t > 6 || p.y < groundHeight(p.x, p.z)) {
+        if (h || p.t > 6 || p.y < groundHeight(p.x, p.z, p.y)) {
           const ex = h ? h.x : p.x, ey = h ? h.y : p.y, ez = h ? h.z : p.z;
           this.scene.remove(p.mesh);
           this.projectiles.splice(i, 1);
@@ -563,7 +563,7 @@ export class Weapons {
       } else {
         p.vy -= 18 * dt;
         let nx = p.x + p.vx * dt, ny = p.y + p.vy * dt, nz = p.z + p.vz * dt;
-        const gy = groundHeight(nx, nz);
+        const gy = groundHeight(nx, nz, p.y);
         if (ny < gy + 0.07) { ny = gy + 0.07; p.vy = Math.abs(p.vy) * 0.35; p.vx *= 0.6; p.vz *= 0.6; if (Math.abs(p.vy) > 1.5 && G.audio) G.audio.impact(0.12, nx, ny, nz, 'metal'); }
         const pos = { x: nx, z: nz };
         if (G.world.statics.resolveCircle(pos, ny, 0.1, 0.08)) { p.vx *= -0.4; p.vz *= -0.4; nx = pos.x; nz = pos.z; }

@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { G } from '../core/state.js';
 import { Actor } from '../actors/actor.js';
 import { Humanoid, randomPalette, randomVariant, BLOW } from '../actors/humanoid.js';
-import { CELL, N, SIG_CYCLE, sigOffset, blockAt, groundHeight } from '../world/layout.js';
+import { CELL, N, SIG_CYCLE, sigOffset, blockAt, blockOf, groundHeight } from '../world/layout.js';
 import { clamp, rand, randInt, damp, dampAngle, pick, wrapAngle, smoothstep } from '../core/math.js';
 import { voiceProfile } from '../audio/speech.js';
 import { CONVOS } from '../game/dialogue.js';
@@ -972,8 +972,8 @@ export class Peds {
     let fallback = null;
     for (let t = 0; t < 16; t++) {
       const bx = Math.floor(ox / CELL) + randInt(-1, 1), bz = Math.floor(oz / CELL) + randInt(-1, 1);
-      if (bx < -N || bx >= N || bz < -N || bz >= N) continue;
-      const b = G.world.blocks[(bx + N) * 2 * N + (bz + N)];
+      const b = blockOf(G.world.blocks, bx, bz);
+      if (!b) continue;
       const s = rand(0, 8 * LANE_C);
       const [x, z] = ringPoint(b.cx, b.cz, LANE_C, s);
       const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);

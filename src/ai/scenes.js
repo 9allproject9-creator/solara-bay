@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { G } from '../core/state.js';
 import { Ped, ringPoint, LANE_C, variantOf } from './peds.js';
-import { CELL, N, BT, COAST, CURB_H, groundHeight, blockAt } from '../world/layout.js';
+import { CELL, N, BT, COAST, CURB_H, groundHeight, blockAt, blockOf } from '../world/layout.js';
 import { rand, randInt, pick, clamp } from '../core/math.js';
 import { atmoMat } from '../engine/shaderlib.js';
 import { makeGunMesh } from '../combat/weapons.js';
@@ -20,8 +20,8 @@ function findSpot(minD, maxD, tries = 14) {
   let best = null, bs = -9;
   for (let t = 0; t < tries; t++) {
     const bx = Math.floor(px / CELL) + randInt(-1, 1), bz = Math.floor(pz / CELL) + randInt(-1, 1);
-    if (bx < -N || bx >= N || bz < -N || bz >= N) continue;
-    const b = G.world.blocks[(bx + N) * 2 * N + (bz + N)];
+    const b = blockOf(G.world.blocks, bx, bz);
+    if (!b) continue;
     const s = rand(0, 8 * LANE_C), P2 = 2 * LANE_C, seg = s % P2;
     if (seg < 8 || seg > P2 - 8) continue; // not at corners
     const [x, z] = ringPoint(b.cx, b.cz, LANE_C, s);

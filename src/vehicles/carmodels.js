@@ -977,7 +977,7 @@ export class ModelTier {
       d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
       const wl = d.w.length();
       if (wl > 0.01) { _q.setFromAxisAngle(_p.copy(d.w).divideScalar(wl), wl * dt); d.q.premultiply(_q); }
-      const gy = groundHeight(d.x, d.z);
+      const gy = groundHeight(d.x, d.z, d.y);
       if (gy < SEA_LEVEL - 0.3 && d.y < SEA_LEVEL) { d.life = Math.min(d.life, 1.5); continue; }
       // the lowest point of the piece's box, as it is turned
       const h = d.B.half;

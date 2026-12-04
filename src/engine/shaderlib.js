@@ -1,6 +1,6 @@
 // Shared shader pieces: global uniforms, height fog with sun glow, noise, street light pools, signals.
 import * as THREE from 'three';
-import { CELL, LAMP_HEAD, LAMP_H, SIG_CYCLE, CURB_H } from '../world/layout.js';
+import { CELL, LAMP_HEAD, LAMP_H, SIG_CYCLE, CURB_H, GRIDS, EDGE, BRIDGE } from '../world/layout.js';
 
 // Uniform objects shared by reference across every material.
 export const ATMO = {
@@ -147,8 +147,32 @@ float aastep(float th, float x){ float w = max(fwidth(x), 1e-5) * 0.7; return sm
 float aaband(float x, float a, float b){ return aastep(a, x) * (1.0 - aastep(b, x)); }
 `;
 
+// ---------- the land (world/layout.js): the promenades, the bridge decks, where the street lamps stand ----------
+const f1 = (v) => v.toFixed(1);
+export const GLSL_LAND = /* glsl */`
+// signed distance outside the nearest promenade (the city's, Luna Island's)
+float islandD(vec2 p){
+  float d = 1e9;
+${GRIDS.map((R) => `  { vec2 q = abs(p - vec2(${f1(R.cx)}, ${f1(R.cz)})) - vec2(${f1(R.hx + EDGE)}, ${f1(R.hz + EDGE)}); d = min(d, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0)); }`).join('\n')}
+  return d;
+}
+// the height of the bridge deck at p (near a bridge; 0 elsewhere)
+float deckY(vec2 p){
+  if (p.y >= ${f1(BRIDGE.z0)} || p.y <= ${f1(BRIDGE.z1)}) return 0.0;
+  float k = ${BRIDGE.xs.map((x) => `abs(p.x - (${f1(x)}))`).reduce((a, b) => `min(${a}, ${b})`)};
+  if (k > ${f1(BRIDGE.hw + 30)}) return 0.0;
+  return ${f1(BRIDGE.H)} * sin(3.14159265 * (${f1(BRIDGE.z0)} - p.y) / ${f1(BRIDGE.len)});
+}
+// which street lamps stand round p: 1 a street grid's (along and across its roads), 2 a bridge's (only along it), 0 none
+float lampZone(vec2 p){
+${GRIDS.map((R, k) => `  if (abs(p.x - (${f1(R.cx)})) < ${f1(R.hx + (k ? 40 : 60))} && abs(p.y - (${f1(R.cz)})) < ${f1(R.hz + (k ? 40 : 60))}) return 1.0;`).join('\n')}
+  return deckY(p) > 0.0 ? 2.0 : 0.0;
+}
+`;
+
 // ---------- street light pools (analytic, matches props.js lamp placement) ----------
 export const GLSL_LAMPS = /* glsl */`
+${GLSL_LAND}
 uniform float uLampI;
 uniform vec3 uLampColor;
 float lampTerm(vec2 d, float hh){
@@ -160,9 +184,10 @@ vec3 streetLight(vec3 wp){
   if (uLampI <= 0.001) return vec3(0.0);
   const float C = ${CELL.toFixed(1)};
   vec2 p = wp.xz;
-  if (abs(p.x) > 760.0 || abs(p.y) > 760.0) return vec3(0.0);
+  float zone = lampZone(p);
+  if (zone < 0.5) return vec3(0.0);
   vec2 rc = floor(p / C + 0.5) * C;
-  float hh = ${LAMP_H.toFixed(2)} - max(wp.y, 0.0);
+  float hh = ${LAMP_H.toFixed(2)} + deckY(p) - max(wp.y, 0.0);
   float smz = floor(p.y / C) * C + C * 0.5;
   float lz = smz + clamp(floor((p.y - smz) / 30.0 + 0.5), -1.0, 1.0) * 30.0;
   float smx = floor(p.x / C) * C + C * 0.5;
@@ -170,8 +195,10 @@ vec3 streetLight(vec3 wp){
   float s = 0.0;
   s += lampTerm(vec2(p.x - (rc.x + ${LAMP_HEAD.toFixed(2)}), p.y - lz), hh);
   s += lampTerm(vec2(p.x - (rc.x - ${LAMP_HEAD.toFixed(2)}), p.y - lz), hh);
-  s += lampTerm(vec2(p.x - lx, p.y - (rc.y + ${LAMP_HEAD.toFixed(2)})), hh);
-  s += lampTerm(vec2(p.x - lx, p.y - (rc.y - ${LAMP_HEAD.toFixed(2)})), hh);
+  if (zone < 1.5) {
+    s += lampTerm(vec2(p.x - lx, p.y - (rc.y + ${LAMP_HEAD.toFixed(2)})), hh);
+    s += lampTerm(vec2(p.x - lx, p.y - (rc.y - ${LAMP_HEAD.toFixed(2)})), hh);
+  }
   return uLampColor * s * uLampI;
 }
 `;
@@ -180,7 +207,7 @@ vec3 streetLight(vec3 wp){
 // One row of texels per street front (the line 12.5 m off each street centre where the shop fronts stand), a texel a
 // metre along it; bands: 0 the lit shop windows (alpha: the front's setback / 8 m), 1 the signs and neon tubes over
 // them, 2 tall vertical neon (alpha: its top / 80 m). Colours are stored / SCALE.
-export const SHOP_MAP = { W: 2560, LAT0: -1280, J0: 12, BANDS: 3, SCALE: 4 };
+export const SHOP_MAP = { W: 2560, LAT0: -1280, J0: 13, BANDS: 3, SCALE: 4 };   // streets j = -13..13 (Luna Island's north road)
 SHOP_MAP.PER_O = (2 * SHOP_MAP.J0 + 1) * 2;
 SHOP_MAP.LINES = SHOP_MAP.PER_O * 2;
 SHOP_MAP.H = SHOP_MAP.LINES * SHOP_MAP.BANDS;
@@ -232,7 +259,7 @@ vec3 shopSpill(vec3 wp){
 // the ground mirrors it. Three heights cover the lamp head and a little of its glow.
 export const GLSL_WET = /* glsl */`
 uniform float uTime;
-float wetHead(vec2 q, vec2 dir, float along, float across){
+float wetHead(vec2 q, vec2 dir, float along, float across, float zone){
   const float C = ${CELL.toFixed(1)};
   vec2 rc = floor(q / C + 0.5) * C;
   float smz = floor(q.y / C) * C + C * 0.5;
@@ -244,6 +271,7 @@ float wetHead(vec2 q, vec2 dir, float along, float across){
   h[2] = vec2(lx, rc.y + ${LAMP_HEAD.toFixed(2)}); h[3] = vec2(lx, rc.y - ${LAMP_HEAD.toFixed(2)});
   float s = 0.0;
   for (int i = 0; i < 4; i++) {
+    if (zone > 1.5 && i > 1) break;          // on a bridge only the lamps along it
     vec2 d = h[i] - q;
     float a = dot(d, dir);
     vec2 pp = d - dir * a;
@@ -260,12 +288,13 @@ vec3 wetReflect(vec3 wp){
   vec2 dir = v.xz / dc;
   float s = 0.0;
   for (int i = 0; i < 3; i++) {
-    float hgt = ${LAMP_H.toFixed(2)} - 0.6 + float(i) * 0.5 - wp.y;
+    float hgt = ${LAMP_H.toFixed(2)} - 0.6 + float(i) * 0.5 + deckY(wp.xz) - wp.y;
     float D = hgt * dc / hc;
     vec2 q = wp.xz + dir * D;
-    if (abs(q.x) > 760.0 || abs(q.y) > 760.0) continue;
+    float zq = lampZone(q);
+    if (zq < 0.5) continue;
     float sp = 6.0 + D * 0.5;
-    s += wetHead(q, dir, sp * sp, 0.12 + D * 0.004);
+    s += wetHead(q, dir, sp * sp, 0.12 + D * 0.004, zq);
   }
   // rain ripples break the streaks up
   float rip = 0.55 + 0.45 * vnoise(wp.xz * vec2(2.2, 5.0) + vec2(uTime * 1.7, -uTime * 2.3));

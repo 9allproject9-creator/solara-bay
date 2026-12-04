@@ -3,7 +3,7 @@
 import { G } from '../core/state.js';
 import { CAR_GRAVITY } from '../core/config.js';
 import { clamp, lerp, damp, sign, smoothstep } from '../core/math.js';
-import { groundHeight, SEA_LEVEL } from '../world/layout.js';
+import { groundHeight, SEA_LEVEL, islandDist } from '../world/layout.js';
 import { VTYPES } from './specs.js';
 
 let NEXT_ID = 1;
@@ -217,18 +217,20 @@ export class Vehicle {
 
     // ---- vertical / terrain ----
     const fx2 = Math.sin(this.heading), fz2 = Math.cos(this.heading);
-    let hF = groundHeight(this.x + fx2 * this.a, this.z + fz2 * this.a);
-    let hR = groundHeight(this.x - fx2 * this.b, this.z - fz2 * this.b);
-    let gh = Math.max((hF + hR) / 2, Math.max(hF, hR, groundHeight(this.x, this.z)) - 0.15);
+    // (the car's own height picks the deck or what lies under a bridge)
+    const cy = this.y;
+    let hF = groundHeight(this.x + fx2 * this.a, this.z + fz2 * this.a, cy);
+    let hR = groundHeight(this.x - fx2 * this.b, this.z - fz2 * this.b, cy);
+    let gh = Math.max((hF + hR) / 2, Math.max(hF, hR, groundHeight(this.x, this.z, cy)) - 0.15);
     // wall-like step (back of a ramp / high edge): block and bounce
     if (!this.airborne && gh - this.y > 0.55) {
       this.x = ox; this.z = oz;
       const sp0 = Math.hypot(this.vx, this.vz);
       this.vx *= -0.3; this.vz *= -0.3; this.av *= 0.5;
       this.onImpact(sp0 * 1.3, ox + fx * this.halfL, oz + fz * this.halfL, null);
-      hF = groundHeight(this.x + fx2 * this.a, this.z + fz2 * this.a);
-      hR = groundHeight(this.x - fx2 * this.b, this.z - fz2 * this.b);
-      gh = Math.max((hF + hR) / 2, Math.max(hF, hR, groundHeight(this.x, this.z)) - 0.15);
+      hF = groundHeight(this.x + fx2 * this.a, this.z + fz2 * this.a, cy);
+      hR = groundHeight(this.x - fx2 * this.b, this.z - fz2 * this.b, cy);
+      gh = Math.max((hF + hR) / 2, Math.max(hF, hR, groundHeight(this.x, this.z, cy)) - 0.15);
     }
     this.vy -= g * h;
     let y = this.y + this.vy * h;
@@ -270,7 +272,7 @@ export class Vehicle {
     this.visRoll = damp(this.visRoll, clamp(this.aLat * 0.016, -0.09, 0.09), 7, h);
     this.bounce = damp(this.bounce, 0, 6, h);
     this.wheelSpin += (vF / s.wr) * h;
-    this.onSand = (Math.abs(this.x) > 716.5 || Math.abs(this.z) > 716.5) && this.y < 0.14;
+    this.onSand = this.y < 0.14 && islandDist(this.x, this.z) > 0.5;
 
     // engine rpm (for audio)
     const gearTop = [0, 9, 16, 24, 33, 44, 60];

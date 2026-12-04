@@ -422,7 +422,7 @@ export class FX {
         s.v.y -= 9.8 * dt;
         s.p.addScaledVector(s.v, dt);
         s.q.multiply(_q.setFromAxisAngle(s.ax, s.w * dt));
-        const gy = Math.max(groundHeight(s.p.x, s.p.z), G.world.statics.floorAt(s.p.x, s.p.z, s.p.y + 0.25)) + s.S.r;
+        const gy = Math.max(groundHeight(s.p.x, s.p.z, s.p.y), G.world.statics.floorAt(s.p.x, s.p.z, s.p.y + 0.25)) + s.S.r;
         if (s.p.y < gy) {
           s.p.y = gy;
           if (s.v.y < -0.9 && s.hits < 3) {

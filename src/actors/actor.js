@@ -191,7 +191,7 @@ export class Actor {
       const F = this.fall;
       F.cd = Math.max(0, F.cd - dt);
       // tumbling body
-      const gy = Math.max(groundHeight(p.x, p.z), G.world.statics.floorAt(p.x, p.z, p.y));
+      const gy = Math.max(groundHeight(p.x, p.z, p.y), G.world.statics.floorAt(p.x, p.z, p.y));
       this.vel.y -= GRAVITY * dt * lowG;
       if (this.grounded) { const f = Math.max(0, 1 - 6 * dt); this.vel.x *= f; this.vel.z *= f; }
       p.y += this.vel.y * dt;
@@ -238,7 +238,7 @@ export class Actor {
       const k = Math.min(1, a * dt);
       this.vel.x += (dvx - this.vel.x) * k;
       this.vel.z += (dvz - this.vel.z) * k;
-      const gy = Math.max(groundHeight(p.x, p.z), G.world.statics.floorAt(p.x, p.z, p.y));
+      const gy = Math.max(groundHeight(p.x, p.z, p.y), G.world.statics.floorAt(p.x, p.z, p.y));
       const water = gy < SEA_LEVEL - 1.25;
       if (water && p.y < SEA_LEVEL - 1.2) {
         this.swimming = true;
@@ -261,7 +261,7 @@ export class Actor {
         }
       }
       // step up curbs
-      const gy2 = Math.max(groundHeight(p.x + this.vel.x * dt, p.z + this.vel.z * dt), G.world.statics.floorAt(p.x + this.vel.x * dt, p.z + this.vel.z * dt, p.y));
+      const gy2 = Math.max(groundHeight(p.x + this.vel.x * dt, p.z + this.vel.z * dt, p.y), G.world.statics.floorAt(p.x + this.vel.x * dt, p.z + this.vel.z * dt, p.y));
       if (this.grounded && gy2 > p.y && gy2 - p.y < 0.5) p.y = gy2;
       else if (gy2 - p.y >= 0.5) { this.vel.x = 0; this.vel.z = 0; }
       this.moveSafe(this.vel.x * dt, this.vel.z * dt);

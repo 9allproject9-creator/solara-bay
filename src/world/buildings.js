@@ -1010,6 +1010,27 @@ function pickArch(b, dist, quarter, re, w, d, rnd) {
     }
     return s;
   }
+  if (dist === 'luna') {
+    // Luna Island, the nightlife strip: pastel Art Deco hotels (a share of them with neon), white resort blocks and a
+    // few sleek mid-rises, taller than the coast's
+    const r = rnd();
+    if (r < 0.5) {
+      set({ arch: 'deco', style: STYLE.DECO, fh: 3.3, cw: 2.4, mat: [5, 0], col: pickC(rnd, PAL.deco), tint: new THREE.Color('#3b6f86') });
+      s.h = 14 + rnd() * 34;
+      if (rnd() < 0.7 && narrow > 14) { s.corner = 'round'; s.cr = 3 + rnd() * 3.5; s.cornerMat = [5, 1]; }
+      s.neon = pickC(rnd, PASTEL_NEON);
+    } else if (r < 0.78) {
+      set({ arch: 'marina', style: STYLE.RESI, fh: 3.2, cw: 3.2, mat: [5, rnd() < 0.5 ? 0 : 1], col: pickC(rnd, WHITE) });
+      s.h = 16 + rnd() * 30;
+      if (rnd() < 0.45 && narrow > 16) { s.corner = 'round'; s.cr = 2.5 + rnd() * 3; }
+    } else {
+      set({ arch: 'modern', style: STYLE.OFFICE, fh: 3.6, cw: 2.6, mat: [4, 1], col: pickC(rnd, METALC) });
+      s.h = 26 + rnd() * 40;
+      if (rnd() < 0.5 && narrow > 16) { s.corner = 'round'; s.cr = 3 + rnd() * 4; }
+      s.led = rnd() < 0.35 ? pickC(rnd, LED) : null;
+    }
+    return s;
+  }
   // coast: pastel Art Deco hotels with round corners and neon, Mediterranean walk-ups, a few white modern blocks
   const r = rnd();
   if (r < 0.72) {

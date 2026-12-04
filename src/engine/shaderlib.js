@@ -1,6 +1,6 @@
 // Shared shader pieces: global uniforms, height fog with sun glow, noise, street light pools, signals.
 import * as THREE from 'three';
-import { CELL, LAMP_HEAD, LAMP_H, SIG_CYCLE } from '../world/layout.js';
+import { CELL, LAMP_HEAD, LAMP_H, SIG_CYCLE, CURB_H } from '../world/layout.js';
 
 // Uniform objects shared by reference across every material.
 export const ATMO = {
@@ -176,7 +176,56 @@ vec3 streetLight(vec3 wp){
 }
 `;
 
-// ---------- lamp reflections on wet ground (needs GLSL_LAMPS) ----------
+// ---------- the shop map (world/shopstrip.js) ----------
+// One row of texels per street front (the line 12.5 m off each street centre where the shop fronts stand), a texel a
+// metre along it; bands: 0 the lit shop windows (alpha: the front's setback / 8 m), 1 the signs and neon tubes over
+// them, 2 tall vertical neon (alpha: its top / 80 m). Colours are stored / SCALE.
+export const SHOP_MAP = { W: 2560, LAT0: -1280, J0: 12, BANDS: 3, SCALE: 4 };
+SHOP_MAP.PER_O = (2 * SHOP_MAP.J0 + 1) * 2;
+SHOP_MAP.LINES = SHOP_MAP.PER_O * 2;
+SHOP_MAP.H = SHOP_MAP.LINES * SHOP_MAP.BANDS;
+ATMO.uShopTex = { value: null };
+export const GLSL_SHOPS = /* glsl */`
+uniform sampler2D uShopTex;
+// front line o (0: a line of constant z, running along x; 1: of constant x), street j (centre at 100 j), side s (+1: the
+// line at 100 j + 12.5), position lat along it, band
+vec4 shopTap(float o, float j, float s, float lat, float band){
+  float r = o * ${SHOP_MAP.PER_O.toFixed(1)} + (j + ${SHOP_MAP.J0.toFixed(1)}) * 2.0 + (s > 0.0 ? 1.0 : 0.0);
+  return texture(uShopTex, vec2((lat - (${SHOP_MAP.LAT0.toFixed(1)})) / ${SHOP_MAP.W.toFixed(1)}, (r * ${SHOP_MAP.BANDS.toFixed(1)} + band + 0.5) / ${SHOP_MAP.H.toFixed(1)}));
+}
+// how far the shop front stands back from its line (from a band 0 tap; -1: no front there)
+float shopSb(vec4 t0){ return t0.a * 9.0 - 1.0; }
+// light from the lit shop windows and the signs over them, falling on the ground in front (needs GLSL_LAMPS): a window
+// band is a lit vertical strip, and its view factor from a point x m out (in 2D) sets the light there; the pool widens
+// and softens away from the glass (blurred along the front)
+vec3 shopSpill(vec3 wp){
+  if (uLampI <= 0.001) return vec3(0.0);
+  vec3 acc = vec3(0.0);
+  float hb = wp.y - ${CURB_H.toFixed(2)};
+  for (int k = 0; k < 2; k++) {
+    float across = k == 0 ? wp.z : wp.x, lat = k == 0 ? wp.x : wp.z;
+    float j = floor(across / 100.0 + 0.5), da = across - j * 100.0, s = da >= 0.0 ? 1.0 : -1.0, ad = abs(da);
+    if (ad < 6.0 || ad > 21.0 || abs(j) > ${SHOP_MAP.J0.toFixed(1)}) continue;
+    float o = float(k);
+    float x = 12.5 + max(shopSb(shopTap(o, j, s, lat, 0.0)), 0.0) - ad;     // metres in front of the shop front
+    if (x < 0.0 || x > 9.0) continue;
+    float h0 = 0.42 - hb, h1 = 3.62 - hb, g0 = 3.5 - hb, g1 = 5.0 - hb;
+    float fw = 0.5 * (x * inversesqrt(x * x + h0 * h0 + 1e-4) - x * inversesqrt(x * x + h1 * h1));
+    float fs = 0.5 * (x * inversesqrt(x * x + g0 * g0) - x * inversesqrt(x * x + g1 * g1));
+    float bl = 0.4 + 0.6 * x;
+    vec3 w = vec3(0.0), sg = vec3(0.0);
+    for (int i = -1; i <= 1; i++) {
+      float wt = i == 0 ? 0.5 : 0.25, lq = lat + float(i) * bl;
+      w += shopTap(o, j, s, lq, 0.0).rgb * wt;
+      sg += shopTap(o, j, s, lq, 1.0).rgb * wt;
+    }
+    acc += w * fw + sg * fs;
+  }
+  return acc * ${(SHOP_MAP.SCALE * 14.0).toFixed(1)} * smoothstep(0.02, 0.5, uLampI);
+}
+`;
+
+// ---------- lamp reflections on wet ground (needs GLSL_LAMPS, GLSL_SHOPS) ----------
 // The view ray bounces off the ground at wp and climbs at the camera's angle; it passes lamp height a distance
 // D = h * (horizontal distance to the camera) / (camera height) farther on. If a lamp head sits near that point
 // (tight across the ray, loose along it: wet asphalt smears reflections into long streaks toward the viewer),
@@ -221,25 +270,46 @@ vec3 wetReflect(vec3 wp){
   // rain ripples break the streaks up
   float rip = 0.55 + 0.45 * vnoise(wp.xz * vec2(2.2, 5.0) + vec2(uTime * 1.7, -uTime * 2.3));
   vec3 col = uLampColor * s * uLampI * 0.38;
-  // the lit shop fronts across the street: the shop line stands 12.5 m either side of every road centre; where the
-  // reflected ray meets it at shop-window height, the ground picks up a blurred warm / neon smear
+  // the shop fronts (the shop map: windows, signs and neon of every street front): the reflected ray meets the next
+  // front line it crosses; if that front faces the ray, the wet ground mirrors what the front shows at that height,
+  // smeared toward the viewer (the more, the farther the ray runs) and broken up by the rain
   vec2 r = mod(wp.xz, ${CELL.toFixed(1)});
   float tx = 1e5, tz = 1e5;
   if (abs(dir.x) > 0.05) { float c = dir.x > 0.0 ? (r.x < 12.5 ? 12.5 : r.x < 87.5 ? 87.5 : 112.5) : (r.x > 87.5 ? 87.5 : r.x > 12.5 ? 12.5 : -12.5); tx = (c - r.x) / dir.x; }
   if (abs(dir.y) > 0.05) { float c = dir.y > 0.0 ? (r.y < 12.5 ? 12.5 : r.y < 87.5 ? 87.5 : 112.5) : (r.y > 87.5 ? 87.5 : r.y > 12.5 ? 12.5 : -12.5); tz = (c - r.y) / dir.y; }
   float t = min(tx, tz);
-  if (t < 60.0) {
+  if (t < 90.0) {
+    bool cx = tx < tz;
+    float o = cx ? 1.0 : 0.0, dcomp = cx ? dir.x : dir.y;
     vec2 hp = wp.xz + dir * t;
-    float other = tx < tz ? hp.y : hp.x;
-    float om = abs(mod(other + 50.0, ${CELL.toFixed(1)}) - 50.0);
-    float y = t * hc / dc;
-    float band = smoothstep(0.2, 0.9, y) * (1.0 - smoothstep(3.6, 5.0, y)) * smoothstep(12.0, 15.0, om);
-    // shop by shop: dark, warm-lit, or a neon tint, blended softly (it's a blurred reflection)
-    vec2 hq = hp * 0.13 + 3.0;
-    float lit = smoothstep(0.5, 0.78, vnoise(hq)) * (0.5 + 0.5 * vnoise(vec2(dot(wp.xz, vec2(-dir.y, dir.x)) * 2.5, uTime * 0.7)));
-    float neon = vnoise(hq * 0.7 + 11.0);
-    vec3 shop = mix(vec3(1.0, 0.8, 0.56), mix(vec3(1.0, 0.3, 0.72), vec3(0.3, 0.78, 1.0), smoothstep(0.4, 0.6, vnoise(hq + 5.0))), smoothstep(0.6, 0.8, neon)) * lit;
-    col += shop * band * 0.085 * smoothstep(0.18, 0.6, uLampI) / (1.0 + t * 0.06);
+    float L = cx ? hp.x : hp.y;
+    float j = floor(L / 100.0 + 0.5), s = L - j * 100.0 > 0.0 ? 1.0 : -1.0;
+    if (dcomp * s > 0.0 && abs(j) <= ${SHOP_MAP.J0.toFixed(1)}) {
+      float sb = max(shopSb(shopTap(o, j, s, cx ? hp.y : hp.x, 0.0)), 0.0);
+      float t2 = t + sb / abs(dcomp);
+      vec2 hp2 = wp.xz + dir * t2;
+      float lat = cx ? hp2.y : hp2.x;
+      float hgt = wp.y + t2 * hc / dc - ${CURB_H.toFixed(2)};
+      hgt += (vnoise(wp.xz * vec2(3.0, 7.0) + uTime * vec2(1.3, -1.9)) - 0.5) * 0.5;
+      float e = 0.2 + t2 * 0.09, bl = 0.12 + t2 * 0.015;
+      vec3 w = vec3(0.0), sg = vec3(0.0), tl = vec3(0.0);
+      for (int i = -1; i <= 1; i++) {
+        float wt = i == 0 ? 0.5 : 0.25, lq = lat + float(i) * bl;
+        w += shopTap(o, j, s, lq, 0.0).rgb * wt;
+        sg += shopTap(o, j, s, lq, 1.0).rgb * wt;
+        tl += shopTap(o, j, s, lq, 2.0).rgb * wt;
+      }
+      float top = shopTap(o, j, s, lat, 2.0).a * 80.0;
+      float dm = abs(fract(lat / 2.4 + 0.5) - 0.5) * 2.4;                    // the glazing bars of the shop windows
+      w *= mix(0.3, 1.0, smoothstep(0.06, 0.12 + bl, dm));
+      vec2 pd = vec2(-dir.y, dir.x);
+      float stq = vnoise(vec2(dot(wp.xz, pd) * 3.0, dot(wp.xz, dir) * 0.3 + uTime * 0.6));
+      float streak = 0.25 + 1.1 * stq * stq;                                   // the wet surface smears it into streaks
+      float mw = smoothstep(0.42 - e, 0.42 + e, hgt) * (1.0 - smoothstep(3.62 - e, 3.62 + e, hgt));
+      float ms = smoothstep(3.5 - e, 3.5 + e, hgt) * (1.0 - smoothstep(5.0 - e, 5.0 + e, hgt));
+      float mt = smoothstep(4.8 - e, 4.8 + e, hgt) * (1.0 - smoothstep(top - e, top + e, hgt));
+      col += (w * mw + sg * ms + tl * mt) * ${(SHOP_MAP.SCALE * 0.5).toFixed(1)} * streak * smoothstep(0.05, 0.5, uLampI) / (1.0 + t2 * 0.012);
+    }
   }
   // wet asphalt mirrors only at grazing angles (Fresnel), so the road at your feet stays dark
   float fr = pow(1.0 - clamp(hc / length(v), 0.0, 1.0), 5.0);

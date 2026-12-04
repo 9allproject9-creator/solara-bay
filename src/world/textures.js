@@ -110,12 +110,11 @@ export function makeSignAtlas() {
   const W = 2048, H = 128 * SIGN_ROWS, cw = W / SIGN_COLS, ch = H / SIGN_ROWS;
   const [c, g] = canvas(W, H);
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
-  const rnd = mulberry32(77);
   SIGN_TEXTS.forEach((text, i) => {
     const x = (i % SIGN_COLS) * cw, y = Math.floor(i / SIGN_COLS) * ch;
     if (i >= 36) { drawBlade(g, x, y, cw, ch, text, NEON[(i * 3) % NEON.length]); return; }
     if (SIGN_NEON.has(i)) { drawSign(g, x, y, cw, ch, text, 'neon', NEON[i % NEON.length]); return; }
-    const [bg, fg] = i === 32 ? ['#f6f4ee', '#d7262b'] : i === 33 ? ['#1d4f9c', '#ffffff'] : BOX[Math.floor(rnd() * BOX.length)];
+    const [bg, fg] = i === 32 ? ['#f6f4ee', '#d7262b'] : i === 33 ? ['#1d4f9c', '#ffffff'] : BOX[(i * 5 + 3) % BOX.length];
     drawSign(g, x, y, cw, ch, text, 'box', fg, bg);
   });
   return tex(c);
@@ -124,6 +123,13 @@ export function makeSignAtlas() {
 // Sign faces: lit by the sun like any board, and glowing by their kind (aGlow.x at night, aGlow.y of that by day):
 // neon the brightest, light boxes evenly and less, painted boards only a little (a small lamp over them) - plus the
 // street lamps' light on the lower facades
+// a sign's style and its main colour (the tube colour, or a light box's panel): for the shop map
+export function signTint(i) {
+  if (i >= 36) return ['neon', NEON[(i * 3) % NEON.length]];
+  if (SIGN_NEON.has(i)) return ['neon', NEON[i % NEON.length]];
+  return ['box', i === 32 ? '#f6f4ee' : i === 33 ? '#1d4f9c' : BOX[(i * 5 + 3) % BOX.length][0]];
+}
+
 export const GLOW = { neon: [1.8, 0.33], box: [0.85, 0.35], letters: [0.16, 0.0] };
 export function signMaterial(map, key = 'sign') {
   return atmoMat(new THREE.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0 }), key, (sh) => {

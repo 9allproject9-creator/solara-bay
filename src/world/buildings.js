@@ -2,7 +2,7 @@
 // (window grids, glass, spandrels, shop fronts, lit interiors at night, frame bevels) is generated in
 // the fragment shader from metric UVs, so it stays crisp at any distance and costs no textures.
 import * as THREE from 'three';
-import { atmoMat, GLSL_NOISE, GLSL_LAMPS } from '../engine/shaderlib.js';
+import { atmoMat, GLSL_NOISE, GLSL_LAMPS, GLSL_SHOPS, SHOP_MAP } from '../engine/shaderlib.js';
 import { CURB_H, LOT_HALF, BT, CELL } from './layout.js';
 import { mulberry32, srgb } from '../core/math.js';
 
@@ -128,12 +128,13 @@ vec3 shopWall(vec2 uv, float kind, float r1, vec2 cell, out float glow){
   vec3 c = mix(vec3(0.44, 0.45, 0.46), vec3(0.36, 0.37, 0.38), slat);
   return uv.y < 0.92 ? c : wall * 0.6;
 }
-vec3 shopRoom(vec2 cf, vec2 ci, float seed, vec3 V, vec3 T, vec3 Nw, float cw, float fh, float D, out float ceilL, out float glowOut){
+// force: -1 the bay decides itself, 0 open (never shuttered), 2 shuttered (the shop map says which)
+vec3 shopRoom(vec2 cf, vec2 ci, float seed, vec3 V, vec3 T, vec3 Nw, float cw, float fh, float D, float force, out float ceilL, out float glowOut){
   vec3 vt = vec3(dot(V, T), V.y, -dot(V, Nw));
   vt.z = max(vt.z, 0.03);
   vec3 p = vec3(cf.x * cw, cf.y * fh, 0.0);
   float r1 = hash12(ci + seed * 51.0), r2 = hash12(ci * 1.9 + seed * 13.0);
-  float kind = floor(r1 * 5.0);
+  float kind = force > 1.5 ? 4.0 : (force > -0.5 ? floor(r1 * 4.0) : floor(r1 * 5.0));
   glowOut = 0.0; ceilL = 0.0;
   if (kind > 3.5) { float gl; vec3 c = shopWall(cf, kind, r2, ci, gl); glowOut = -1.0; return c * 0.8; } // shutter right behind the glass (closed: unlit)
   // counter plane part-way in (not for clothes)
@@ -278,6 +279,7 @@ function facadeMaterial() {
         vec4 gCityRefl = vec4(0.0);
         ${GLSL_NOISE}
         ${GLSL_LAMPS}
+        ${GLSL_SHOPS}
         ${FACADE_FN}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (vFac.y < ${UNIT_H.toFixed(2)} && (vCutId.x > 0.5 || vCutId.y > 0.5)) {
@@ -347,6 +349,8 @@ function facadeMaterial() {
           float rnd = hash12(ci + seed * 137.0);
           float floorR = hash12(vec2(ci.y, seed * 91.0));
           float lit = step(rnd, uLitRatio * (0.35 + 1.3 * floorR));
+          float shopForce = -1.0;
+          vec3 mapLc = vec3(1.0, 0.88, 0.66);
           if (ground) {
             // ground floor: shop-window bays two cells wide between piers, on a granite plinth, under a fascia
             bw = cw * 2.0; bh = 4.6;
@@ -360,6 +364,26 @@ function facadeMaterial() {
             rnd = hash12(ci + seed * 17.0);
             lit = step(rnd, 0.85);
             fade *= 0.3;
+            // a street front: the shop map (world/shopstrip.js) says whether this bay is lit and in what light, dark or
+            // shuttered - the light the pavement and the wet street show in front of it comes from the same texels
+            vec3 Nm = normalize(vWN);
+            bool oz = abs(Nm.z) > abs(Nm.x);
+            if (max(abs(Nm.x), abs(Nm.z)) > 0.99) {
+              float mpos = oz ? vWP.z : vWP.x, mn = oz ? sign(Nm.z) : sign(Nm.x);
+              float mj = floor((mpos + mn * 12.5) / 100.0 + 0.5), ms = mn > 0.0 ? -1.0 : 1.0;
+              float msb = ms * (mpos - mj * 100.0) - 12.5;
+              if (abs(mj) <= ${SHOP_MAP.J0.toFixed(1)} && msb > -0.6 && msb < 8.0) {
+                vec3 Tm = normalize(cross(vec3(0.0, 1.0, 0.0), Nm));            // facade U runs along it (box and prism)
+                float mlat = (oz ? vWP.x : vWP.z) + (gOff + (ci.x + 0.5) * bw - vFac.x) * (oz ? Tm.x : Tm.z);
+                vec4 mt = shopTap(oz ? 0.0 : 1.0, mj, ms, mlat, 0.0);
+                if (abs(shopSb(mt) - max(msb, 0.0)) < 0.6) {
+                  float mb = max(max(mt.r, mt.g), mt.b) * ${SHOP_MAP.SCALE.toFixed(1)};
+                  shopForce = mb < 0.005 ? 2.0 : 0.0;
+                  lit = step(0.08, mb);
+                  if (mb >= 0.08) mapLc = mt.rgb / max(max(mt.r, mt.g), mt.b);
+                }
+              }
+            }
           }
           // only whole cells / bays carry windows: the leftover at each end of a wall run is a solid pier
           bool pier = ci.x < -0.5 || gOff + (ci.x + 1.0) * bw > vRun + 0.01;
@@ -513,7 +537,7 @@ function facadeMaterial() {
           // ---- the room (or shop) behind the glass, interior-mapped from the glass point ----
           float tone = hash12(ci + seed * 3.3);
           vec3 lc = tone < 0.55 ? vec3(1.0, 0.62, 0.3) : (tone < 0.85 ? vec3(1.0, 0.87, 0.68) : vec3(0.62, 0.78, 1.0));
-          if (ground) lc = vec3(1.0, 0.88, 0.66);
+          if (ground) lc = mapLc;
           float tv = step(0.93, tone) * (0.7 + 0.3 * sin(uTime * 7.0 + rnd * 40.0));
           lc = mix(lc, vec3(0.5, 0.65, 1.0), tv);
           // by day glass mostly shows the street reflected in it; rooms behind are dim (shop fronts used to read as
@@ -525,7 +549,7 @@ function facadeMaterial() {
             vec2 gcf = hp.xy / vec2(bw, bh);
             float ceilL = 0.0, shopGlow = 0.0;
             vec3 room = ground
-              ? shopRoom(gcf, ci, seed + 7.0, Vd, T, Nw, bw, 4.6, 6.0, ceilL, shopGlow)
+              ? shopRoom(gcf, ci, seed + 7.0, Vd, T, Nw, bw, 4.6, 6.0, shopForce, ceilL, shopGlow)
               : roomColor(gcf, ci, seed, Vd, T, Nw, cw, fh, 4.0, ceilL);
             roomLit = room * (dayAmb + lightOn * (ground ? 0.48 : 0.85) * lc) + ceilL * lightOn * lc * (ground ? 0.9 : 1.6) + room * max(shopGlow, 0.0) * 0.6;
             if (shopGlow < -0.5) roomLit = room * (dayAmb * 1.6 + 0.012) + room * streetLight(vWP) * 0.35;
@@ -1073,6 +1097,7 @@ export function buildBuildings(scene, blocks, world) {
   const billboards = [];  // {x,y,z,nx,nz,w,h,idx}
   const antennas = [];    // {x,y,z}
   const units = [];       // ground-floor businesses / lobbies (see world/units.js)
+  const shopFacades = []; // street fronts: shop floor, neon, LED edges (the shop map, world/shopstrip.js)
   const helipads = [];    // rooftop pads {x,y,z}
 
   for (const b of blocks) {
@@ -1197,7 +1222,9 @@ export function buildBuildings(scene, blocks, world) {
         return c;
       };
       // a tier: box, or prism with round / chamfered corners
+      let base = null;   // the ground tier: seed, style, cell width, window type (for the shop map)
       const emit = (tx0, tz0, tx1, tz1, ya, yb, bldT, colT, o, tcr = 0) => {
+        if (!base && Math.abs(ya - y0) < 0.01) base = { seed: bldT[0], style: bldT[1], cw: bldT[3], wt: (o && o.mat ? o.mat[1] : 0) || 0 };
         const r = Math.max(0, Math.min(tcr, (tx1 - tx0) / 2 - 1, (tz1 - tz0) / 2 - 1));
         const oo = o.cuts === true ? { ...o, cuts: cutsFor(tx0, tz0, tx1, tz1, r, bldT[3]) } : o;
         if (r > 0.3) acc.prism(roundRect(tx0, tz0, tx1, tz1, r, ck), ya, yb, bldT, colT, tint, roofCol, { ...oo, cornerMat: A.cornerMat });
@@ -1379,6 +1406,10 @@ export function buildBuildings(scene, blocks, world) {
         const floorsAbove = Math.max(0, Math.floor((top[5] - (y0 + 4.6)) / fh + 0.01));
         const light = col.clone().lerp(C('#ffffff'), 0.35), dark = col.clone().multiplyScalar(0.55);
         const polyOf = (t) => roundRect(t[0], t[1], t[2], t[3], t[6] || 0, ck);
+        // this building's street fronts for the shop map: the shop floor (lit bays) and, below, its neon
+        const shopRec = base && !round && !b.special && base.style < 7.5 && base.style !== STYLE.HOUSE && faces.length
+          ? { R: R0, r: r0, faces, bw: base.cw * 2, win: base.wt < 2.5, seed: base.seed, deco: null, decoFull: false, fins: [], corners: [], leds: [] } : null;
+        if (shopRec) shopFacades.push(shopRec);
         if (!round && (arch === 'classic' || arch === 'brick' || arch === 'civic' || arch === 'decotower')) {
           // cornice at the top of every tier + a stone band over the shop floor
           for (const t of tiers) ledgeRing(det, polyOf(t), t[5] - 0.2, 0.42, 0.55, arch === 'brick' ? C('#cfc4b0') : light);
@@ -1468,6 +1499,7 @@ export function buildBuildings(scene, blocks, world) {
           // roof, the rest the full dress (a tube over the shop floor and up the round corners as well)
           const neon = A.neon || C(NEON[Math.floor(rnd() * NEON.length)]);
           const nLvl = fr01(seed * 53.13 + 0.71), neonFin = nLvl > 0.5, neonFull = nLvl > 0.85;
+          if (shopRec && neonFin) { shopRec.deco = [neon.r, neon.g, neon.b]; shopRec.decoFull = neonFull; }
           const P0 = polyOf(T0);
           for (let k = 1; k <= Math.min(floorsAbove, 10); k++) {
             const yf = y0 + 4.6 + k * fh - 0.32;
@@ -1480,6 +1512,7 @@ export function buildBuildings(scene, blocks, world) {
             for (const a of fins) {
               fbox(det, R, fi, a - 0.15, a + 0.15, 0, 1.0, y0 + 4.6, top[5] + 2.4, light);
               if (neonFin) fbox(dn, R, fi, a - 0.05, a + 0.05, 1.0, 1.06, y0 + 4.8, top[5] + 2.3, neon);
+              if (neonFin && shopRec) shopRec.fins.push({ fi, a, top: top[5] + 2.3 - y0 });
             }
             // the entrance canopy, unless shops front this face: it stood right in front of their signs
             if (!(myUnits.length && fi === unitFace)) fbox(det, R0, fi, Lf * 0.5 - 2.4, Lf * 0.5 + 2.4, 0, 2.2, y0 + 3.4, y0 + 3.6, dark);
@@ -1494,6 +1527,7 @@ export function buildBuildings(scene, blocks, world) {
               const dx = mid[0] - r.c[0], dz = mid[1] - r.c[1], l = Math.hypot(dx, dz) || 1;
               const px = mid[0] + (dx / l) * 0.06, pz = mid[1] + (dz / l) * 0.06;
               dn.box(px - 0.05, y0 + 4.9, pz - 0.05, px + 0.05, top[5], pz + 0.05, neon);
+              if (shopRec) shopRec.corners.push({ x: px, z: pz, top: top[5] - y0 });
             }
           }
         }
@@ -1541,6 +1575,10 @@ export function buildBuildings(scene, blocks, world) {
               for (const [cx, cz] of [[t[0], t[1]], [t[2], t[1]], [t[2], t[3]], [t[0], t[3]]]) dn.box(cx - 0.07, t[4] + 0.2, cz - 0.07, cx + 0.07, tt, cz + 0.07, A.led);
             }
             ledgeRing(dn, P, tt - 0.25, 0.05, 0.08, A.led);
+          }
+          if (shopRec) {
+            const t = tiers[0], tt = t === top ? crownTop : t[5];
+            for (const [cx, cz] of [[t[0], t[1]], [t[2], t[1]], [t[2], t[3]], [t[0], t[3]]]) shopRec.leds.push({ x: cx, z: cz, top: tt - y0, c: [A.led.r, A.led.g, A.led.b] });
           }
         }
         if (A.awnings && faces.length && !b.gas) {
@@ -1727,7 +1765,7 @@ export function buildBuildings(scene, blocks, world) {
     scene.add(m);
     meshes.push(m);
   }
-  return { meshes, list, signs, billboards, antennas, material: mat, units, helipads, detailMeshes, nearDetails };
+  return { meshes, list, signs, billboards, antennas, material: mat, units, helipads, detailMeshes, nearDetails, shopFacades };
 }
 
 function billboardSpot(face, rx0, rz0, rx1, rz1, topY, w, idx) {

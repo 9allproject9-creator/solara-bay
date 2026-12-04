@@ -1,7 +1,7 @@
 // Ground surfaces: asphalt road grid with analytic markings, raised block slabs (sidewalks, parks,
 // plazas, parking), promenade, sand beach with rounded corners, ocean and distant islands.
 import * as THREE from 'three';
-import { atmoMat, GLSL_NOISE, GLSL_LAMPS, GLSL_WET } from '../engine/shaderlib.js';
+import { atmoMat, GLSL_NOISE, GLSL_LAMPS, GLSL_SHOPS, GLSL_WET } from '../engine/shaderlib.js';
 import { CELL, HALF_ROAD, N, COAST, PROM, BLOCK_HALF, CURB_H, BT, beachHeight, SEA_LEVEL } from './layout.js';
 import { mulberry32 } from '../core/math.js';
 
@@ -226,10 +226,10 @@ function roadMaterial() {
   return atmoMat(m, 'road', (sh) => {
     VWP_VERT(sh);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nuniform float uWet;\n${GLSL_NOISE}\n${GLSL_LAMPS}\n${GLSL_WET}\n${ROAD_FN}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nuniform float uWet;\n${GLSL_NOISE}\n${GLSL_LAMPS}\n${GLSL_SHOPS}\n${GLSL_WET}\n${ROAD_FN}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\nSurfOut so = roadSurface(vWP);\ndiffuseColor.rgb = so.albedo;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = so.rough;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += so.albedo * streetLight(vWP) + pow(min(streetLight(vWP), vec3(2.0)), vec3(2.0)) * (1.0 - so.rough) * 0.06 + wetReflect(vWP) * mix(0.3, 1.1, 1.0 - so.rough);');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += so.albedo * (streetLight(vWP) + shopSpill(vWP)) + pow(min(streetLight(vWP), vec3(2.0)), vec3(2.0)) * (1.0 - so.rough) * 0.06 + wetReflect(vWP) * mix(0.3, 1.1, 1.0 - so.rough);');
   });
 }
 
@@ -241,10 +241,10 @@ function blockMaterial() {
       .replace('#include <common>', '#include <common>\nattribute vec2 aBlock;\nvarying vec2 vBlock;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBlock = aBlock;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nvarying vec2 vBlock;\nuniform float uWet;\n${GLSL_NOISE}\n${GLSL_LAMPS}\n${GLSL_WET}\n${ROAD_FN}\n${BLOCK_FN}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nvarying vec2 vBlock;\nuniform float uWet;\n${GLSL_NOISE}\n${GLSL_LAMPS}\n${GLSL_SHOPS}\n${GLSL_WET}\n${ROAD_FN}\n${BLOCK_FN}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\nSurfOut so = blockSurface(vWP, vBlock.x, vBlock.y, vWN.y);\ndiffuseColor.rgb = so.albedo;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = so.rough;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += so.albedo * streetLight(vWP) + pow(min(streetLight(vWP), vec3(2.0)), vec3(2.0)) * (1.0 - so.rough) * 0.05 + wetReflect(vWP) * mix(0.15, 0.7, 1.0 - so.rough);');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += so.albedo * (streetLight(vWP) + shopSpill(vWP)) + pow(min(streetLight(vWP), vec3(2.0)), vec3(2.0)) * (1.0 - so.rough) * 0.05 + wetReflect(vWP) * mix(0.15, 0.7, 1.0 - so.rough);');
   });
 }
 

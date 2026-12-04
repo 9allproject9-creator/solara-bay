@@ -934,7 +934,7 @@ const SIGN_LOOK = {
   barber: ['letters', '#14213d', '#ffffff'], surf: ['letters', '#0e7c86', '#ffffff'], office: ['letters', '#2a2c30', '#d0d4d8'],
   apartment: ['letters', '#2a2c30', '#c9a46a'], vacant: ['letters', '#d8d8d4', '#444444'],
 };
-const signLook = (kind) => SIGN_LOOK[kind] || ['letters', '#2a2c30', '#e8e8e8'];
+export const signLook = (kind) => SIGN_LOOK[kind] || ['letters', '#2a2c30', '#e8e8e8'];
 // one cell per distinct shop name (entries: [{ kind, name }]); cells match the sign's 6.5 x 0.95 m shape
 function signAtlas(entries) {
   const cols = 4, rows = Math.ceil(entries.length / cols);

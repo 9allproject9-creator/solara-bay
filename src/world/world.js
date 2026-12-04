@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { StaticWorld } from './collision.js';
 import { buildGround } from './ground.js';
 import { buildBuildings } from './buildings.js';
+import { buildShopStrip } from './shopstrip.js';
 import { Props } from './props.js';
 import { planNewProps } from './propmodels.js';
 import { Interiors } from './interiors.js';
@@ -28,7 +29,7 @@ export class World {
       ['도로와 해변을 까는 중', () => { this.ground = buildGround(this.scene, this.blocks); }],
       ['빌딩을 올리는 중', () => { this.bdata = buildBuildings(this.scene, this.blocks, this.statics); }],
       ['가로등과 야자수를 심는 중', () => { this.props = new Props(this.scene, this.blocks, this.statics, this.bdata); this.propPlan = planNewProps(this.blocks, this.statics); }],
-      ['상점 인테리어를 꾸미는 중', () => { this.interiors = new Interiors(this.scene, this.blocks, this.statics); this.units = new Units(this.scene, this.bdata.units, this.statics); }],
+      ['상점 인테리어를 꾸미는 중', () => { this.interiors = new Interiors(this.scene, this.blocks, this.statics); this.units = new Units(this.scene, this.bdata.units, this.statics); buildShopStrip(this.bdata.shopFacades, this.bdata.units, this.bdata.signs); }],
       ['주택가와 랜드마크를 짓는 중', () => { this.landmarks = new Landmarks(this.scene, this.blocks, this.statics, this.bdata); this.props.addTrees(this.landmarks.yardTrees); }],
       ['항구와 마리나, 스카이 타워를 짓는 중', () => { this.harbor = new Harbor(this.scene, this.blocks, this.statics, this.bdata); }],
       ['버스 정류장과 거리 소품을 놓는 중', () => { this.street = new StreetDetail(this.scene, this.blocks, this.statics, this.bdata); }],

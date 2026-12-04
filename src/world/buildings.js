@@ -557,7 +557,15 @@ function facadeMaterial() {
           emis = roomLit * roomK * (cwall > 0.5 ? 0.55 : 1.0);
           if (revK > 0.0) { nOver = T * rn.x + vec3(0.0, 1.0, 0.0) * rn.y; nOverK = revK; }
           if (hitK > 0.5) gDirShade = mix(1.0, recessShade(hp, o, Lt, !ribbon), openS);
-          if (win > 0.01 && (fade < 0.99 || cwall > 0.5)) gCityRefl = cityReflect(reflect(Vd, Nw), seed, fogColor) * vec4(1.0, 1.0, 1.0, win);
+          // a curtain wall's panes each sit a hair off true (real glazing does), so the sky and the city reflect pane by
+          // pane in slightly different shades instead of one flat mirror
+          vec3 Nr = Nw;
+          if (cwall > 0.5 && win > 0.01 && fade < 0.98) {
+            vec2 tilt = vec2(hash12(ci + seed * 3.9), hash12(ci * 1.7 + seed * 8.1)) - 0.5;
+            vec3 tb = (T * tilt.x + vec3(0.0, 1.0, 0.0) * tilt.y) * 0.07 * win * (1.0 - fade);
+            bumpN += tb; Nr = normalize(Nw + tb);
+          }
+          if (win > 0.01 && (fade < 0.99 || cwall > 0.5)) gCityRefl = cityReflect(reflect(Vd, Nr), seed, fogColor) * vec4(1.0, 1.0, 1.0, win);
           // night neon: about two buildings in five run a neon tube along the shop-front canopy line (pink / cyan /
           // violet), the coastal-city night look (the edge lines up the corners are real tubes now)
           float neonSel = hash12(vec2(seed * 7.3, 1.7));
@@ -1288,13 +1296,32 @@ export function buildBuildings(scene, blocks, world) {
         acc.roofHip(top[0], top[1], top[2], top[3], topY, 0.42 + rnd() * 0.12, 0.55, seed, pickC(rnd, TILE), new THREE.Color('#ece6da'), tint);
         roofHip = true;
       }
+      // the skyline: a downtown tower may wear a glass crown (its curtain wall carried on up past the roof, hollow)
+      // or a plant-room penthouse wrapped in louvres
+      let crownTop = topY, crownKind = null, parH = style === STYLE.GLASS ? 1.4 : 1.0;
+      if (!round && !roofHip && dist === 'downtown' && (arch === 'glass' || arch === 'modern') && topY - y0 > 55) {
+        const r = rnd();
+        crownKind = r < 0.42 ? 'screen' : r < 0.78 ? 'penthouse' : null;
+      }
       // parapet + rooftop details (not on round towers or tiled roofs)
       if (!round && !roofHip) {
         const [rx0, rz0, rx1, rz1] = top;
         const pcol = col.clone().multiplyScalar(0.85);
         const pb = [seed, STYLE.PLAIN, 3, 3];
-        const pt = 0.35, ph = style === STYLE.GLASS ? 1.4 : 1.0;
-        if (rx1 - rx0 > 4 && rz1 - rz0 > 4) {
+        const pt = 0.35, ph = parH;
+        if (crownKind === 'screen') {
+          const hc = fh * (1 + Math.floor(rnd() * 2)) + 0.6;
+          const poly = roundRect(rx0, rz0, rx1, rz1, topR, ck);
+          acc.prism(poly, topY, topY + hc, bld, col, tint, roofCol, { ...opts, noTop: true, cornerMat: A.cornerMat });
+          // the crown's back: dark framing seen from the roof, and its top edge
+          const inner = offsetPoly(poly.pts, -0.3), dkc = col.clone().multiplyScalar(0.45), fdet = getDet(b.bx, b.bz, 3);
+          for (let i = 0; i < poly.pts.length; i++) {
+            const j = (i + 1) % poly.pts.length, p = poly.pts[i], q = poly.pts[j], P = inner[i], Q = inner[j];
+            fdet.quad([Q[0], topY, Q[1]], [P[0], topY, P[1]], [P[0], topY + hc, P[1]], [Q[0], topY + hc, Q[1]], dkc);
+            fdet.quad([p[0], topY + hc, p[1]], [q[0], topY + hc, q[1]], [Q[0], topY + hc, Q[1]], [P[0], topY + hc, P[1]], dkc);
+          }
+          crownTop = topY + hc; parH = hc;
+        } else if (rx1 - rx0 > 4 && rz1 - rz0 > 4) {
           if (topR > 0.3) {
             // a parapet that follows the round / chamfered outline
             const poly = roundRect(rx0, rz0, rx1, rz1, topR, ck), inner = offsetPoly(poly.pts, -pt);
@@ -1318,6 +1345,17 @@ export function buildBuildings(scene, blocks, world) {
           const sx = 1.4 + rnd() * 2.4, sz = 1.2 + rnd() * 2, sy = 1 + rnd() * 1.6;
           const ax = rx0 + 1.5 + m + rnd() * Math.max(0.1, rx1 - rx0 - 3 - 2 * m - sx), az = rz0 + 1.5 + m + rnd() * Math.max(0.1, rz1 - rz0 - 3 - 2 * m - sz);
           acc.box(ax, az, ax + sx, az + sz, topY, topY + sy, [seed, STYLE.PLAIN, 3, 3], new THREE.Color('#8a8e92'), tint, new THREE.Color('#77797c'), { vBase: y0 });
+        }
+        if (crownKind === 'penthouse') {
+          const iw = Math.max(4, (rx1 - rx0) * 0.26) + m, id = Math.max(4, (rz1 - rz0) * 0.26) + m;
+          if (rx1 - rx0 - 2 * iw > 6 && rz1 - rz0 - 2 * id > 6) {
+            const hp = 5 + rnd() * 4, px0 = rx0 + iw, px1 = rx1 - iw, pz0 = rz0 + id, pz1 = rz1 - id;
+            acc.box(px0, pz0, px1, pz1, topY, topY + hp, [seed, STYLE.PLAIN, 3, 3], new THREE.Color('#6f747a'), tint, roofCol, { vBase: y0 });
+            const lv = getDet(b.bx, b.bz), lc = new THREE.Color('#4a4e53'), pp = roundRect(px0, pz0, px1, pz1, 0);
+            for (let yy = topY + 1.0; yy < topY + hp - 0.6; yy += 0.55) ledgeRing(lv, pp, yy, 0.12, 0.06, lc);
+            world.add({ kind: 'box', minX: px0, maxX: px1, minZ: pz0, maxZ: pz1, minY: topY, maxY: topY + hp, building: true });
+            world.addFloor({ minX: px0, maxX: px1, minZ: pz0, maxZ: pz1, y: topY + hp });
+          }
         }
         if ((style === STYLE.RESI || style === STYLE.OFFICE) && h < 80 && arch !== 'brick' && rnd() < 0.3) {
           const cx = rx0 + 3 + m + rnd() * Math.max(0.1, rx1 - rx0 - 6 - 2 * m), cz = rz0 + 3 + m + rnd() * Math.max(0.1, rz1 - rz0 - 6 - 2 * m);
@@ -1494,19 +1532,19 @@ export function buildBuildings(scene, blocks, world) {
         if (A.led && !round) {
           // LED strips up every corner and round the roof line (the cyan / blue edge lines of a coastal-city night)
           for (const t of tiers) {
-            const P = polyOf(t), rr = t[6] || 0;
+            const P = polyOf(t), rr = t[6] || 0, tt = t === top ? crownTop : t[5];
             if (rr > 0.3) {
               for (const r of P.runs) {
                 if (r.side >= 0) continue;
                 const mid = r.c ? P.pts[r.a + Math.floor((r.b - r.a) / 2)] : [(P.pts[r.a][0] + P.pts[r.b % P.pts.length][0]) / 2, (P.pts[r.a][1] + P.pts[r.b % P.pts.length][1]) / 2];
                 const cx = (t[0] + t[2]) / 2, cz = (t[1] + t[3]) / 2, dx = mid[0] - cx, dz = mid[1] - cz, l = Math.hypot(dx, dz) || 1;
                 const px = mid[0] + (dx / l) * 0.05, pz = mid[1] + (dz / l) * 0.05;
-                dn.box(px - 0.06, t[4] + 0.2, pz - 0.06, px + 0.06, t[5], pz + 0.06, A.led);
+                dn.box(px - 0.06, t[4] + 0.2, pz - 0.06, px + 0.06, tt, pz + 0.06, A.led);
               }
             } else {
-              for (const [cx, cz] of [[t[0], t[1]], [t[2], t[1]], [t[2], t[3]], [t[0], t[3]]]) dn.box(cx - 0.07, t[4] + 0.2, cz - 0.07, cx + 0.07, t[5], cz + 0.07, A.led);
+              for (const [cx, cz] of [[t[0], t[1]], [t[2], t[1]], [t[2], t[3]], [t[0], t[3]]]) dn.box(cx - 0.07, t[4] + 0.2, cz - 0.07, cx + 0.07, tt, cz + 0.07, A.led);
             }
-            ledgeRing(dn, P, t[5] - 0.25, 0.05, 0.08, A.led);
+            ledgeRing(dn, P, tt - 0.25, 0.05, 0.08, A.led);
           }
         }
         if (A.awnings && faces.length && !b.gas) {
@@ -1525,9 +1563,9 @@ export function buildBuildings(scene, blocks, world) {
         if ((arch === 'glass' || arch === 'modern' || arch === 'classic') && dist === 'downtown' && !round && !A.led && rnd() < 0.55) {
           // lit crown along the top edge
           const crown = C(rnd() < 0.5 ? '#fff1d0' : '#a8e6ff');
-          ledgeRing(dg, polyOf(top), top[5] - 0.25, 0.07, 0.2, crown);
+          ledgeRing(dg, polyOf(top), crownTop - 0.25, 0.07, 0.2, crown);
         }
-        if (!round && (arch === 'glass' || arch === 'classic') && topR === 0 && dist === 'downtown' && top[5] - y0 > 95 && rnd() < 0.35) {
+        if (!round && !crownKind && (arch === 'glass' || arch === 'classic') && topR === 0 && dist === 'downtown' && top[5] - y0 > 95 && rnd() < 0.35) {
           // pyramid cap
           const [rx0, rz0, rx1, rz1] = RT, cxp = (rx0 + rx1) / 2, czp = (rz0 + rz1) / 2, hp = Math.min(rx1 - rx0, rz1 - rz0) * 0.55, yt = top[5];
           const cap = arch === 'glass' ? C('#2c3e4f') : C('#4f8a78');
@@ -1536,7 +1574,7 @@ export function buildBuildings(scene, blocks, world) {
           df.tri([rx1, yt, rz0], [rx0, yt, rz0], [cxp, yt + hp, czp], cap);
           df.tri([rx0, yt, rz0], [rx0, yt, rz1], [cxp, yt + hp, czp], cap);
           dg.box(cxp - 0.2, yt + hp, czp - 0.2, cxp + 0.2, yt + hp + 4, czp + 0.2, C('#ff3030'));
-        } else if (!round && dist === 'downtown' && top[5] - y0 > 110 && top[2] - top[0] > 20 && top[3] - top[1] > 20 && rnd() < 0.5) {
+        } else if (!round && !crownKind && dist === 'downtown' && top[5] - y0 > 110 && top[2] - top[0] > 20 && top[3] - top[1] > 20 && rnd() < 0.5) {
           // helipad with an H and corner lights
           const cxp = (top[0] + top[2]) / 2, czp = (top[1] + top[3]) / 2, yt = top[5];
           df.box(cxp - 7, yt, czp - 7, cxp + 7, yt + 0.3, czp + 7, C('#3a3d42'));
@@ -1651,7 +1689,7 @@ export function buildBuildings(scene, blocks, world) {
       }
       if (!round && !roofHip) {
         const [rx0, rz0, rx1, rz1] = top;
-        const ph = style === STYLE.GLASS ? 1.4 : 1.0, pt = 0.35, e = topR > 0.3 ? topR : 0;
+        const ph = parH, pt = 0.35, e = topR > 0.3 ? topR : 0;
         if (rx1 - rx0 > 4 && rz1 - rz0 > 4) {
           for (const r of [[rx0 + e, rz0, rx1 - e, rz0 + pt], [rx0 + e, rz1 - pt, rx1 - e, rz1], [rx0, rz0 + e, rx0 + pt, rz1 - e], [rx1 - pt, rz0 + e, rx1, rz1 - e]]) world.add({ kind: 'box', minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3], minY: topY, maxY: topY + ph, building: true });
         }

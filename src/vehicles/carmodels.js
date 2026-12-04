@@ -19,7 +19,10 @@ import { ATMO, atmoMat, withLamps, softGlints } from '../engine/shaderlib.js';
 import { CAR_META } from './specs.js';
 import { DENT_PARS, DENT_MAIN, GLASS_VERT, DENT_FRAG_PARS, dentFrag } from './carshaders.js';
 import { groundHeight, SEA_LEVEL } from '../world/layout.js';
+import { fetchBinary } from '../core/fetchasset.js';
 
+// (next to the page first - the artifact carries them too, its frame can't fetch from elsewhere; the meshes there as
+// base64 text, see core/fetchasset.js - then GitHub Pages)
 const BASES = ['assets/cars/', 'https://9allproject9-creator.github.io/solara-bay/assets/cars/'];
 
 // ---------------------------------------------------------------- loading
@@ -31,6 +34,13 @@ async function fetchAsset(file) {
       if (r.ok) return r;
       err = new Error(r.status + ' ' + file);
     } catch (e) { err = e; }
+  }
+  throw err;
+}
+async function fetchMesh(file) {
+  let err = null;
+  for (const b of BASES) {
+    try { return await fetchBinary(b + file); } catch (e) { err = e; }
   }
   throw err;
 }
@@ -93,7 +103,7 @@ export async function loadCarModels(onProgress) {
   await Promise.all(ids.map(async (id) => {
     const meta = CAR_META.cars[id];
     try {
-      const [buf, tex] = await Promise.all([fetchAsset(meta.file).then((r) => r.arrayBuffer()), loadTextures(meta.tex)]);
+      const [buf, tex] = await Promise.all([fetchMesh(meta.file), loadTextures(meta.tex)]);
       out[id] = new CarModel(id, meta, parseBin(buf), tex);
     } catch (e) { console.warn('car model', id, e); }
     done++;

@@ -8,7 +8,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { atmoMat } from '../engine/shaderlib.js';
 import { BT, groundHeight } from './layout.js';
 import { mulberry32 } from '../core/math.js';
+import { fetchBinary } from '../core/fetchasset.js';
 
+// (next to the page first - the artifact carries them too, its frame can't fetch from elsewhere; as base64 text
+// there, see core/fetchasset.js - then GitHub Pages)
 const BASES = ['assets/props/', 'https://9allproject9-creator.github.io/solara-bay/assets/props/'];
 // real height of each model (metres), the turn that makes its front face +z, collision radius. Rodin exports face
 // +z already. The bench height puts its seat at the 0.45 m the sitting pedestrians use.
@@ -57,7 +60,7 @@ export async function loadPropModels(onProgress) {
     const spec = PROP_SPEC[key];
     for (const base of BASES) {
       try {
-        const gltf = await loader.loadAsync(base + spec.file);
+        const gltf = await loader.parseAsync(await fetchBinary(base + spec.file), base);
         out[key] = prepare(gltf.scene, spec);
         break;
       } catch (e) { /* try the next copy */ }

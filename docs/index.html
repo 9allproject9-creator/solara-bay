@@ -5379,6 +5379,25 @@ var Props = class {
 // src/world/propmodels.js
 import * as THREE9 from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+// src/core/fetchasset.js
+async function fetchBinary(url) {
+  const r = await fetch(url);
+  if (r.ok && !/text\/html/.test(r.headers.get("content-type") || "")) return r.arrayBuffer();
+  if (/^[a-z]+:/i.test(url)) throw new Error(r.status + " " + url);
+  const t = await fetch(url + ".b64.txt");
+  if (!t.ok) throw new Error(r.status + " " + url);
+  return fromBase64(await t.text());
+}
+function fromBase64(s) {
+  s = s.trim();
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(s).buffer;
+  const bin = atob(s), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out.buffer;
+}
+
+// src/world/propmodels.js
 var BASES = ["assets/props/", "https://9allproject9-creator.github.io/solara-bay/assets/props/"];
 var PROP_SPEC = {
   bench: { file: "park_bench.glb", h: 0.9, yaw: 0, r: 0.6 },
@@ -5426,7 +5445,7 @@ async function loadPropModels(onProgress) {
     const spec = PROP_SPEC[key];
     for (const base of BASES) {
       try {
-        const gltf = await loader.loadAsync(base + spec.file);
+        const gltf = await loader.parseAsync(await fetchBinary(base + spec.file), base);
         out[key] = prepare(gltf.scene, spec);
         break;
       } catch (e) {
@@ -6367,10 +6386,7 @@ async function loadPeople(progress) {
       }
     }
     if (!hdr) throw new Error("people assets not reachable");
-    const bin = await fetch(BASE + "clips.bin").then((r) => {
-      if (!r.ok) throw new Error("clips.bin " + r.status);
-      return r.arrayBuffer();
-    });
+    const bin = await fetchBinary(BASE + "clips.bin");
     PEOPLE.bodySet = new Set(hdr.bones);
     PEOPLE.hdrIndex = Object.fromEntries(hdr.bones.map((n, i) => [n, i]));
     decodeClips(hdr, bin);
@@ -6378,7 +6394,7 @@ async function loadPeople(progress) {
     const ids = Object.keys(AVATARS);
     let done = 0;
     await Promise.all(ids.map(async (id) => {
-      const gltf = await loader.loadAsync(BASE + id + ".glb");
+      const gltf = await loader.parseAsync(await fetchBinary(BASE + id + ".glb"), BASE);
       PEOPLE.av[id] = prepareAvatar(id, gltf, tl);
       done++;
       if (progress) progress(done / ids.length);
@@ -18973,6 +18989,17 @@ async function fetchAsset(file) {
   }
   throw err;
 }
+async function fetchMesh(file) {
+  let err = null;
+  for (const b of BASES3) {
+    try {
+      return await fetchBinary(b + file);
+    } catch (e) {
+      err = e;
+    }
+  }
+  throw err;
+}
 function parseBin(buf) {
   const dv = new DataView(buf);
   if (dv.getUint32(0, true) !== 826491475) throw new Error("not a car file");
@@ -19034,7 +19061,7 @@ async function loadCarModels(onProgress) {
   await Promise.all(ids.map(async (id) => {
     const meta = CAR_META.cars[id];
     try {
-      const [buf, tex2] = await Promise.all([fetchAsset(meta.file).then((r) => r.arrayBuffer()), loadTextures(meta.tex)]);
+      const [buf, tex2] = await Promise.all([fetchMesh(meta.file), loadTextures(meta.tex)]);
       out[id] = new CarModel(id, meta, parseBin(buf), tex2);
     } catch (e) {
       console.warn("car model", id, e);

@@ -10,9 +10,11 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { atmoMat, GLSL_LAMPS } from '../engine/shaderlib.js';
 import { clamp, damp } from '../core/math.js';
 import { G } from '../core/state.js';
+import { fetchBinary } from '../core/fetchasset.js';
 
-// next to the page first; pages that can't ship binary files (e.g. a single-file artifact) use the public
-// GitHub Pages copy of the same files
+// next to the page first (dev server, GitHub Pages, and the claude.ai artifact - published with the asset files
+// beside its page, because its frame only allows fetches from its own origin; the models and clips there as base64
+// text: see core/fetchasset.js); a copy of the page opened anywhere else falls back to the public GitHub Pages copy
 const BASES = ['assets/people/', 'https://9allproject9-creator.github.io/solara-bay/assets/people/'];
 let BASE = BASES[0];
 export const AVATARS = {
@@ -244,7 +246,7 @@ export async function loadPeople(progress) {
       try { const r = await fetch(b + 'clips.json'); if (r.ok) { hdr = await r.json(); BASE = b; break; } } catch (e) { /* next */ }
     }
     if (!hdr) throw new Error('people assets not reachable');
-    const bin = await fetch(BASE + 'clips.bin').then((r) => { if (!r.ok) throw new Error('clips.bin ' + r.status); return r.arrayBuffer(); });
+    const bin = await fetchBinary(BASE + 'clips.bin');
     PEOPLE.bodySet = new Set(hdr.bones);
     PEOPLE.hdrIndex = Object.fromEntries(hdr.bones.map((n, i) => [n, i]));
     decodeClips(hdr, bin);
@@ -252,7 +254,7 @@ export async function loadPeople(progress) {
     const ids = Object.keys(AVATARS);
     let done = 0;
     await Promise.all(ids.map(async (id) => {
-      const gltf = await loader.loadAsync(BASE + id + '.glb');
+      const gltf = await loader.parseAsync(await fetchBinary(BASE + id + '.glb'), BASE);
       PEOPLE.av[id] = prepareAvatar(id, gltf, tl);
       done++; if (progress) progress(done / ids.length);
     }));

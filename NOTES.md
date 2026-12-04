@@ -534,3 +534,24 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
 - Weak spots: no grapples or kicks yet; the dodge step slides the planted feet a little (no footwork); NPC slips are
   picked at random, not aimed away from the punch; the guard stops anything from the front (no guard break); falls
   are a rigid rotation about the feet plus poses, not physics (a body can't fold over a kerb or roll down steps).
+
+## Round 19 (user request 2026-12-04): the artifact never showed the new models (fix first), then grapples (yes to my offer)
+- Cause: the artifact's frame (d768d7b4-....frame.claudeusercontent.com/_f/<version>/) has a content security policy
+  of connect-src 'self' blob: (+ Google Fonts) and img-src 'self' data: blob:, so the loaders' second place, the
+  GitHub Pages copy, is blocked there; and 'assets/...' next to the page answered 403 because the artifact had only
+  ever been published with index.html and the four loading-screen pictures. The game took the procedural people,
+  cars and props there without a word (a missing model is a normal case for the loaders).
+- The artifact host also refuses .glb / .bin at publish (it serves web types only: html, css, js, json, md, txt,
+  images, fonts, media, pdf). So tools/artifact-files.mjs lists dist/index.html + docs/assets/** for publish_files and
+  writes each .glb / .bin as base64 text to dist/packed/<path>.b64.txt (32 files; 123 in all, 27 MiB, checked by
+  magic bytes and a base64 round trip). src/core/fetchasset.js fetchBinary(url): the file itself, else - for a url
+  next to the page only - url + '.b64.txt' decoded (Uint8Array.fromBase64, atob loop as fallback). realbody.js
+  (clips.bin, avatars through GLTFLoader.parseAsync), carmodels.js (fetchMesh) and propmodels.js use it.
+- The host gzips the text (a person model's 407 KB of base64 comes over as 204 KB, less than the 305 KB .glb), so the
+  artifact loads no slower than Pages. Dev / Pages fetch the binaries directly (no .b64 requests).
+- Checked: the frame host serves the .b64.txt files (200 text/plain) and 403s the binaries; on the artifact the player
+  is the Rocketbox model again; the fallback decoded byte-identical files in the browser (both decoders); dev loads
+  18 avatars, 6 props, 8 textured car types with the new code.
+- Publishing from now on: after asset changes, `npm run build && node tools/artifact-files.mjs > files.json` and
+  publish every entry (patch mode); after code-only changes publishing index.html alone is enough (patch mode keeps
+  the asset files).

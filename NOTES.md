@@ -619,3 +619,50 @@ too repetitive (add variety, GTA6-like); 6-star wanted with more police, helicop
   under the car's edge (lying bodies are fitted around walls, not cars) and goes down close to the holder's legs; the
   headbutt and the slam have no effect of their own (no blood, no glass, the car doesn't rock); still no grapples
   between two pedestrians, and size / weight differences are ignored.
+
+## Round 21 (user request 2026-12-04): slams that really hit, then "1인칭 일 때 내 팔 모습이랑 그런 게 보여야 해"
+- Slam effects (95e023a): slammed into shop glass, a radial crack decal spreads from the hit point with a glass ping
+  (textures.js makeCrackTexture, fx.crack(x, y, z, nx, nz, size)); into a car, the body rocks away from the hit on a
+  spring (vehicle.js struck(x, z, s) / stepRock(dt): rockR / rockP join the render euler as (pitch + visPitch + rockP,
+  heading, -visRoll - rockR), order YXZ) and dents at the spot (addDamage); a parked car's alarm sounds 7-10 s with the
+  hazards flashing (audio.carAlarm, fleet signal 2) until someone gets in. Lab: crack where hit, the car tilts ~2 deg
+  and settles, one dent, alarm 9.8 s, no errors.
+- First person, before (tools/lab.js fpLab, shots/fp_before.jpg): no arms for punches or the guard, nothing of the
+  body looking down, the pistol at aim a black bar across the middle, the grab cut a hole in the other one's face.
+  Causes: (1) near plane 0.3 (camera.curDist stayed at its third-person 4.3) -> 0.05 in first person; (2) the camera
+  hung in the air ahead of the head joint -> now between the eye bones (Bip01_LEye / REye); (3) the realistic body's
+  culling sphere was written as (0, 95, 0) r 150 in the mesh's own frame, which is Z-up in centimetres - it sat on the
+  ground 0.95 m behind the body. Third person (camera behind) never showed it; from the body's own eyes the whole body
+  was culled unless looking down. The hips' place is now worked out through the mesh's matrix (realbody.js), which
+  also stops pedestrians being culled wrongly in close shots; (4) the high guard holds the fists beside the face, out
+  of a camera's narrower view, and the stance's lean puts the eyes ahead of them.
+- Camera: the eyes, with only the animated offset from the feet smoothed (30/s); aim FOV -12, a scope x0.42; knocked
+  down, getting up or dead it stays third person. The body turns with the view and strafes (moveYaw); a grapple or a
+  punch going in turns the view with the body instead.
+- Guns (realbody.solveGun, gunPose fp / ads): aimed, each gun's sight line goes on the line of sight - weapons.js
+  SIGHTS gives the point looked through (rear sight / optic / over the carry handle) and how far ahead of the eye it
+  sits; hip fire is pointed where the view looks, low right; held, the gun is low right at the bottom of the view and
+  follows it (down to -0.5 rad); reloading it comes up under the eyes; a handgun is held in both hands in front too.
+  The rifle's optic is an open tube (LatheGeometry) with a faint lens and a red dot, the RPG's likewise (it was a
+  solid block right in front of the eye). Sniper: the HUD scope picture (#scope) and the gun hidden; aimed down the
+  sights the crosshair shrinks to a dot. The minigun keeps its hip pose.
+- Fists: FP_GUARD / FP_BLOCK (humanoid.js) on top of STANCE / BLOCK, found by a coordinate-descent solver in the lab
+  that aimed the knuckles at points ahead of the eyes (lead fist 30 cm ahead, 13 cm down, 10 cm left; rear 24 / 15 /
+  12 cm right; blocking, the forearms stand up in front of the face with a gap). Punches play on top unchanged.
+- Looking down: the neck, head and upper back bend with the view (s.fpLook; on top of motion capture through a new
+  ADD channel `fp`), 0.35 x the view pitch - at 0.6 the eyes went out past the chest.
+- The head is no longer shrunk: its mesh gets a copy of its material with colour and depth writes off, so it is out of
+  the picture but still casts its shadow (shrinking pulled the neck skin into a funnel in view and took the head off
+  the shadow).
+- Getting out of a car the view follows the eyes (left at the seat it watched the back of your own jacket climb out);
+  cutscenes and photo mode turn first person off and show the head (before, a cutscene started in first person had a
+  headless player).
+- Lab: sight at screen centre for pistol / smg / shotgun / rifle / lmg / rpg / autoshot (NDC within 0.002); hands seen
+  for punch, guard, block, pistol, rifle and the grab; looking down shows shoes, thighs and the shirt hem; no hole in
+  the grabbed face; cockpit (sedan / sports / suv) hands on the wheel; swimming, getting in and out of a car and a
+  cutscene checked; no errors.
+- Weak spots: looking down shows the legs and feet but not the chest (the eyes sit ahead of it); the fists are posed
+  from the stance angles, so a hook's arc can cross the middle of the view; at aim the shotgun's stock fills the
+  bottom of the view (the eye is 3 cm above the comb); sprinting shows no arms; near plane 0.05 costs depth precision
+  far away (distant z-fighting possible, not seen in the shots); in first person the head is invisible to every camera
+  (a reflection would show the body without it).

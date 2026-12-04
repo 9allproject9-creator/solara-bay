@@ -562,6 +562,16 @@ const BLOCK = {
   uaLx: -0.79, uaLz: -0.35, uaLy: -0.26, faLx: -0.3, uaRx: -0.44, uaRz: 0.35, uaRy: -0.45, faRx: 0,
   headX: 0.12, spineX: 0.06, shLz: 0.18, shRz: -0.08, shLy: 0.2, shRy: 0,
 };
+// First person, on top of the stance / the block: the high guard has the fists beside the face, out of a camera's
+// narrower view, so seen from your own eyes they come down and out in front - the lead fist ~30 cm ahead, 13 cm
+// under the eyes and 10 cm left, the rear one 24 cm ahead, 15 cm down, 12 cm right - and the body leans less, so
+// the eyes stay behind them. Blocking, the forearms stand up in front of the face with a gap to look through.
+// (found by a solver in the lab - tools/lab.js - aiming the knuckles at those points; the punches play on top)
+const FP_GUARD = {
+  spineX: -0.12, chestX: -0.04, headX: -0.15,
+  uaLx: -0.26, uaLy: 0.02, uaLz: 0.15, faLx: 0.04, uaRx: 0.02, uaRy: -0.3, uaRz: -0.13, faRx: 0.32,
+};
+const FP_BLOCK = { uaLx: 0.15, uaLy: 0.15, faLx: 0.6, uaRx: -0.08, uaRy: 0.15, faRx: 0.23 };
 // dodges, keyed like the punches (s from the start; shift = hips sideways, + to the left; spineZ + leans right)
 const DODGE = {
   // sway back: the weight rocks onto the back foot and the upper body leans away out of reach, eyes still up
@@ -999,6 +1009,10 @@ export class Humanoid {
     s.runW = damp(s.runW, clamp((spd - 2.2) / 3.2, 0, 1), 6, dt);
     s.aimW = damp(s.aimW, Pm.aim ? 1 : 0, 16, dt);
     s.twoHand = damp(s.twoHand, Pm.twoHand ? 1 : 0, 12, dt);
+    // first person (the player's own eyes are the camera): the fists are held where those eyes can see them, and
+    // the head and upper spine bend with the view, so looking down brings the eyes out over the chest
+    s.fpW = damp(s.fpW || 0, Pm.fp ? 1 : 0, 10, dt);
+    s.fpLook = damp(s.fpLook || 0, Pm.fp ? clamp(-(Pm.aimPitch || 0), -0.7, 1.1) * 0.35 : 0, 12, dt);
     s.sitW = damp(s.sitW, Pm.sit ? 1 : 0, 9, dt);
     s.airW = damp(s.airW, Pm.grounded === false ? 1 : 0, 9, dt);
     s.cowerW = damp(s.cowerW, Pm.cower ? 1 : 0, 8, dt);
@@ -1119,7 +1133,9 @@ export class Humanoid {
     // long guns are carried at the low ready, both hands on, muzzle down - not dangled from one hand
     const able = (1 - s.sitW) * (1 - s.swimW) * (1 - s.downW) * (1 - s.cowerW) * (1 - s.airW * 0.5);
     const reloading = Pm.reload !== undefined && Pm.reload >= 0;
-    s.carryW = damp(s.carryW, gunPts && Pm.twoHand && !reloading ? 1 : 0, 8, dt);
+    // (first person a handgun is held out in front too, where it can be seen)
+    const fpGun = !!(Pm.fp && Pm.gun && Pm.gun.userData.sight);
+    s.carryW = damp(s.carryW, gunPts && (Pm.twoHand || fpGun) && !reloading ? 1 : 0, 8, dt);
     const cyW = s.carryW * (1 - s.aimW) * able;
     if (cyW > 0.01) {
       uaRx = lerp(uaRx, -0.42, cyW); uaRz = lerp(uaRz, 0.16, cyW); faRx = lerp(faRx, -1.15, cyW); haRx += 0.5 * cyW;
@@ -1150,7 +1166,7 @@ export class Humanoid {
     this.gunPose = null;
     if (gunPts && this.real && able > 0.5) {
       // where the gun should be (aimed / low ready / reload), for the realistic body to put the hands there
-      if (Math.max(s.aimW, cyW, rw) > 0.01) this.gunPose = { gun: Pm.gun, aim: s.aimW * (1 - rw), carry: cyW, reload: rw, pitch, long: !!Pm.twoHand, rc: s.rc };
+      if (Math.max(s.aimW, cyW, rw) > 0.01) this.gunPose = { gun: Pm.gun, aim: s.aimW * (1 - rw), carry: cyW, reload: rw, pitch, long: !!Pm.twoHand, rc: s.rc, fp: fpGun, ads: fpGun && !!Pm.fpAds };
       const seq = rw > 0.01 && RL[Pm.reloadKind];
       if (seq) {
         const sg = seq.find((q) => rl < q[3]) || seq[seq.length - 1];
@@ -1186,6 +1202,7 @@ export class Humanoid {
       const w = s.fightW, still = (1 - clamp(spd / 1.4, 0, 1)) * w;
       const V = { uaLx, uaLy, uaLz, faLx, uaRx, uaRy, uaRz, faRx, hipYr, chestY, chestX, spineX, headX, headY, shLy, shRy, shLz, shRz };
       for (const k in STANCE) V[k] = lerp(V[k], STANCE[k], w);
+      if (s.fpW > 0.001) for (const k in FP_GUARD) V[k] += FP_GUARD[k] * w * s.fpW;
       // the move under way (and the one before it, fading out underneath), as offsets from the stance
       const O = _mo;
       for (const k in O) O[k] = 0;
@@ -1250,6 +1267,7 @@ export class Humanoid {
       if (s.blockW > 0.01 || Math.abs(s.bhP) > 1e-3) {
         const bw = s.blockW * w, bp = s.bhP * w;
         for (const k in BLOCK) V[k] += BLOCK[k] * bw;
+        if (s.fpW > 0.001) for (const k in FP_BLOCK) V[k] += FP_BLOCK[k] * bw * s.fpW;
         V.uaLx += bp * 0.3; V.uaRx += bp * 0.3; V.faLx -= bp * 0.15; V.faRx -= bp * 0.15;
         V.headX -= bp * 0.2; V.spineX -= bp * 0.14; O.dip += bp * 0.025;
         O.dip += 0.03 * bw;
@@ -1574,6 +1592,9 @@ export class Humanoid {
       uaLx += a('uaLx'); uaLy += a('uaLy'); uaLz += a('uaLz'); uaRx += a('uaRx'); uaRy += a('uaRy'); uaRz += a('uaRz');
       faLx += a('faLx'); faRx += a('faRx'); shLy += a('shLy'); shRy += a('shRy'); shLz += a('shLz'); shRz += a('shRz');
     }
+    // (first person, the plain body: the head and spine follow the view down / up - the realistic one does it on
+    // top of its motion capture, in realbody.js)
+    if (!this.real && Math.abs(s.fpLook) > 1e-4) { headX += s.fpLook * 0.6; spineX += s.fpLook * 0.25; }
     b.hips.position.y = hipY;
     b.hips.position.x = hipShift;
     b.hips.position.z = hipFwd;

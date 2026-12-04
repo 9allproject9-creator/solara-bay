@@ -10,7 +10,7 @@ import { groundHeight } from '../world/layout.js';
 import { GRAB, grabbable, startGrab, endGrab, release, stepGrab, stepHeld, tearFree, grabStrike, grabShove, grabThrow, canSlam, grabAnim, gripTargets } from '../combat/grapple.js';
 
 const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _e = new THREE.Euler();
-const _ej = new THREE.Vector3(), _ej2 = new THREE.Vector3();
+const _ej = new THREE.Vector3(), _ej2 = new THREE.Vector3(), _m4 = new THREE.Matrix4();
 // how hard each gun kicks the arms; how its reload goes (choreography kind) and how long it takes
 const KICK = { pistol: 0.22, smg: 0.07, shotgun: 0.5, rifle: 0.11, sniper: 0.55, rpg: 0.4, lmg: 0.09, minigun: 0.03, autoshot: 0.3 };
 const RL_KIND = { shotgun: 'shell', rpg: 'rocket', minigun: 'none' };
@@ -50,6 +50,21 @@ export class Player extends Actor {
   headPos() {
     this.human.bones.head.getWorldPosition(_v);
     return _v.clone();
+  }
+
+  // the eyes, for the first-person camera: between the realistic body's eye bones (measured as if the head bone
+  // were full size, should it be shrunk away); the simple body: ahead of and above the head joint
+  eyePos(out) {
+    const rb = this.human.real, L = rb && rb.byName.Bip01_LEye, R = rb && rb.byName.Bip01_REye;
+    if (L && R && L.parent === R.parent) {
+      const h = L.parent;
+      h.updateWorldMatrix(true, false);
+      const m = _m4.copy(h.matrixWorld), e = m.elements, k = 1 / (h.scale.x || 1);
+      for (const i of [0, 1, 2, 4, 5, 6, 8, 9, 10]) e[i] *= k; // (undo the head's own shrink)
+      return out.copy(L.position).add(R.position).multiplyScalar(0.5).applyMatrix4(m);
+    }
+    this.human.bones.head.getWorldPosition(out);
+    return out.set(out.x + Math.sin(this.heading) * 0.1, out.y + 0.08, out.z + Math.cos(this.heading) * 0.1);
   }
 
   equip(id) {
@@ -385,6 +400,10 @@ export class Player extends Actor {
     // grappling - holding someone by the collar, held by someone, or rocked back out of one - has its own controls
     // and moves the body itself: the rest of the on-foot controls wait
     const grap = this.updateGrapple(dt, I, ui, dx, dz, dl);
+    // first person: the body faces where the view looks (and strafes); while something else turns the body (a
+    // grapple, a punch going in) the view is drawn round with it
+    const fp = !!cam.fpFoot && !this.swimming;
+    if (fp && grap) cam.yaw = dampAngle(cam.yaw, this.heading + Math.PI, 8, dt);
     // (with fists the right button is the block, not an aim)
     this.aiming = !grap && !ui && I.mb[2] && !this.swimming && !this.isDown && !w.melee;
     // fists: no sprinting through a punch; with the guard up you move in a shuffle (sprinting drops the guard)
@@ -405,10 +424,11 @@ export class Player extends Actor {
       if (!this.isDown && !this.getup) {
         if (this.aiming || (I.mb[0] && !w.melee && !ui)) {
           this.heading = dampAngle(this.heading, cam.yaw + Math.PI, 18, dt);
-        } else if (lock) {
+        } else if (lock && (!fp || this.lungeT > 0)) {
           this.heading = dampAngle(this.heading, Math.atan2(lock.pos.x - this.pos.x, lock.pos.z - this.pos.z), this.lungeT > 0 ? 22 : 12, dt);
-        } else if (this.blocking) {
-          this.heading = dampAngle(this.heading, cam.yaw + Math.PI, 12, dt);
+          if (fp) cam.yaw = dampAngle(cam.yaw, this.heading + Math.PI, 9, dt);
+        } else if (this.blocking || (fp && !this.dodge)) {
+          this.heading = dampAngle(this.heading, cam.yaw + Math.PI, fp ? 16 : 12, dt);
         } else if (dl > 0 && !this.dodge) {
           this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 11, dt);
         }
@@ -454,13 +474,15 @@ export class Player extends Actor {
       speed: this.speedNow, grounded: this.grounded, aim: (this.aiming || this.cooldown > 0.05 || I.mb[0]) && !w.melee && !this.swimming,
       aimPitch: pitch, twoHand: w.twoHand, sprint: sprint && this.speedNow > 5.5, down: this.isDown, swim: this.swimming, lie: this.lie,
       // aiming or squared up, the body keeps facing forward and the legs strafe / back-pedal
-      moveYaw: (this.aiming || guardUp) && !this.swimming ? wrapAngle(Math.atan2(this.vel.x, this.vel.z) - this.heading) : undefined,
+      moveYaw: (this.aiming || guardUp || fp) && !this.swimming ? wrapAngle(Math.atan2(this.vel.x, this.vel.z) - this.heading) : undefined,
+      // first person: the gun is held where the eyes can see it, and brought up to them to aim
+      fp, fpAds: fp && this.aiming,
       // the gun in hand (its shape tells the left hand where to go) and the reload under way
       gun: this.gun && this.gun.visible !== false && !this.swimming ? this.gun : null, block: this.blocking,
       reload: this.reloadT > 0 ? this.reloadP || 0 : undefined, reloadKind: this.reloadKind, grab: grabAnim(this),
     });
     this.updateGunParts(dt);
-    if (this.gun) this.gun.visible = !this.swimming && !this.isDown;
+    if (this.gun) this.gun.visible = !this.swimming && !this.isDown && !(fp && this.aiming && w.zoom); // (through a scope the gun is out of the picture)
     this.syncMesh();
     if (G.fx && !this.swimming) G.fx.charBlob(this.pos.x, this.pos.y, this.pos.z, 0.9 + this.lie * 0.8);
   }

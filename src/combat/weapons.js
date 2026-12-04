@@ -29,7 +29,7 @@ export const WEAPON_BY_ID = Object.fromEntries(WEAPONS.map((w) => [w.id, w]));
 // Gun space: z = along the barrel, y = up, x = the gun's left; the origin is the firing hand's grip. The mesh is
 // turned so the barrel runs along the hand's -Y. Points (gun space) tell the support hand where to go.
 const MATS = {};
-const FINISHES = ['metal', 'poly', 'wood', 'olive', 'glass', 'brass'];
+const FINISHES = ['metal', 'poly', 'wood', 'olive', 'glass', 'brass', 'lens', 'dot'];
 function gunMats() {
   if (MATS.metal) return MATS;
   const S = (o) => atmoMat(new THREE.MeshStandardMaterial(o));
@@ -40,6 +40,9 @@ function gunMats() {
   MATS.olive = S({ color: 0x4b5337, metalness: 0.08, roughness: 0.66 });
   MATS.glass = S({ color: 0x0b1a33, metalness: 0.95, roughness: 0.06 });
   MATS.brass = S({ color: 0xc9a24c, metalness: 0.9, roughness: 0.28 });
+  // an optic you can see through: a faint tinted lens and its red aiming dot
+  MATS.lens = S({ color: 0x9cc4d6, metalness: 0.1, roughness: 0.04, transparent: true, opacity: 0.16, depthWrite: false });
+  MATS.dot = new THREE.MeshBasicMaterial({ color: 0xff3322 });
   return MATS;
 }
 class GunParts {
@@ -58,6 +61,13 @@ class GunParts {
     return this.add(f, g.translate(x, y, z));
   }
   ball(f, r, x, y, z) { return this.add(f, new THREE.SphereGeometry(r, 10, 8).translate(x, y, z)); }
+  // open tube along z, to look through (an optic): outer / inner radius
+  tube(f, ro, ri, len, x, y, z, seg = 20) {
+    const h = len / 2, P2 = (a, b) => new THREE.Vector2(a, b);
+    const g = new THREE.LatheGeometry([P2(ri, -h), P2(ro, -h), P2(ro, h), P2(ri, h), P2(ri, -h)], seg);
+    g.rotateX(Math.PI / 2);
+    return this.add(f, g.translate(x, y, z));
+  }
   // trigger guard: a half ring hanging under the frame
   guard(f, r, x, y, z) { return this.add(f, new THREE.TorusGeometry(r, 0.0032, 6, 12, Math.PI).rotateZ(Math.PI).rotateY(Math.PI / 2).translate(x, y, z)); }
   merge(into) { if (into) for (const f in this.p) (into.p[f] ||= []).push(...this.p[f]); return into; }
@@ -123,7 +133,8 @@ function gunDesign(id) {
       b.box('metal', 0.02, 0.008, 0.25, 0, 0.071, 0.31).box('metal', 0.02, 0.008, 0.16, 0, 0.073, 0.05);
       b.cyl('metal', 0.0085, 0.0085, 0.14, 0, 0.044, 0.5).cyl('metal', 0.012, 0.011, 0.05, 0, 0.044, 0.592).cyl('poly', 0.006, 0.006, 0.004, 0, 0.044, 0.618);
       b.box('metal', 0.016, 0.05, 0.016, 0, 0.068, 0.45);
-      b.box('metal', 0.022, 0.02, 0.03, 0, 0.088, 0.06).cyl('metal', 0.017, 0.017, 0.055, 0, 0.11, 0.06, 16).cyl('glass', 0.0145, 0.0145, 0.004, 0, 0.11, 0.089, 16);
+      // (an open red-dot optic: a tube you look through, a faint lens at the front with the dot on it)
+      b.box('metal', 0.022, 0.016, 0.03, 0, 0.085, 0.06).tube('metal', 0.017, 0.0145, 0.055, 0, 0.11, 0.06, 20).cyl('lens', 0.0145, 0.0145, 0.002, 0, 0.11, 0.086, 20).ball('dot', 0.0009, 0, 0.11, 0.0848);
       b.box('metal', 0.03, 0.008, 0.016, 0, 0.072, -0.06);
       b.box('poly', 0.03, 0.1, 0.04, 0, -0.04, -0.03, 0.3);
       b.box('metal', 0.006, 0.006, 0.07, 0, -0.018, 0.03).box('metal', 0.004, 0.015, 0.006, 0, -0.006, 0.026, -0.3);
@@ -179,7 +190,9 @@ function gunDesign(id) {
     case 'rpg': {
       b.cyl('olive', 0.042, 0.042, 1.0, 0, 0.05, 0.18, 16).cyl('olive', 0.042, 0.05, 0.06, 0, 0.05, 0.68, 16).cyl('olive', 0.05, 0.042, 0.1, 0, 0.05, -0.36, 16);
       b.box('poly', 0.03, 0.1, 0.04, 0, -0.04, 0.0, 0.2).box('poly', 0.03, 0.09, 0.04, 0, -0.035, 0.22, 0.1);
-      b.box('metal', 0.02, 0.05, 0.04, 0.045, 0.1, 0.12).cyl('glass', 0.008, 0.008, 0.003, 0.045, 0.11, 0.141, 10);
+      // (the optic on the left: a short tube on a mount, a faint lens at the front with its aiming dot - seen
+      // through, not a solid block in front of the eye)
+      b.box('metal', 0.016, 0.03, 0.04, 0.045, 0.084, 0.12).tube('metal', 0.012, 0.0095, 0.045, 0.045, 0.11, 0.12, 16).cyl('lens', 0.0095, 0.0095, 0.002, 0.045, 0.11, 0.141, 16).ball('dot', 0.0008, 0.045, 0.11, 0.1398);
       b.box('wood', 0.092, 0.092, 0.16, 0, 0.05, 0.06, 0, 0.01);
       const m = mv.mag = new GunParts();
       m.cyl('olive', 0.03, 0.03, 0.12, 0, 0.05, 0.75).cyl('olive', 0.03, 0.046, 0.1, 0, 0.05, 0.86).cyl('olive', 0.046, 0.004, 0.16, 0, 0.05, 0.99);
@@ -208,6 +221,11 @@ function gunDesign(id) {
   }
   return { b, mv, pts };
 }
+// first person: the point in gun space the eye lines up through (rear sight / optic / over the carry handle) and how
+// far in front of the eye it sits when aiming: [x, y, z, relief] in metres (+x is the gun's left)
+const SIGHTS = { pistol: [0, 0.0645, -0.02, 0.46], smg: [0, 0.0875, -0.03, 0.22], shotgun: [0, 0.076, -0.05, 0.22],
+  rifle: [0, 0.11, 0.033, 0.12], sniper: [0, 0.11, -0.131, 0.07], lmg: [0, 0.145, 0.24, 0.25], autoshot: [0, 0.078, 0.0, 0.22],
+  rpg: [0.045, 0.11, 0.0975, 0.08] };
 const GEO_CACHE = {};
 // detail = false (NPCs): the moving parts are baked into the gun - fewer draw calls, nothing to animate
 export function makeGunMesh(id, detail = true) {
@@ -240,6 +258,8 @@ export function makeGunMesh(id, detail = true) {
   if (!D.main.geo.boundingBox) D.main.geo.computeBoundingBox();
   m.userData.butt = id === 'rpg' ? 0.24 : id === 'minigun' ? 0.2 : Math.max(0.12, -D.main.geo.boundingBox.min.z);
   m.userData.pocketUp = id === 'rpg' ? 0.11 : id === 'minigun' ? -0.34 : 0;
+  const sg = SIGHTS[id];
+  if (sg) { m.userData.sight = V3(sg[0], sg[1], sg[2]); m.userData.relief = sg[3]; }
   for (const k in D.parts) {
     const c = new THREE.Mesh(D.parts[k].geo, mats(D.parts[k]));
     c.castShadow = true;

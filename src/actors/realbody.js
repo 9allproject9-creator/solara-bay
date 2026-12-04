@@ -70,13 +70,14 @@ const POSE_CLIP = { film: 'take_picture', dance: 'dancing_neutral' };
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
 // additive turns laid on top of the blended pose, in root space: the pelvis turns toward the direction of travel
 // (the upper spine turns back to face forward), the head turn of looking at something, and the hit spring
-// (hy = round, from a hook / hp = back, from a straight) shared down the spine and neck
+// (hy = round, from a hook / hp = back, from a straight) shared down the spine and neck, and in first person the
+// bend of looking down / up with the view (fp: mostly the neck and head, a little of the upper back)
 const ADD = {
-  Bip01_Pelvis: { leg: 1, look: 0, hy: 0, hp: 0 },
-  Bip01_Spine1: { leg: -0.6, look: 0, hy: 0.1, hp: 0.12 },
-  Bip01_Spine2: { leg: -0.4, look: 0.18, hy: 0.25, hp: 0.22 },
-  Bip01_Neck: { leg: 0, look: 0.36, hy: 0.3, hp: 0.3 },
-  Bip01_Head: { leg: 0, look: 0.36, hy: 0.45, hp: 0.5 },
+  Bip01_Pelvis: { leg: 1, look: 0, hy: 0, hp: 0, fp: 0 },
+  Bip01_Spine1: { leg: -0.6, look: 0, hy: 0.1, hp: 0.12, fp: 0.1 },
+  Bip01_Spine2: { leg: -0.4, look: 0.18, hy: 0.25, hp: 0.22, fp: 0.15 },
+  Bip01_Neck: { leg: 0, look: 0.36, hy: 0.3, hp: 0.3, fp: 0.3 },
+  Bip01_Head: { leg: 0, look: 0.36, hy: 0.45, hp: 0.5, fp: 0.45 },
 };
 
 // ------------------------------------------------------------------ loading ------------------------------------------------------------------
@@ -309,10 +310,16 @@ export class RealBody {
       if (o.name && o.name.startsWith('Bip01')) byName[o.name] = o;
     });
     // the per-material pieces share one skeleton (one bone texture to update instead of several)
+    // culling sphere: 1.5 m round the hips. It is tested in the mesh's own frame, which is turned and scaled inside
+    // the avatar (Z-up, centimetres), so the hips' place is worked out in that frame - written straight in as
+    // (0, 95, 0) it sat on the ground behind the body, and from the body's own eyes (first person) the whole body
+    // was culled away
+    this.scene.updateMatrixWorld(true); // (not placed yet: this is each mesh's frame within the character)
     for (const m of meshes) {
       if (m !== meshes[0]) { m.skeleton.dispose(); m.bind(meshes[0].skeleton, m.bindMatrix); }
       m.castShadow = true; m.receiveShadow = true;
-      m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 95, 0), 150);
+      const toMesh = new THREE.Matrix4().copy(m.matrixWorld).invert(), ms = new THREE.Vector3().setFromMatrixScale(m.matrixWorld).x || 1;
+      m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0).applyMatrix4(toMesh), 1.5 / ms);
     }
     this.meshes = meshes;
     // what the rest of the game sees as "the mesh" (shadow on/off, skeleton disposal)
@@ -378,10 +385,26 @@ export class RealBody {
     this.legIx = ['L', 'R'].map((s) => [`Bip01_${s}_Thigh`, `Bip01_${s}_Calf`, `Bip01_${s}_Foot`, `Bip01_${s}_Toe0`].map((n) => av.index[n]));
   }
 
-  setHeadVisible(v) { this.byName.Bip01_Head.scale.setScalar(v ? 1 : 0.0001); }
+  // first person the camera is inside the head: the head mesh is left out of the picture but still casts its
+  // shadow - it gets a copy of its material that writes neither colour nor depth (the shadow pass draws depth with
+  // a material of its own). (Shrinking the head bone instead pulled the neck skin into a funnel in front of the
+  // eyes, and took the head off the shadow.) Without a separate head mesh, the head bone is shrunk as before.
+  setHeadVisible(v) {
+    if (this.headShown === v) return;
+    this.headShown = v;
+    const hm = this.headMeshes || (this.headMeshes = this.meshes.filter((m) => !Array.isArray(m.material) && /head/i.test(m.material.name || '')));
+    if (!hm.length) { this.byName.Bip01_Head.scale.setScalar(v ? 1 : 0.0001); return; }
+    for (const m of hm) {
+      const u = m.userData;
+      if (!u.mat0) u.mat0 = m.material;
+      if (!v && !u.matHid) { u.matHid = u.mat0.clone(); u.matHid.colorWrite = false; u.matHid.depthWrite = false; }
+      m.material = v ? u.mat0 : u.matHid;
+    }
+  }
 
   dispose() {
     if (this.meshes[0] && this.meshes[0].skeleton) this.meshes[0].skeleton.dispose();
+    for (const m of this.headMeshes || []) if (m.userData.matHid) m.userData.matHid.dispose();
     this.scene.removeFromParent();
   }
 
@@ -500,7 +523,9 @@ export class RealBody {
     const look = this.wUp > 0.01 ? s.look * this.wUp : 0;
     const upright = (1 - s.downW) * (1 - s.cowerW);
     const hp = (s.hrP || 0) * upright, hy = (s.hrY || 0) * upright, legYaw = (s.legYaw || 0) * this.wLo;
-    const addOn = look !== 0 || Math.abs(hp) + Math.abs(hy) > 1e-4 || Math.abs(legYaw) > 1e-4;
+    // (first person: only on top of motion capture - aiming or squared up, the procedural pose bends the head itself)
+    const fpL = (s.fpLook || 0) * this.wUp * upright;
+    const addOn = look !== 0 || Math.abs(hp) + Math.abs(hy) > 1e-4 || Math.abs(legYaw) > 1e-4 || Math.abs(fpL) > 1e-4;
     for (let i = 0; i < n; i++) {
       if (!this.lodFingers && this.isFinger[i]) continue; // far away: fingers keep their last pose
       const pi = av.parent[i];
@@ -528,7 +553,7 @@ export class RealBody {
       F[i].copy(pi >= 0 ? F[pi] : _q.identity()).multiply(local);
       const ad = addOn ? ADD[av.order[i]] : null;
       if (ad) {
-        const yaw = ad.leg * legYaw + ad.look * look + ad.hy * hy, pitch = ad.hp * hp;
+        const yaw = ad.leg * legYaw + ad.look * look + ad.hy * hy, pitch = ad.hp * hp - ad.fp * fpL;
         if (yaw !== 0 || pitch !== 0) {
           _q3.setFromAxisAngle(UP, yaw);
           if (pitch) _q3.multiply(_q.setFromAxisAngle(_v.set(1, 0, 0), -pitch));
@@ -735,8 +760,22 @@ export class RealBody {
         const add = (w, o) => { if (w <= 0.001) return; wSum += w; if (wSum === w) { acc.p.copy(o.p); acc.q.copy(o.q); } else { acc.p.lerp(o.p, w / wSum); acc.q.slerp(o.q, w / wSum); } };
         const pc = Math.cos(gp.pitch), ps = Math.sin(gp.pitch);
         const aimDir = _g6.copy(fwd).multiplyScalar(pc).addScaledVector(up, ps);
+        // first person: the eyes (where the camera is) and the view's own up. Aiming, the gun's sight line goes on
+        // the line of sight; otherwise it is held low and to the right of the view
+        const sight = gp.fp ? gun.userData.sight : null;
+        const eye = sight ? this.eyeRoot(_f1, iHead, up, fwd, s) : null;
+        const vUp = sight ? _f2.copy(up).addScaledVector(aimDir, -up.dot(aimDir)).normalize() : null;
+        const onSight = (o, at) => { o.p.copy(at).sub(_f3.copy(sight).multiplyScalar(s).applyQuaternion(o.q)); return o; }; // gun origin that puts the sight at `at`
         if (wA > 0.001) {
-          if (gp.long) {
+          if (sight && gp.ads) {
+            // aiming down the sights: the sight line on the line of sight, the rear sight / optic a set distance out
+            pose(aimDir, up, 0, eye, tmp);
+            add(wA, onSight(tmp, _f4.copy(eye).addScaledVector(aimDir, (gun.userData.relief || 0.3) * s)));
+          } else if (sight) {
+            // first person, firing from the hip: pointed where the view looks, low and to the right
+            pose(aimDir, up, 0, eye, tmp);
+            add(wA, onSight(tmp, _f4.copy(eye).addScaledVector(aimDir, (gp.long ? 0.3 : 0.4) * s).addScaledVector(vUp, -0.13 * s).addScaledVector(left, -0.1 * s)));
+          } else if (gp.long) {
             const grip = _g7.copy(pocket).addScaledVector(aimDir, butt * s);
             add(wA, pose(aimDir, up, 0, grip, tmp));
           } else {
@@ -747,13 +786,25 @@ export class RealBody {
           }
         }
         if (wC > 0.001) {
-          const dir = _g7.copy(fwd).multiplyScalar(Math.cos(0.62)).addScaledVector(up, -Math.sin(0.62)).addScaledVector(left, 0.3);
-          const grip = _g8.copy(pocket).addScaledVector(up, -0.05 * s).addScaledVector(dir.normalize(), butt * s);
-          add(wC, pose(dir, up, 0, grip, tmp));
+          if (sight) {
+            // first person, not aiming: out in front, low and to the right, muzzle a little down - at the bottom of
+            // the view, rising and falling with it (only so far down: looking at your feet it stays out in front)
+            const cp = Math.max(gp.pitch, -0.5), cDir = _f5.copy(fwd).multiplyScalar(Math.cos(cp)).addScaledVector(up, Math.sin(cp));
+            const cUp = _f6.copy(up).addScaledVector(cDir, -up.dot(cDir)).normalize();
+            const dir = _f7.copy(cDir).addScaledVector(cUp, -0.22).addScaledVector(left, 0.05).normalize();
+            pose(dir, up, 0, eye, tmp);
+            add(wC, onSight(tmp, _f4.copy(eye).addScaledVector(cDir, (gp.long ? 0.3 : 0.34) * s).addScaledVector(cUp, -0.13 * s).addScaledVector(left, -0.12 * s)));
+          } else {
+            const dir = _g7.copy(fwd).multiplyScalar(Math.cos(0.62)).addScaledVector(up, -Math.sin(0.62)).addScaledVector(left, 0.3);
+            const grip = _g8.copy(pocket).addScaledVector(up, -0.05 * s).addScaledVector(dir.normalize(), butt * s);
+            add(wC, pose(dir, up, 0, grip, tmp));
+          }
         }
         if (wR > 0.001) {
           const dir = _g7.copy(fwd).addScaledVector(up, -0.3).addScaledVector(left, gp.long ? 0.45 : 0.55);
-          const grip = _g8.copy(P[iChest]).addScaledVector(fwd, (gp.long ? 0.3 : 0.3) * s).addScaledVector(left, (gp.long ? -0.07 : -0.02) * s).addScaledVector(up, (gp.long ? -0.02 : 0.06) * s);
+          const grip = sight
+            ? _g8.copy(eye).addScaledVector(fwd, 0.36 * s).addScaledVector(up, -0.22 * s).addScaledVector(left, (gp.long ? -0.06 : -0.02) * s)
+            : _g8.copy(P[iChest]).addScaledVector(fwd, (gp.long ? 0.3 : 0.3) * s).addScaledVector(left, (gp.long ? -0.07 : -0.02) * s).addScaledVector(up, (gp.long ? -0.02 : 0.06) * s);
           add(wR, pose(dir, up, -0.6, grip, tmp));
         }
         if (wSum > 0) {
@@ -782,6 +833,14 @@ export class RealBody {
     const poleL = _g10.copy(up).multiplyScalar(-0.75).addScaledVector(left, 0.45);
     if (ik.a === ik.b && ik.a.belt === undefined) { /* plain grip */ } else poleL.addScaledVector(fwd, -0.3);
     this.solveArm(iLU, iLE, iLH, tgt, poleL, Math.min(1, ik.w), null);
+  }
+
+  // the eyes in root space - between the eye bones, which hang off the head (they are not in the solved rig) - for
+  // first person; without them, ahead of and above the head joint
+  eyeRoot(out, iHead, up, fwd, s) {
+    const L = this.byName.Bip01_LEye, R = this.byName.Bip01_REye, H = this.byName.Bip01_Head;
+    if (L && R && L.parent === H && R.parent === H) return out.copy(L.position).add(R.position).multiplyScalar(0.5).applyQuaternion(this.F[iHead]).add(this.P[iHead]);
+    return out.copy(this.P[iHead]).addScaledVector(up, 0.1 * s).addScaledVector(fwd, 0.08 * s);
   }
 
   // driving: the palms on the steering wheel's rim a little above a quarter to three, turning with the wheel up to
@@ -977,6 +1036,7 @@ const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THRE
 const V = () => new THREE.Vector3();
 const _b1 = V(), _b2 = V(), _b3 = V(), _g1 = V(), _g2 = V(), _g3 = V(), _g4 = V(), _g5 = V(), _g6 = V(), _g7 = V(), _g8 = V(), _g9 = V(), _g10 = V();
 const _a1 = V(), _a2 = V(), _a3 = V(), _a4 = V(), _a5 = V(), _a6 = V();
+const _f1 = V(), _f2 = V(), _f3 = V(), _f4 = V(), _f5 = V(), _f6 = V(), _f7 = V();
 const _w1 = V(), _w2 = V(), _w3 = V(), _w4 = V(), _w5 = V(), _w6 = V(), _w7 = V(), _w8 = V(), _w9 = V(), _w10 = V();
 const _wq = new THREE.Quaternion(), _wm = new THREE.Matrix4();
 const _gm = new THREE.Matrix4(), _gq = new THREE.Quaternion(), _g9q = new THREE.Quaternion();

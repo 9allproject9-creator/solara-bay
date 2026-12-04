@@ -77,7 +77,7 @@ export class HUD {
       money: $('money'), clock: $('clockTime'), weather: $('weatherName'), wname: $('weaponName'), ammo: $('ammo'),
       heat: $('heat'), pips: [...$('heat').children], hp: $('hpFill'), hpBar: $('hpBar'), ar: $('arFill'),
       area: $('areaName'), veh: $('vehName'), speedo: $('speedo'), kmh: $('kmh'), gear: $('gear'), radio: $('radioName'),
-      cross: $('cross'), sub: $('subtitle'), hit: $('hitmark'), prompt: $('prompt'), big: $('bigmsg'), mission: $('mission'), toasts: $('toasts'), fade: $('fade'),
+      cross: $('cross'), scope: $('scope'), sub: $('subtitle'), hit: $('hitmark'), prompt: $('prompt'), big: $('bigmsg'), mission: $('mission'), toasts: $('toasts'), fade: $('fade'),
     };
     this.radar = $('radarCanvas');
     this.rg = this.radar.getContext('2d');
@@ -255,7 +255,12 @@ export class HUD {
     if (v) this.drawSpeedo(v);
     // crosshair
     const showCross = !v ? (P.aiming || (!w.melee && G.input.mb[0])) : (w.id === 'pistol' || w.id === 'smg') && G.input.mouseMovedRecently;
-    el.cross.style.display = showCross && G.cam.mode !== 2 || (showCross && !v) ? '' : 'none';
+    // first person, aimed down the sights: the sights are the crosshair (only a small dot stays); through a scope,
+    // the scope's own picture
+    const ads = !v && G.cam.fpFoot && P.aiming && P.gun && P.gun.userData.sight;
+    el.cross.style.display = (showCross && G.cam.mode !== 2 || (showCross && !v)) && !(ads && w.zoom) ? '' : 'none';
+    el.cross.classList.toggle('dot', !!ads);
+    if (el.scope) el.scope.style.display = ads && w.zoom ? 'block' : 'none';
     this.spread = lerp(this.spread, (w.spread || 0.01) * 300 + (P.speedNow > 1 ? 6 : 3), 1 - Math.exp(-dt * 10));
     el.cross.style.setProperty('--g', `${this.spread.toFixed(1)}px`);
     // prompt

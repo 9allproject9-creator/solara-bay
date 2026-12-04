@@ -5,7 +5,7 @@ import { G } from '../core/state.js';
 import { clamp, damp, dampAngle, lerp, wrapAngle } from '../core/math.js';
 import { SEA_LEVEL } from '../world/layout.js';
 
-const _hit = {};
+const _hit = {}, _eye = new THREE.Vector3(), _rel = new THREE.Vector3();
 export class CameraRig {
   constructor(camera) {
     this.cam = camera;
@@ -51,6 +51,7 @@ export class CameraRig {
     if (I.hit('KeyV')) this.mode = (this.mode + 1) % 3;
     const veh = p.vehicle;
     this.cockpit = false;
+    this.fpFoot = false;
     let fovTarget = G.settings.fov;
     let pos = new THREE.Vector3();
     let look = new THREE.Vector3();
@@ -77,6 +78,10 @@ export class CameraRig {
         // above and a little behind the hips: the back of the seat leans back)
         const st = veh.seat;
         pos.copy(p.carPoint(veh, st.x, st.y + 0.64, st.z - 0.1));
+        // getting out, the view goes with the eyes (left at the seat it would watch the back of your own jacket
+        // climb out of the door)
+        this.exitK = p.state === 'exit' ? Math.min(1, (this.exitK || 0) + dt * 4) : 0;
+        if (this.exitK > 0) pos.lerp(p.eyePos(_eye), this.exitK * this.exitK * (3 - 2 * this.exitK));
         this.lookYaw = I.mouseMovedRecently ? clamp(wrapAngle(this.yaw + Math.PI - veh.heading), -2.3, 2.3) : damp(this.lookYaw, 0, 3, dt);
         const yaw = veh.heading + this.lookYaw;
         const pit = clamp(this.pitch - 0.2, -0.7, 0.7) - (veh.pitch + veh.visPitch) * 0.8;
@@ -104,11 +109,21 @@ export class CameraRig {
       this.pitch = clamp(this.pitch, -1.25, 1.2);
       const head = p.headPos();
       this.shoulder = damp(this.shoulder, aiming ? 1 : 0, 12, dt);
-      const fp = this.mode === 2;
+      // first person: the camera is the player's own eyes - the head is left out of the picture, the rest of the body is there
+      // to see (arms, hands, the gun, the legs when looking down). The mouse turns the view and the body turns with
+      // it. Knocked down or getting up it stays third person (a ragdoll seen from its own eyes is no good).
+      const fp = this.mode === 2 && !p.isDown && !p.getup && !p.dead;
+      this.fpFoot = fp;
       if (fp) {
-        pos.copy(head).add(new THREE.Vector3(-Math.sin(this.yaw) * 0.12, 0.05, -Math.cos(this.yaw) * 0.12));
-        look.copy(pos).add(new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), -Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch)));
-        fovTarget = aiming ? G.settings.fov - 18 : G.settings.fov + 4;
+        // only the animated part of the eyes' movement (relative to the feet) is smoothed a touch - a punch or a
+        // hit jerks the head - never the walking itself
+        _rel.copy(p.eyePos(_eye)).sub(p.pos);
+        if (!this.fpRel || this.fpRel.distanceToSquared(_rel) > 0.09) this.fpRel = _rel.clone();
+        else this.fpRel.lerp(_rel, 1 - Math.exp(-dt * 30));
+        pos.copy(p.pos).add(this.fpRel);
+        look.copy(pos).add(_eye.set(-Math.sin(this.yaw) * Math.cos(this.pitch), -Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch)));
+        const w = p.weapon;
+        fovTarget = aiming ? (w && w.zoom ? G.settings.fov * 0.42 : G.settings.fov - 12) : G.settings.fov + 4;
       } else {
         const want = lerp(this.mode === 1 ? 6.6 : 4.3, 1.9, this.shoulder);
         fovTarget = lerp(G.settings.fov, G.settings.fov - 16, this.shoulder) * (p.weapon && p.weapon.zoom && aiming ? 0.45 : 1);
@@ -144,7 +159,7 @@ export class CameraRig {
     this.cam.fov = this.fov;
     // pushed in against a wall the camera sits right at the shoulder: a closer near plane keeps it from slicing
     // open the jacket
-    this.cam.near = this.cockpit ? 0.06 : !veh && this.curDist < 1.6 ? 0.08 : 0.3;
+    this.cam.near = this.cockpit ? 0.06 : this.fpFoot ? 0.05 : !veh && this.curDist < 1.6 ? 0.08 : 0.3;
     this.cam.updateProjectionMatrix();
     const tip = Math.min(1, (p.tipsy || 0) / 80);
     if (tip > 0.01) { const t = G.time; look.x += Math.sin(t * 0.9) * 1.6 * tip; look.y += Math.sin(t * 1.3) * 0.8 * tip; look.z += Math.cos(t * 0.7) * 1.6 * tip; }

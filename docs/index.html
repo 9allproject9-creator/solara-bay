@@ -221,6 +221,11 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 #cross b { position: absolute; width: 4px; height: 4px; left: -2px; top: -2px; border-radius: 50%; background: var(--sand); box-shadow: 0 0 2px rgba(0,0,0,.9); }
 #cross.target i, #cross.target b { background: #ff5a4f; }
 #cross.dot i { display: none; }
+#scope { position: absolute; inset: 0; display: none; pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, transparent 0, transparent 33vmin, rgba(0,0,0,.6) 34vmin, #000 36vmin); }
+#scope::before, #scope::after { content: ''; position: absolute; left: 50%; top: 50%; background: rgba(0,0,0,.85); }
+#scope::before { width: 66vmin; height: 1px; margin-left: -33vmin; }
+#scope::after { width: 1px; height: 66vmin; margin-top: -33vmin; }
 #hitmark { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; opacity: 0;
   background: linear-gradient(45deg, transparent 45%, #fff 45%, #fff 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, #fff 45%, #fff 55%, transparent 55%); }
 #hitmark.show { opacity: 1; transition: none; }
@@ -407,6 +412,7 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
       <div id="speedo" hidden><canvas id="speedoCanvas"></canvas><div id="kmh">0</div><div id="kmhUnit">KM/H</div><div id="gear">1</div></div>
     </div>
     <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
+    <div id="scope"></div>
     <div id="hitmark"></div>
     <div id="prompt"></div>
     <div id="mission"></div>
@@ -6276,11 +6282,11 @@ var _q3 = new THREE11.Quaternion();
 var _v3 = new THREE11.Vector3();
 var _v22 = new THREE11.Vector3();
 var ADD = {
-  Bip01_Pelvis: { leg: 1, look: 0, hy: 0, hp: 0 },
-  Bip01_Spine1: { leg: -0.6, look: 0, hy: 0.1, hp: 0.12 },
-  Bip01_Spine2: { leg: -0.4, look: 0.18, hy: 0.25, hp: 0.22 },
-  Bip01_Neck: { leg: 0, look: 0.36, hy: 0.3, hp: 0.3 },
-  Bip01_Head: { leg: 0, look: 0.36, hy: 0.45, hp: 0.5 }
+  Bip01_Pelvis: { leg: 1, look: 0, hy: 0, hp: 0, fp: 0 },
+  Bip01_Spine1: { leg: -0.6, look: 0, hy: 0.1, hp: 0.12, fp: 0.1 },
+  Bip01_Spine2: { leg: -0.4, look: 0.18, hy: 0.25, hp: 0.22, fp: 0.15 },
+  Bip01_Neck: { leg: 0, look: 0.36, hy: 0.3, hp: 0.3, fp: 0.3 },
+  Bip01_Head: { leg: 0, look: 0.36, hy: 0.45, hp: 0.5, fp: 0.45 }
 };
 var lampPatch = (sh) => {
   sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRbWP;").replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvRbWP = (modelMatrix * vec4(transformed, 1.0)).xyz;");
@@ -6536,6 +6542,7 @@ var RealBody = class {
       if (o.isSkinnedMesh) meshes.push(o);
       if (o.name && o.name.startsWith("Bip01")) byName[o.name] = o;
     });
+    this.scene.updateMatrixWorld(true);
     for (const m of meshes) {
       if (m !== meshes[0]) {
         m.skeleton.dispose();
@@ -6543,7 +6550,8 @@ var RealBody = class {
       }
       m.castShadow = true;
       m.receiveShadow = true;
-      m.boundingSphere = new THREE11.Sphere(new THREE11.Vector3(0, 95, 0), 150);
+      const toMesh = new THREE11.Matrix4().copy(m.matrixWorld).invert(), ms = new THREE11.Vector3().setFromMatrixScale(m.matrixWorld).x || 1;
+      m.boundingSphere = new THREE11.Sphere(new THREE11.Vector3(0, 0.95, 0).applyMatrix4(toMesh), 1.5 / ms);
     }
     this.meshes = meshes;
     this.mesh = {
@@ -6621,11 +6629,32 @@ var RealBody = class {
     this.locks = [0, 1].map(() => ({ on: false, w: 0, pos: new THREE11.Vector3() }));
     this.legIx = ["L", "R"].map((s) => [`Bip01_${s}_Thigh`, `Bip01_${s}_Calf`, `Bip01_${s}_Foot`, `Bip01_${s}_Toe0`].map((n) => av.index[n]));
   }
+  // first person the camera is inside the head: the head mesh is left out of the picture but still casts its
+  // shadow - it gets a copy of its material that writes neither colour nor depth (the shadow pass draws depth with
+  // a material of its own). (Shrinking the head bone instead pulled the neck skin into a funnel in front of the
+  // eyes, and took the head off the shadow.) Without a separate head mesh, the head bone is shrunk as before.
   setHeadVisible(v) {
-    this.byName.Bip01_Head.scale.setScalar(v ? 1 : 1e-4);
+    if (this.headShown === v) return;
+    this.headShown = v;
+    const hm = this.headMeshes || (this.headMeshes = this.meshes.filter((m) => !Array.isArray(m.material) && /head/i.test(m.material.name || "")));
+    if (!hm.length) {
+      this.byName.Bip01_Head.scale.setScalar(v ? 1 : 1e-4);
+      return;
+    }
+    for (const m of hm) {
+      const u = m.userData;
+      if (!u.mat0) u.mat0 = m.material;
+      if (!v && !u.matHid) {
+        u.matHid = u.mat0.clone();
+        u.matHid.colorWrite = false;
+        u.matHid.depthWrite = false;
+      }
+      m.material = v ? u.mat0 : u.matHid;
+    }
   }
   dispose() {
     if (this.meshes[0] && this.meshes[0].skeleton) this.meshes[0].skeleton.dispose();
+    for (const m of this.headMeshes || []) if (m.userData.matHid) m.userData.matHid.dispose();
     this.scene.removeFromParent();
   }
   // sample the active clips into this.acc (summed, hemisphere-aligned quaternions) and return the root height (cm)
@@ -6771,7 +6800,8 @@ var RealBody = class {
     const look = this.wUp > 0.01 ? s.look * this.wUp : 0;
     const upright = (1 - s.downW) * (1 - s.cowerW);
     const hp = (s.hrP || 0) * upright, hy = (s.hrY || 0) * upright, legYaw = (s.legYaw || 0) * this.wLo;
-    const addOn = look !== 0 || Math.abs(hp) + Math.abs(hy) > 1e-4 || Math.abs(legYaw) > 1e-4;
+    const fpL = (s.fpLook || 0) * this.wUp * upright;
+    const addOn = look !== 0 || Math.abs(hp) + Math.abs(hy) > 1e-4 || Math.abs(legYaw) > 1e-4 || Math.abs(fpL) > 1e-4;
     for (let i = 0; i < n; i++) {
       if (!this.lodFingers && this.isFinger[i]) continue;
       const pi = av.parent[i];
@@ -6797,7 +6827,7 @@ var RealBody = class {
       F[i].copy(pi >= 0 ? F[pi] : _q2.identity()).multiply(local);
       const ad = addOn ? ADD[av.order[i]] : null;
       if (ad) {
-        const yaw = ad.leg * legYaw + ad.look * look + ad.hy * hy, pitch = ad.hp * hp;
+        const yaw = ad.leg * legYaw + ad.look * look + ad.hy * hy, pitch = ad.hp * hp - ad.fp * fpL;
         if (yaw !== 0 || pitch !== 0) {
           _q3.setFromAxisAngle(UP, yaw);
           if (pitch) _q3.multiply(_q2.setFromAxisAngle(_v3.set(1, 0, 0), -pitch));
@@ -7048,24 +7078,45 @@ var RealBody = class {
         };
         const pc = Math.cos(gp.pitch), ps = Math.sin(gp.pitch);
         const aimDir = _g6.copy(fwd).multiplyScalar(pc).addScaledVector(up, ps);
+        const sight = gp.fp ? gun.userData.sight : null;
+        const eye = sight ? this.eyeRoot(_f1, iHead, up, fwd, s) : null;
+        const vUp = sight ? _f2.copy(up).addScaledVector(aimDir, -up.dot(aimDir)).normalize() : null;
+        const onSight = (o, at2) => {
+          o.p.copy(at2).sub(_f3.copy(sight).multiplyScalar(s).applyQuaternion(o.q));
+          return o;
+        };
         if (wA > 1e-3) {
-          if (gp.long) {
+          if (sight && gp.ads) {
+            pose(aimDir, up, 0, eye, tmp);
+            add(wA, onSight(tmp, _f4.copy(eye).addScaledVector(aimDir, (gun.userData.relief || 0.3) * s)));
+          } else if (sight) {
+            pose(aimDir, up, 0, eye, tmp);
+            add(wA, onSight(tmp, _f4.copy(eye).addScaledVector(aimDir, (gp.long ? 0.3 : 0.4) * s).addScaledVector(vUp, -0.13 * s).addScaledVector(left, -0.1 * s)));
+          } else if (gp.long) {
             const grip = _g7.copy(pocket).addScaledVector(aimDir, butt * s);
             add(wA, pose(aimDir, up, 0, grip, tmp));
           } else {
-            const eye = _g7.copy(P2[iHead]).addScaledVector(up, 0.08 * s).addScaledVector(fwd, 0.08 * s);
-            const grip = eye.addScaledVector(aimDir, 0.44 * s).addScaledVector(up, -0.075 * s).addScaledVector(left, -0.02 * s);
+            const eye2 = _g7.copy(P2[iHead]).addScaledVector(up, 0.08 * s).addScaledVector(fwd, 0.08 * s);
+            const grip = eye2.addScaledVector(aimDir, 0.44 * s).addScaledVector(up, -0.075 * s).addScaledVector(left, -0.02 * s);
             add(wA, pose(aimDir, up, 0, grip, tmp));
           }
         }
         if (wC > 1e-3) {
-          const dir = _g7.copy(fwd).multiplyScalar(Math.cos(0.62)).addScaledVector(up, -Math.sin(0.62)).addScaledVector(left, 0.3);
-          const grip = _g8.copy(pocket).addScaledVector(up, -0.05 * s).addScaledVector(dir.normalize(), butt * s);
-          add(wC, pose(dir, up, 0, grip, tmp));
+          if (sight) {
+            const cp = Math.max(gp.pitch, -0.5), cDir = _f5.copy(fwd).multiplyScalar(Math.cos(cp)).addScaledVector(up, Math.sin(cp));
+            const cUp = _f6.copy(up).addScaledVector(cDir, -up.dot(cDir)).normalize();
+            const dir = _f7.copy(cDir).addScaledVector(cUp, -0.22).addScaledVector(left, 0.05).normalize();
+            pose(dir, up, 0, eye, tmp);
+            add(wC, onSight(tmp, _f4.copy(eye).addScaledVector(cDir, (gp.long ? 0.3 : 0.34) * s).addScaledVector(cUp, -0.13 * s).addScaledVector(left, -0.12 * s)));
+          } else {
+            const dir = _g7.copy(fwd).multiplyScalar(Math.cos(0.62)).addScaledVector(up, -Math.sin(0.62)).addScaledVector(left, 0.3);
+            const grip = _g8.copy(pocket).addScaledVector(up, -0.05 * s).addScaledVector(dir.normalize(), butt * s);
+            add(wC, pose(dir, up, 0, grip, tmp));
+          }
         }
         if (wR > 1e-3) {
           const dir = _g7.copy(fwd).addScaledVector(up, -0.3).addScaledVector(left, gp.long ? 0.45 : 0.55);
-          const grip = _g8.copy(P2[iChest]).addScaledVector(fwd, (gp.long ? 0.3 : 0.3) * s).addScaledVector(left, (gp.long ? -0.07 : -0.02) * s).addScaledVector(up, (gp.long ? -0.02 : 0.06) * s);
+          const grip = sight ? _g8.copy(eye).addScaledVector(fwd, 0.36 * s).addScaledVector(up, -0.22 * s).addScaledVector(left, (gp.long ? -0.06 : -0.02) * s) : _g8.copy(P2[iChest]).addScaledVector(fwd, (gp.long ? 0.3 : 0.3) * s).addScaledVector(left, (gp.long ? -0.07 : -0.02) * s).addScaledVector(up, (gp.long ? -0.02 : 0.06) * s);
           add(wR, pose(dir, up, -0.6, grip, tmp));
         }
         if (wSum > 0) {
@@ -7094,6 +7145,13 @@ var RealBody = class {
     if (ik.a === ik.b && ik.a.belt === void 0) {
     } else poleL.addScaledVector(fwd, -0.3);
     this.solveArm(iLU, iLE, iLH, tgt, poleL, Math.min(1, ik.w), null);
+  }
+  // the eyes in root space - between the eye bones, which hang off the head (they are not in the solved rig) - for
+  // first person; without them, ahead of and above the head joint
+  eyeRoot(out, iHead, up, fwd, s) {
+    const L4 = this.byName.Bip01_LEye, R2 = this.byName.Bip01_REye, H = this.byName.Bip01_Head;
+    if (L4 && R2 && L4.parent === H && R2.parent === H) return out.copy(L4.position).add(R2.position).multiplyScalar(0.5).applyQuaternion(this.F[iHead]).add(this.P[iHead]);
+    return out.copy(this.P[iHead]).addScaledVector(up, 0.1 * s).addScaledVector(fwd, 0.08 * s);
   }
   // driving: the palms on the steering wheel's rim a little above a quarter to three, turning with the wheel up to
   // 70 degrees either way and then letting it slide round under them. wh: the rim's centre and column axis (forward)
@@ -7317,6 +7375,13 @@ var _a3 = V();
 var _a4 = V();
 var _a5 = V();
 var _a6 = V();
+var _f1 = V();
+var _f2 = V();
+var _f3 = V();
+var _f4 = V();
+var _f5 = V();
+var _f6 = V();
+var _f7 = V();
 var _w1 = V();
 var _w2 = V();
 var _w3 = V();
@@ -7948,6 +8013,20 @@ var BLOCK = {
   shLy: 0.2,
   shRy: 0
 };
+var FP_GUARD = {
+  spineX: -0.12,
+  chestX: -0.04,
+  headX: -0.15,
+  uaLx: -0.26,
+  uaLy: 0.02,
+  uaLz: 0.15,
+  faLx: 0.04,
+  uaRx: 0.02,
+  uaRy: -0.3,
+  uaRz: -0.13,
+  faRx: 0.32
+};
+var FP_BLOCK = { uaLx: 0.15, uaLy: 0.15, faLx: 0.6, uaRx: -0.08, uaRy: 0.15, faRx: 0.23 };
 var DODGE = {
   // sway back: the weight rocks onto the back foot and the upper body leans away out of reach, eyes still up
   sway: { dur: 0.46, fL: 0, fR: 0, keys: {
@@ -8622,6 +8701,8 @@ var Humanoid = class {
     s.runW = damp(s.runW, clamp((spd - 2.2) / 3.2, 0, 1), 6, dt);
     s.aimW = damp(s.aimW, Pm.aim ? 1 : 0, 16, dt);
     s.twoHand = damp(s.twoHand, Pm.twoHand ? 1 : 0, 12, dt);
+    s.fpW = damp(s.fpW || 0, Pm.fp ? 1 : 0, 10, dt);
+    s.fpLook = damp(s.fpLook || 0, Pm.fp ? clamp(-(Pm.aimPitch || 0), -0.7, 1.1) * 0.35 : 0, 12, dt);
     s.sitW = damp(s.sitW, Pm.sit ? 1 : 0, 9, dt);
     s.airW = damp(s.airW, Pm.grounded === false ? 1 : 0, 9, dt);
     s.cowerW = damp(s.cowerW, Pm.cower ? 1 : 0, 8, dt);
@@ -8764,7 +8845,8 @@ var Humanoid = class {
     }
     const able = (1 - s.sitW) * (1 - s.swimW) * (1 - s.downW) * (1 - s.cowerW) * (1 - s.airW * 0.5);
     const reloading = Pm.reload !== void 0 && Pm.reload >= 0;
-    s.carryW = damp(s.carryW, gunPts && Pm.twoHand && !reloading ? 1 : 0, 8, dt);
+    const fpGun = !!(Pm.fp && Pm.gun && Pm.gun.userData.sight);
+    s.carryW = damp(s.carryW, gunPts && (Pm.twoHand || fpGun) && !reloading ? 1 : 0, 8, dt);
     const cyW = s.carryW * (1 - s.aimW) * able;
     if (cyW > 0.01) {
       uaRx = lerp(uaRx, -0.42, cyW);
@@ -8810,7 +8892,7 @@ var Humanoid = class {
     this.ikL = null;
     this.gunPose = null;
     if (gunPts && this.real && able > 0.5) {
-      if (Math.max(s.aimW, cyW, rw) > 0.01) this.gunPose = { gun: Pm.gun, aim: s.aimW * (1 - rw), carry: cyW, reload: rw, pitch, long: !!Pm.twoHand, rc: s.rc };
+      if (Math.max(s.aimW, cyW, rw) > 0.01) this.gunPose = { gun: Pm.gun, aim: s.aimW * (1 - rw), carry: cyW, reload: rw, pitch, long: !!Pm.twoHand, rc: s.rc, fp: fpGun, ads: fpGun && !!Pm.fpAds };
       const seq = rw > 0.01 && RL[Pm.reloadKind];
       if (seq) {
         const sg = seq.find((q) => rl < q[3]) || seq[seq.length - 1];
@@ -8858,6 +8940,7 @@ var Humanoid = class {
       const w = s.fightW, still = (1 - clamp(spd / 1.4, 0, 1)) * w;
       const V2 = { uaLx, uaLy, uaLz, faLx, uaRx, uaRy, uaRz, faRx, hipYr, chestY, chestX, spineX, headX, headY, shLy, shRy, shLz, shRz };
       for (const k in STANCE) V2[k] = lerp(V2[k], STANCE[k], w);
+      if (s.fpW > 1e-3) for (const k in FP_GUARD) V2[k] += FP_GUARD[k] * w * s.fpW;
       const O = _mo;
       for (const k in O) O[k] = 0;
       if (s.pp) {
@@ -8936,6 +9019,7 @@ var Humanoid = class {
       if (s.blockW > 0.01 || Math.abs(s.bhP) > 1e-3) {
         const bw = s.blockW * w, bp = s.bhP * w;
         for (const k in BLOCK) V2[k] += BLOCK[k] * bw;
+        if (s.fpW > 1e-3) for (const k in FP_BLOCK) V2[k] += FP_BLOCK[k] * bw * s.fpW;
         V2.uaLx += bp * 0.3;
         V2.uaRx += bp * 0.3;
         V2.faLx -= bp * 0.15;
@@ -9499,6 +9583,10 @@ var Humanoid = class {
       shRy += a("shRy");
       shLz += a("shLz");
       shRz += a("shRz");
+    }
+    if (!this.real && Math.abs(s.fpLook) > 1e-4) {
+      headX += s.fpLook * 0.6;
+      spineX += s.fpLook * 0.25;
     }
     b.hips.position.y = hipY;
     b.hips.position.x = hipShift;
@@ -16624,6 +16712,8 @@ var Input = class {
 // src/engine/camera.js
 import * as THREE21 from "three";
 var _hit2 = {};
+var _eye = new THREE21.Vector3();
+var _rel = new THREE21.Vector3();
 var CameraRig = class {
   constructor(camera) {
     this.cam = camera;
@@ -16669,6 +16759,7 @@ var CameraRig = class {
     if (I.hit("KeyV")) this.mode = (this.mode + 1) % 3;
     const veh = p.vehicle;
     this.cockpit = false;
+    this.fpFoot = false;
     let fovTarget = G.settings.fov;
     let pos = new THREE21.Vector3();
     let look = new THREE21.Vector3();
@@ -16691,6 +16782,8 @@ var CameraRig = class {
       if (this.mode === 2 && veh.seat && !veh.isHeli && !s.tank) {
         const st = veh.seat;
         pos.copy(p.carPoint(veh, st.x, st.y + 0.64, st.z - 0.1));
+        this.exitK = p.state === "exit" ? Math.min(1, (this.exitK || 0) + dt * 4) : 0;
+        if (this.exitK > 0) pos.lerp(p.eyePos(_eye), this.exitK * this.exitK * (3 - 2 * this.exitK));
         this.lookYaw = I.mouseMovedRecently ? clamp(wrapAngle(this.yaw + Math.PI - veh.heading), -2.3, 2.3) : damp(this.lookYaw, 0, 3, dt);
         const yaw = veh.heading + this.lookYaw;
         const pit = clamp(this.pitch - 0.2, -0.7, 0.7) - (veh.pitch + veh.visPitch) * 0.8;
@@ -16718,11 +16811,16 @@ var CameraRig = class {
       this.pitch = clamp(this.pitch, -1.25, 1.2);
       const head = p.headPos();
       this.shoulder = damp(this.shoulder, aiming ? 1 : 0, 12, dt);
-      const fp = this.mode === 2;
+      const fp = this.mode === 2 && !p.isDown && !p.getup && !p.dead;
+      this.fpFoot = fp;
       if (fp) {
-        pos.copy(head).add(new THREE21.Vector3(-Math.sin(this.yaw) * 0.12, 0.05, -Math.cos(this.yaw) * 0.12));
-        look.copy(pos).add(new THREE21.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), -Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch)));
-        fovTarget = aiming ? G.settings.fov - 18 : G.settings.fov + 4;
+        _rel.copy(p.eyePos(_eye)).sub(p.pos);
+        if (!this.fpRel || this.fpRel.distanceToSquared(_rel) > 0.09) this.fpRel = _rel.clone();
+        else this.fpRel.lerp(_rel, 1 - Math.exp(-dt * 30));
+        pos.copy(p.pos).add(this.fpRel);
+        look.copy(pos).add(_eye.set(-Math.sin(this.yaw) * Math.cos(this.pitch), -Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch)));
+        const w = p.weapon;
+        fovTarget = aiming ? w && w.zoom ? G.settings.fov * 0.42 : G.settings.fov - 12 : G.settings.fov + 4;
       } else {
         const want = lerp(this.mode === 1 ? 6.6 : 4.3, 1.9, this.shoulder);
         fovTarget = lerp(G.settings.fov, G.settings.fov - 16, this.shoulder) * (p.weapon && p.weapon.zoom && aiming ? 0.45 : 1);
@@ -16751,7 +16849,7 @@ var CameraRig = class {
     pos.y = Math.max(pos.y, gy + 0.3);
     this.fov = damp(this.fov, fovTarget, 6, dt);
     this.cam.fov = this.fov;
-    this.cam.near = this.cockpit ? 0.06 : !veh && this.curDist < 1.6 ? 0.08 : 0.3;
+    this.cam.near = this.cockpit ? 0.06 : this.fpFoot ? 0.05 : !veh && this.curDist < 1.6 ? 0.08 : 0.3;
     this.cam.updateProjectionMatrix();
     const tip = Math.min(1, (p.tipsy || 0) / 80);
     if (tip > 0.01) {
@@ -22228,7 +22326,7 @@ var WEAPONS = [
 ];
 var WEAPON_BY_ID = Object.fromEntries(WEAPONS.map((w) => [w.id, w]));
 var MATS = {};
-var FINISHES = ["metal", "poly", "wood", "olive", "glass", "brass"];
+var FINISHES = ["metal", "poly", "wood", "olive", "glass", "brass", "lens", "dot"];
 function gunMats() {
   if (MATS.metal) return MATS;
   const S = (o) => atmoMat(new THREE25.MeshStandardMaterial(o));
@@ -22238,6 +22336,8 @@ function gunMats() {
   MATS.olive = S({ color: 4936503, metalness: 0.08, roughness: 0.66 });
   MATS.glass = S({ color: 727603, metalness: 0.95, roughness: 0.06 });
   MATS.brass = S({ color: 13214284, metalness: 0.9, roughness: 0.28 });
+  MATS.lens = S({ color: 10274006, metalness: 0.1, roughness: 0.04, transparent: true, opacity: 0.16, depthWrite: false });
+  MATS.dot = new THREE25.MeshBasicMaterial({ color: 16724770 });
   return MATS;
 }
 var GunParts = class {
@@ -22265,6 +22365,13 @@ var GunParts = class {
   }
   ball(f, r, x, y, z) {
     return this.add(f, new THREE25.SphereGeometry(r, 10, 8).translate(x, y, z));
+  }
+  // open tube along z, to look through (an optic): outer / inner radius
+  tube(f, ro, ri, len, x, y, z, seg = 20) {
+    const h = len / 2, P2 = (a, b) => new THREE25.Vector2(a, b);
+    const g = new THREE25.LatheGeometry([P2(ri, -h), P2(ro, -h), P2(ro, h), P2(ri, h), P2(ri, -h)], seg);
+    g.rotateX(Math.PI / 2);
+    return this.add(f, g.translate(x, y, z));
   }
   // trigger guard: a half ring hanging under the frame
   guard(f, r, x, y, z) {
@@ -22342,7 +22449,7 @@ function gunDesign(id) {
       b.box("metal", 0.02, 8e-3, 0.25, 0, 0.071, 0.31).box("metal", 0.02, 8e-3, 0.16, 0, 0.073, 0.05);
       b.cyl("metal", 85e-4, 85e-4, 0.14, 0, 0.044, 0.5).cyl("metal", 0.012, 0.011, 0.05, 0, 0.044, 0.592).cyl("poly", 6e-3, 6e-3, 4e-3, 0, 0.044, 0.618);
       b.box("metal", 0.016, 0.05, 0.016, 0, 0.068, 0.45);
-      b.box("metal", 0.022, 0.02, 0.03, 0, 0.088, 0.06).cyl("metal", 0.017, 0.017, 0.055, 0, 0.11, 0.06, 16).cyl("glass", 0.0145, 0.0145, 4e-3, 0, 0.11, 0.089, 16);
+      b.box("metal", 0.022, 0.016, 0.03, 0, 0.085, 0.06).tube("metal", 0.017, 0.0145, 0.055, 0, 0.11, 0.06, 20).cyl("lens", 0.0145, 0.0145, 2e-3, 0, 0.11, 0.086, 20).ball("dot", 9e-4, 0, 0.11, 0.0848);
       b.box("metal", 0.03, 8e-3, 0.016, 0, 0.072, -0.06);
       b.box("poly", 0.03, 0.1, 0.04, 0, -0.04, -0.03, 0.3);
       b.box("metal", 6e-3, 6e-3, 0.07, 0, -0.018, 0.03).box("metal", 4e-3, 0.015, 6e-3, 0, -6e-3, 0.026, -0.3);
@@ -22401,7 +22508,7 @@ function gunDesign(id) {
     case "rpg": {
       b.cyl("olive", 0.042, 0.042, 1, 0, 0.05, 0.18, 16).cyl("olive", 0.042, 0.05, 0.06, 0, 0.05, 0.68, 16).cyl("olive", 0.05, 0.042, 0.1, 0, 0.05, -0.36, 16);
       b.box("poly", 0.03, 0.1, 0.04, 0, -0.04, 0, 0.2).box("poly", 0.03, 0.09, 0.04, 0, -0.035, 0.22, 0.1);
-      b.box("metal", 0.02, 0.05, 0.04, 0.045, 0.1, 0.12).cyl("glass", 8e-3, 8e-3, 3e-3, 0.045, 0.11, 0.141, 10);
+      b.box("metal", 0.016, 0.03, 0.04, 0.045, 0.084, 0.12).tube("metal", 0.012, 95e-4, 0.045, 0.045, 0.11, 0.12, 16).cyl("lens", 95e-4, 95e-4, 2e-3, 0.045, 0.11, 0.141, 16).ball("dot", 8e-4, 0.045, 0.11, 0.1398);
       b.box("wood", 0.092, 0.092, 0.16, 0, 0.05, 0.06, 0, 0.01);
       const m = mv.mag = new GunParts();
       m.cyl("olive", 0.03, 0.03, 0.12, 0, 0.05, 0.75).cyl("olive", 0.03, 0.046, 0.1, 0, 0.05, 0.86).cyl("olive", 0.046, 4e-3, 0.16, 0, 0.05, 0.99);
@@ -22431,6 +22538,16 @@ function gunDesign(id) {
   }
   return { b, mv, pts };
 }
+var SIGHTS = {
+  pistol: [0, 0.0645, -0.02, 0.46],
+  smg: [0, 0.0875, -0.03, 0.22],
+  shotgun: [0, 0.076, -0.05, 0.22],
+  rifle: [0, 0.11, 0.033, 0.12],
+  sniper: [0, 0.11, -0.131, 0.07],
+  lmg: [0, 0.145, 0.24, 0.25],
+  autoshot: [0, 0.078, 0, 0.22],
+  rpg: [0.045, 0.11, 0.0975, 0.08]
+};
 var GEO_CACHE2 = {};
 function makeGunMesh(id, detail = true) {
   const key = id + (detail ? "" : "_lo");
@@ -22462,6 +22579,11 @@ function makeGunMesh(id, detail = true) {
   if (!D2.main.geo.boundingBox) D2.main.geo.computeBoundingBox();
   m.userData.butt = id === "rpg" ? 0.24 : id === "minigun" ? 0.2 : Math.max(0.12, -D2.main.geo.boundingBox.min.z);
   m.userData.pocketUp = id === "rpg" ? 0.11 : id === "minigun" ? -0.34 : 0;
+  const sg = SIGHTS[id];
+  if (sg) {
+    m.userData.sight = V3(sg[0], sg[1], sg[2]);
+    m.userData.relief = sg[3];
+  }
   for (const k in D2.parts) {
     const c = new THREE25.Mesh(D2.parts[k].geo, mats(D2.parts[k]));
     c.castShadow = true;
@@ -24939,6 +25061,7 @@ var _d = new THREE30.Vector3();
 var _e4 = new THREE30.Euler();
 var _ej = new THREE30.Vector3();
 var _ej2 = new THREE30.Vector3();
+var _m42 = new THREE30.Matrix4();
 var KICK = { pistol: 0.22, smg: 0.07, shotgun: 0.5, rifle: 0.11, sniper: 0.55, rpg: 0.4, lmg: 0.09, minigun: 0.03, autoshot: 0.3 };
 var RL_KIND = { shotgun: "shell", rpg: "rocket", minigun: "none" };
 var RL_TIME = { pistol: 1.45, smg: 1.7, rifle: 1.95, sniper: 2.2, shotgun: 2.3, rpg: 2.4, lmg: 3.2, minigun: 4.2, autoshot: 2.4 };
@@ -24976,6 +25099,20 @@ var Player = class extends Actor {
   headPos() {
     this.human.bones.head.getWorldPosition(_v9);
     return _v9.clone();
+  }
+  // the eyes, for the first-person camera: between the realistic body's eye bones (measured as if the head bone
+  // were full size, should it be shrunk away); the simple body: ahead of and above the head joint
+  eyePos(out) {
+    const rb = this.human.real, L4 = rb && rb.byName.Bip01_LEye, R2 = rb && rb.byName.Bip01_REye;
+    if (L4 && R2 && L4.parent === R2.parent) {
+      const h = L4.parent;
+      h.updateWorldMatrix(true, false);
+      const m = _m42.copy(h.matrixWorld), e = m.elements, k = 1 / (h.scale.x || 1);
+      for (const i of [0, 1, 2, 4, 5, 6, 8, 9, 10]) e[i] *= k;
+      return out.copy(L4.position).add(R2.position).multiplyScalar(0.5).applyMatrix4(m);
+    }
+    this.human.bones.head.getWorldPosition(out);
+    return out.set(out.x + Math.sin(this.heading) * 0.1, out.y + 0.08, out.z + Math.cos(this.heading) * 0.1);
   }
   equip(id) {
     if (!this.inv.has(id)) return;
@@ -25380,6 +25517,8 @@ var Player = class extends Actor {
     const w = this.weapon;
     const hs = this.human.s;
     const grap = this.updateGrapple(dt, I, ui, dx, dz, dl);
+    const fp = !!cam.fpFoot && !this.swimming;
+    if (fp && grap) cam.yaw = dampAngle(cam.yaw, this.heading + Math.PI, 8, dt);
     this.aiming = !grap && !ui && I.mb[2] && !this.swimming && !this.isDown && !w.melee;
     if (sprint && dl > 0 && !grap) hs.fightT = 0;
     if (!grap) this.updateDefence(dt, I, ui, w);
@@ -25400,10 +25539,11 @@ var Player = class extends Actor {
       if (!this.isDown && !this.getup) {
         if (this.aiming || I.mb[0] && !w.melee && !ui) {
           this.heading = dampAngle(this.heading, cam.yaw + Math.PI, 18, dt);
-        } else if (lock) {
+        } else if (lock && (!fp || this.lungeT > 0)) {
           this.heading = dampAngle(this.heading, Math.atan2(lock.pos.x - this.pos.x, lock.pos.z - this.pos.z), this.lungeT > 0 ? 22 : 12, dt);
-        } else if (this.blocking) {
-          this.heading = dampAngle(this.heading, cam.yaw + Math.PI, 12, dt);
+          if (fp) cam.yaw = dampAngle(cam.yaw, this.heading + Math.PI, 9, dt);
+        } else if (this.blocking || fp && !this.dodge) {
+          this.heading = dampAngle(this.heading, cam.yaw + Math.PI, fp ? 16 : 12, dt);
         } else if (dl > 0 && !this.dodge) {
           this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 11, dt);
         }
@@ -25459,7 +25599,10 @@ var Player = class extends Actor {
       swim: this.swimming,
       lie: this.lie,
       // aiming or squared up, the body keeps facing forward and the legs strafe / back-pedal
-      moveYaw: (this.aiming || guardUp) && !this.swimming ? wrapAngle(Math.atan2(this.vel.x, this.vel.z) - this.heading) : void 0,
+      moveYaw: (this.aiming || guardUp || fp) && !this.swimming ? wrapAngle(Math.atan2(this.vel.x, this.vel.z) - this.heading) : void 0,
+      // first person: the gun is held where the eyes can see it, and brought up to them to aim
+      fp,
+      fpAds: fp && this.aiming,
       // the gun in hand (its shape tells the left hand where to go) and the reload under way
       gun: this.gun && this.gun.visible !== false && !this.swimming ? this.gun : null,
       block: this.blocking,
@@ -25468,7 +25611,7 @@ var Player = class extends Actor {
       grab: grabAnim(this)
     });
     this.updateGunParts(dt);
-    if (this.gun) this.gun.visible = !this.swimming && !this.isDown;
+    if (this.gun) this.gun.visible = !this.swimming && !this.isDown && !(fp && this.aiming && w.zoom);
     this.syncMesh();
     if (G.fx && !this.swimming) G.fx.charBlob(this.pos.x, this.pos.y, this.pos.z, 0.9 + this.lie * 0.8);
   }
@@ -26927,6 +27070,7 @@ var HUD = class {
       gear: $("gear"),
       radio: $("radioName"),
       cross: $("cross"),
+      scope: $("scope"),
       sub: $("subtitle"),
       hit: $("hitmark"),
       prompt: $("prompt"),
@@ -27175,7 +27319,10 @@ var HUD = class {
     el.speedo.hidden = !v;
     if (v) this.drawSpeedo(v);
     const showCross = !v ? P2.aiming || !w.melee && G.input.mb[0] : (w.id === "pistol" || w.id === "smg") && G.input.mouseMovedRecently;
-    el.cross.style.display = showCross && G.cam.mode !== 2 || showCross && !v ? "" : "none";
+    const ads = !v && G.cam.fpFoot && P2.aiming && P2.gun && P2.gun.userData.sight;
+    el.cross.style.display = (showCross && G.cam.mode !== 2 || showCross && !v) && !(ads && w.zoom) ? "" : "none";
+    el.cross.classList.toggle("dot", !!ads);
+    if (el.scope) el.scope.style.display = ads && w.zoom ? "block" : "none";
     this.spread = lerp(this.spread, (w.spread || 0.01) * 300 + (P2.speedNow > 1 ? 6 : 3), 1 - Math.exp(-dt * 10));
     el.cross.style.setProperty("--g", `${this.spread.toFixed(1)}px`);
     let prompt = "";
@@ -33882,10 +34029,16 @@ function updateCutCam(dt) {
     c.inited = true;
   } else cam.position.lerp(_cutV, Math.min(1, dt * 1.5));
   cam.lookAt(c.look[0], c.look[1], c.look[2]);
-  if (cam.fov !== 48) {
+  if (cam.fov !== 48 || cam.near !== 0.3) {
     cam.fov = 48;
+    cam.near = 0.3;
     cam.updateProjectionMatrix();
   }
+  showWholePlayer();
+}
+function showWholePlayer() {
+  if (G.cam && G.cam.fpFoot) G.cam.fpFoot = false;
+  if (G.player && G.player.human) G.player.human.setHeadVisible(true);
 }
 function frame() {
   if (!G.player || !G.fleet || !G.peds) return;
@@ -33958,8 +34111,10 @@ function frameInner() {
   }
   if (G.mode === "title") updateTitleCamera(raw);
   else if (G.cutCam) updateCutCam(raw);
-  else if (G.photo && G.photo.on) G.photo.update(raw);
-  else {
+  else if (G.photo && G.photo.on) {
+    G.photo.update(raw);
+    showWholePlayer();
+  } else {
     if (G.camera.fov === 48 && G.settings.fov) {
       G.camera.fov = G.settings.fov;
       G.camera.updateProjectionMatrix();

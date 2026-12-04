@@ -131,7 +131,14 @@ function updateCutCam(dt) {
   _cutV.set(c.pos[0], c.pos[1], c.pos[2]);
   if (!c.inited) { cam.position.copy(_cutV); c.inited = true; } else cam.position.lerp(_cutV, Math.min(1, dt * 1.5));
   cam.lookAt(c.look[0], c.look[1], c.look[2]);
-  if (cam.fov !== 48) { cam.fov = 48; cam.updateProjectionMatrix(); }
+  if (cam.fov !== 48 || cam.near !== 0.3) { cam.fov = 48; cam.near = 0.3; cam.updateProjectionMatrix(); }
+  showWholePlayer();
+}
+// a cutscene / photo-mode camera shows the player whole, whatever view they were in: first person had their head
+// left out of the picture and their body turning with the view
+function showWholePlayer() {
+  if (G.cam && G.cam.fpFoot) G.cam.fpFoot = false;
+  if (G.player && G.player.human) G.player.human.setHeadVisible(true);
 }
 
 function frame() {
@@ -196,7 +203,7 @@ function frameInner() {
   }
   if (G.mode === 'title') updateTitleCamera(raw);
   else if (G.cutCam) updateCutCam(raw);
-  else if (G.photo && G.photo.on) G.photo.update(raw);
+  else if (G.photo && G.photo.on) { G.photo.update(raw); showWholePlayer(); }
   else {
     if (G.camera.fov === 48 && G.settings.fov) { G.camera.fov = G.settings.fov; G.camera.updateProjectionMatrix(); }
     G.cam.update(raw);

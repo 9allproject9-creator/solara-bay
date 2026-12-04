@@ -221,6 +221,11 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 #cross b { position: absolute; width: 4px; height: 4px; left: -2px; top: -2px; border-radius: 50%; background: var(--sand); box-shadow: 0 0 2px rgba(0,0,0,.9); }
 #cross.target i, #cross.target b { background: #ff5a4f; }
 #cross.dot i { display: none; }
+#scope { position: absolute; inset: 0; display: none; pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, transparent 0, transparent 33vmin, rgba(0,0,0,.6) 34vmin, #000 36vmin); }
+#scope::before, #scope::after { content: ''; position: absolute; left: 50%; top: 50%; background: rgba(0,0,0,.85); }
+#scope::before { width: 66vmin; height: 1px; margin-left: -33vmin; }
+#scope::after { width: 1px; height: 66vmin; margin-top: -33vmin; }
 #hitmark { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; opacity: 0;
   background: linear-gradient(45deg, transparent 45%, #fff 45%, #fff 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, #fff 45%, #fff 55%, transparent 55%); }
 #hitmark.show { opacity: 1; transition: none; }
@@ -407,6 +412,7 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
       <div id="speedo" hidden><canvas id="speedoCanvas"></canvas><div id="kmh">0</div><div id="kmhUnit">KM/H</div><div id="gear">1</div></div>
     </div>
     <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
+    <div id="scope"></div>
     <div id="hitmark"></div>
     <div id="prompt"></div>
     <div id="mission"></div>

@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { atmoMat, GLSL_LAMPS } from '../engine/shaderlib.js';
+import { atmoMat, GLSL_LAMPS, charIndoorPatch } from '../engine/shaderlib.js';
 import { clamp, damp } from '../core/math.js';
 import { G } from '../core/state.js';
 import { fetchBinary } from '../core/fetchasset.js';
@@ -102,6 +102,7 @@ const lampPatch = (sh) => {
         vec3 rimC = mix(vec3(1.0, 0.62, 0.38), vec3(0.45, 0.55, 0.9), upF);
         totalEmissiveRadiance += (diffuseColor.rgb * 0.6 + 0.04) * rimC * rimF * mix(0.04, 0.55, uNight);
       }`);
+  charIndoorPatch(sh, 'vRbWP');
 };
 const skinPatch = (sh) => {
   lampPatch(sh);

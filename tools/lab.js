@@ -50,7 +50,7 @@ window.camLab = async (shots, name, cols = 3, W = 480, H = 300) => {
     const dx = s.look[0] - s.pos[0], dy = s.look[1] - s.pos[1], dz = s.look[2] - s.pos[2];
     ph.pos.set(s.pos[0], s.pos[1], s.pos[2]); ph.anchor.set(s.pos[0], s.pos[1], s.pos[2]);
     ph.yaw = Math.atan2(-dx, -dz); ph.pitch = Math.atan2(dy, Math.hypot(dx, dz)); ph.roll = 0; ph.fov = s.fov || 60;
-    for (let i = 0; i < 40; i++) window.__frame();
+    for (let i = 0; i < 40; i++) { if (s.tick) s.tick(G, i); window.__frame(); }   // tick: keep a system running in the paused photo mode
     g.drawImage(r.domElement, 0, 0, W0, H0, (k % cols) * W, Math.floor(k / cols) * H, W, H);
     g.fillStyle = '#000a'; g.fillRect((k % cols) * W, Math.floor(k / cols) * H, W, 22);
     g.fillStyle = '#fff'; g.font = 'bold 14px sans-serif'; g.fillText(s.label, (k % cols) * W + 8, Math.floor(k / cols) * H + 16);

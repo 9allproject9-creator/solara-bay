@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { atmoMat } from '../engine/shaderlib.js';
+import { atmoMat, charIndoorPatch } from '../engine/shaderlib.js';
 import { clamp, damp, lerp, smoothstep, wrapAngle } from '../core/math.js';
 import { PEOPLE, RealBody, pickAvatar } from './realbody.js';
 
@@ -362,10 +362,11 @@ function humanMaterial(pal) {
   return atmoMat(m, 'human2', (sh) => {
     sh.uniforms.uPal = { value: pal };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aPart;\nflat varying float vPart;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = aPart;');
+      .replace('#include <common>', '#include <common>\nattribute float aPart;\nflat varying float vPart;\nvarying vec3 vHWP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = aPart;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvHWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uPal[9];\nflat varying float vPart;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 uPal[9];\nflat varying float vPart;\nvarying vec3 vHWP;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         int ip = int(vPart + 0.5);
         vec3 pc = uPal[0];
@@ -379,6 +380,7 @@ function humanMaterial(pal) {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         // soft skin translucency
         if (ip == 0 || ip == 8) totalEmissiveRadiance += pc * vec3(0.05, 0.012, 0.006);`);
+    charIndoorPatch(sh, 'vHWP');
   });
 }
 

@@ -308,6 +308,47 @@ export function withLamps(mat, kd, ks) {
 }
 
 // ---------- traffic signals (mirrors layout.signalState) ----------
+// ---------- shop lamps ----------
+// A shop interior's own lamps (up to NL_UNIT, see units.js) evaluated per pixel: position + reach, colour x intensity +
+// a downward bias (0 bare bulb, 1 shaded downlight, above 1 a cos^n spot cone). The same lamps light the people in
+// the shop the player is in through CHAR_LAMPS, which Units.update fills each frame.
+export const NL_UNIT = 12;
+export const unitLampGLSL = (P, C) => /* glsl */`
+  {
+    vec3 dnV = (viewMatrix * vec4(0.0, -1.0, 0.0, 0.0)).xyz;
+    for (int i = 0; i < ${NL_UNIT}; i++) {
+      vec4 lp = ${P}[i];
+      if (lp.w <= 0.0) break;
+      vec3 lv = (viewMatrix * vec4(lp.xyz, 1.0)).xyz - geometryPosition;
+      float d2 = dot(lv, lv), r2 = lp.w * lp.w;
+      if (d2 >= r2) continue;
+      vec4 lc = ${C}[i];
+      vec3 L = lv * inversesqrt(max(d2, 1e-6));
+      float win = 1.0 - (d2 * d2) / (r2 * r2);
+      float att = win * win / (d2 + 0.6);
+      float cd = dot(-L, dnV);
+      att *= lc.w <= 1.0 ? mix(1.0, clamp(cd * 1.2 + 0.08, 0.0, 1.0), lc.w) : pow(max(cd, 0.0), lc.w);
+      IncidentLight il;
+      il.direction = L; il.color = lc.rgb * att; il.visible = true;
+      RE_Direct(il, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+    }
+  }`;
+const lampSlots = () => Array.from({ length: NL_UNIT }, () => new THREE.Vector4());
+export const CHAR_LAMPS = {
+  uCLP: { value: lampSlots() }, uCLC: { value: lampSlots() },
+  uCAmb: { value: new THREE.Vector3() }, uCBox: { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) },
+};
+// character material patch: wp = a world-position varying the shader already has. Inside the shop's box the
+// sky light is mostly blocked and the shop's bounce light fills in.
+export function charIndoorPatch(sh, wp) {
+  Object.assign(sh.uniforms, CHAR_LAMPS);
+  const inside = `(${wp}.x > uCBox.x && ${wp}.x < uCBox.z && ${wp}.z > uCBox.y && ${wp}.z < uCBox.w)`;
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', `#include <common>\nuniform vec4 uCLP[${NL_UNIT}]; uniform vec4 uCLC[${NL_UNIT}]; uniform vec3 uCAmb; uniform vec4 uCBox;`)
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\nif ${inside} totalEmissiveRadiance += diffuseColor.rgb * uCAmb;`)
+    .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\nif ${inside} { reflectedLight.indirectDiffuse *= 0.45; reflectedLight.indirectSpecular *= 0.6; }\n` + unitLampGLSL('uCLP', 'uCLC'));
+}
+
 export const GLSL_SIGNAL = /* glsl */`
 uniform float uSigTime;
 float sigState(float offs, float axis){

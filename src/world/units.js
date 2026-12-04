@@ -15,6 +15,8 @@ import { mulberry32 } from '../core/math.js';
 import { Ped } from '../ai/peds.js';
 import { InteriorArt } from './interiorart.js';
 import * as SF from './shopfit.js';
+import * as FN from './furnish.js';
+import { chair, stool, table, booth, sofa, plant, garment, GARMENT } from './furnish.js';
 
 const HC = 4.15;            // interior ceiling height
 const BUILD_R = 62, DROP_R = 95, MAX_ACTIVE = 12, PEOPLE_R = 36;
@@ -326,7 +328,6 @@ class Kit {
 }
 
 const PRODUCT = ['#d23b2c', '#f2b705', '#2d7ac9', '#2c9a59', '#f07ab0', '#ffffff', '#ff8c42', '#7a4fd1', '#1d1d1f', '#9ad1e8'];
-const GARMENT = ['#e07a5f', '#3d85c6', '#f2c14e', '#81b29a', '#ffffff', '#1f2a44', '#f4a6b8', '#6c5a7b', '#2b2b2b', '#c9a46a'];
 
 // ---------- furniture pieces ----------
 function wallShelf(k, a0, a1, dBack, h, colors = PRODUCT, depth = 0.4) {
@@ -348,35 +349,6 @@ function register(k, a, d, h = 1.05) {
   k.box(a - 0.22, a + 0.22, d - 0.15, d + 0.15, h + 0.02, h + 0.14, '#232427');
   k.box(a - 0.16, a + 0.16, d + 0.08, d + 0.12, h + 0.14, h + 0.36, '#1a1a1c');
   k.box(a - 0.14, a + 0.14, d + 0.075, d + 0.08, h + 0.16, h + 0.34, '#7ad3ff', { layer: 'glow', k: 1.3 });
-}
-function stool(k, a, d, seat = '#c0392b', h = 0.75) {
-  k.cyl(a, d, 0.04, 0, h, '#9aa0a6', { seg: 6 });
-  k.cyl(a, d, 0.2, h, h + 0.08, seat, { seg: 10 });
-}
-function chair(k, a, d, face, col = '#5a4030') {
-  // face: 0 = seat faces +d (toward the back), 1 = -d, 2 = +a, 3 = -a
-  k.box(a - 0.22, a + 0.22, d - 0.22, d + 0.22, 0.44, 0.5, col);
-  for (const [sa, sd] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]]) k.box(a + sa - 0.025, a + sa + 0.025, d + sd - 0.025, d + sd + 0.025, 0, 0.44, '#2a2b2e');
-  if (face === 0) k.box(a - 0.22, a + 0.22, d - 0.24, d - 0.19, 0.5, 0.95, col);
-  else if (face === 1) k.box(a - 0.22, a + 0.22, d + 0.19, d + 0.24, 0.5, 0.95, col);
-  else if (face === 2) k.box(a - 0.24, a - 0.19, d - 0.22, d + 0.22, 0.5, 0.95, col);
-  else k.box(a + 0.19, a + 0.24, d - 0.22, d + 0.22, 0.5, 0.95, col);
-}
-function table(k, a, d, w = 0.8, dd = 0.8, top = '#e8e2d6', h = 0.75) {
-  k.box(a - w / 2, a + w / 2, d - dd / 2, d + dd / 2, h - 0.04, h, top, { col: true });
-  k.cyl(a, d, 0.05, 0, h - 0.04, '#2a2b2e', { seg: 6 });
-  k.cyl(a, d, 0.25, 0, 0.03, '#2a2b2e', { seg: 10 });
-}
-function booth(k, a, d, w, faceD, col = '#a02828') {
-  // bench along a, backrest on the far side from faceD (+1 = sitter faces +d)
-  const s = faceD;
-  k.box(a - w / 2, a + w / 2, d - 0.3, d + 0.3, 0, 0.46, col, { col: true });
-  k.box(a - w / 2, a + w / 2, d - s * 0.3 - 0.08, d - s * 0.3 + 0.08, 0.46, 1.2, col, { k: 0.85 });
-}
-function plant(k, a, d, s = 1) {
-  k.cyl(a, d, 0.22 * s, 0, 0.45 * s, '#6b4a33', { seg: 10, col: true });
-  k.cyl(a, d, 0.36 * s, 0.45 * s, 1.0 * s, '#2f6b3f', { seg: 8 });
-  k.cyl(a, d, 0.26 * s, 1.0 * s, 1.35 * s, '#3c8a50', { seg: 8 });
 }
 function pendant(k, a, d, color = '#ffe7b8', y = 2.9, I = 6, shade = '#2b2c30', cone = 1.0) {
   k.box(a - 0.01, a + 0.01, d - 0.01, d + 0.01, y + 0.2, HC, '#222');
@@ -419,17 +391,11 @@ function sideShelf(k, s, d0, d1, h, colors = PRODUCT, depth = 0.4) {
 // a chrome rail on a side wall with clothes hanging from it
 function wallRail(k, s, d0, d1) {
   const aw = s * (k.u.uw / 2 - 0.12);
-  k.box(aw - s * 0.3, aw - s * 0.33, d0, d1, 1.68, 1.71, '#d9dde3', { layer: 'metal' });
-  for (const d of [d0, d1]) k.box(aw, aw - s * 0.33, d - 0.015, d + 0.015, 1.66, 1.7, '#d9dde3', { layer: 'metal' });
-  for (let d = d0 + 0.08; d < d1 - 0.06; d += 0.11) garment(k, d, aw - s * 0.31, 'd', k.pick(GARMENT));
-}
-// sofa: plinth, seat cushion, back, arms; faceD +1 = the sitter faces +d, -1 = faces -d
-function sofa(k, a, d, w, faceD, col) {
-  k.box(a - w / 2, a + w / 2, d - 0.42, d + 0.42, 0, 0.1, '#2a2420', { col: true });
-  k.box(a - w / 2, a + w / 2, d - 0.42, d + 0.42, 0.1, 0.4, col);
-  k.box(a - w / 2 + 0.14, a + w / 2 - 0.14, d - 0.38, d + 0.38, 0.4, 0.5, col, { k: 1.08 });
-  k.box(a - w / 2, a + w / 2, d - faceD * 0.42, d - faceD * 0.24, 0.4, 0.92, col, { k: 0.88 });
-  for (const s of [-1, 1]) k.box(a + s * (w / 2 - 0.14), a + s * (w / 2), d - 0.42, d + 0.42, 0.4, 0.66, col, { k: 0.94 });
+  k.tube([aw - s * 0.32, d0, 1.7], [aw - s * 0.32, d1, 1.7], 0.013, '#d9dde3', { layer: 'metal', seg: 6 });
+  for (const d of [d0 + 0.03, d1 - 0.03]) { k.box(aw, aw - s * 0.34, d - 0.012, d + 0.012, 1.69, 1.72, '#d9dde3', { layer: 'metal', noAO: true }); k.box(aw, aw - s * 0.012, d - 0.03, d + 0.03, 1.6, 1.78, '#c9ccd0', { layer: 'metal', noAO: true }); }
+  let d = d0 + 0.08;
+  while (d < d1 - 0.06) { const col = k.pick(GARMENT), t = k.pick(['tee', 'shirt', 'dress', 'coat']); for (let i = 0; i < 3 + Math.floor(k.rnd() * 4) && d < d1 - 0.06; i++) { garment(k, d, aw - s * 0.32, 'd', col, t, 1.68); d += t === 'coat' ? 0.1 : 0.085; } d += 0.035; }
+  k.wallTake(s > 0 ? 'right' : 'left', d0, d1);
 }
 // a column: gilt base and capital, marble shaft
 function column(k, a, d, r, shaft = '#ece6da', trim = '#c9a46a') {
@@ -450,15 +416,6 @@ function artSide(k, s, d, y, w, h) {
   const pal = k.pick([['#8fc3e0', '#2a6f8a', '#e6c98f'], ['#f2a96b', '#c4587a', '#3a2f5a'], ['#cfe3ea', '#5d9a7a', '#2f4a3a'], ['#ffd9a0', '#ff8c6b', '#2a6f8a']]);
   k.box(aw, aw - s * 0.05, d - w / 2 - 0.07, d + w / 2 + 0.07, y - 0.07, y + h + 0.07, '#b8924f');
   for (let i = 0; i < 3; i++) k.box(aw - s * 0.05, aw - s * 0.06, d - w / 2, d + w / 2, y + h * (1 - (i + 1) / 3), y + h * (1 - i / 3), pal[i]);
-}
-// a garment on a hanger; along = 'a' when the rail runs along a (the garment is thin in a), 'd' otherwise
-function garment(k, x, d, along, col) {
-  const L = k.pick([0.62, 0.66, 0.7, 0.95, 0.82]), w = L > 0.9 ? 0.21 : 0.24, y0 = 1.46 - L;
-  const B = (t0, t1, w0, w1, ya, yb, c, o) => along === 'a' ? k.box(x + t0, x + t1, d + w0, d + w1, ya, yb, c, o) : k.box(d + w0, d + w1, x + t0, x + t1, ya, yb, c, o);
-  B(-0.004, 0.004, -0.01, 0.01, 1.5, 1.6, '#2a2b2e');                 // hook
-  B(-0.015, 0.015, -w + 0.05, w - 0.05, 1.42, 1.5, col, { k: 0.9 });   // shoulders
-  B(-0.015, 0.015, -w, w, y0, 1.42, col);                              // body
-  if (L < 0.9) B(-0.017, 0.017, -w, w, y0, y0 + 0.05, col, { k: 0.8 }); // hem
 }
 function rug(k, a0, a1, d0, d1, col) { k.box(a0, a1, d0, d1, 0.02, 0.045, col, { pat: 4, sc: 0.5 }); k.rugs.push([a0, a1, d0, d1]); }
 
@@ -916,10 +873,11 @@ function buildInterior(u, art) {
       u.counter = { a: 0, d: back - 1.3 }; u.staff = { a: 0, d: back - 0.5 };
       for (let a = -W2 + 1.6; a < W2 - 1.4; a += 2.6) for (let d = 1.8; d < back - 2.6; d += 2.5) {
         if (Math.abs(a - dA) < 1.2 && d < 2.6) continue;
-        table(k, a, d, 1.0, 1.0, '#f4efe6');
-        k.box(a - 0.52, a + 0.52, d - 0.52, d + 0.52, 0.42, 0.75, '#f4efe6', { k: 0.95 }); // tablecloth drape
+        table(k, a, d, 1.0, 1.0, '#f4efe6', 0.75, false);
+        FN.tablecloth(k, a, d, 1.0, 1.0, 0.75);
         chair(k, a, d - 0.85, 0, '#3a2a20'); chair(k, a, d + 0.85, 1, '#3a2a20');
-        k.cyl(a, d, 0.03, 0.75, 0.95, '#ffe3a0', { layer: 'glow', seg: 6 }); // candle
+        FN.placeSetting(k, a, d - 0.3, 0.758, 1); FN.placeSetting(k, a, d + 0.3, 0.758, -1);
+        FN.candle(k, a + 0.12, d, 0.758);
         if (k.rnd() < 0.55) u.spots.push({ a, d: d - 0.85, h: 0, sit: true, pose: null });
       }
       for (let a = -W2 + 1.5; a < W2 - 1; a += 3) pendant(k, a, D * 0.5, '#ffd28a', 2.7);
@@ -1018,35 +976,68 @@ function buildInterior(u, art) {
       break;
     }
     case 'clothes': {
-      for (let a = -W2 + 1.8; a < W2 - 1.6; a += 3.2) for (let d = 2.4; d < back - 2.8; d += 2.6) {
-        k.box(a - 1.2, a + 1.2, d - 0.03, d + 0.03, 1.6, 1.65, '#c9ccd0');
-        k.box(a - 1.2, a - 1.15, d - 0.03, d + 0.03, 0, 1.6, '#c9ccd0'); k.box(a + 1.15, a + 1.2, d - 0.03, d + 0.03, 0, 1.6, '#c9ccd0');
-        for (let x = a - 1.02; x < a + 1.05; x += 0.11) garment(k, x, d, 'a', k.pick(GARMENT));
-        k.cols.push({ kind: 'box', ...(() => { const r = unitAABB(u, a - 1.2, a + 1.2, d - 0.3, d + 0.3); return { minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3] }; })(), minY: -1, maxY: CURB_H + 1.7 });
-      }
-      k.box(-W2 + 0.13, -W2 + 0.15, 2.0, 5.0, 0.3, 2.8, '#ffffff', { layer: 'metal' });
-      k.box(-W2 + 0.12, W2 - 0.12, back - 0.02, back, 0, HC, k.pick(['#9fb39a', '#c87a5a', '#2e4a5e', '#d9b8a0'])); // feature wall
-      if (W2 >= 6.5) {
-        // two fitting rooms in the back corner, curtains half drawn
-        const f0 = W2 - 3.0;
-        for (const a of [f0, f0 + 1.45, W2 - 0.12]) k.box(a - 0.03, a + 0.03, back - 1.6, back, 0, 2.3, '#f3eee8');
-        for (const a0 of [f0, f0 + 1.45]) {
-          k.box(a0 + 0.05, a0 + 1.4, back - 1.62, back - 1.58, 2.25, 2.28, '#c9ccd0', { layer: 'metal' });
-          for (let a = a0 + 0.08; a < a0 + 0.8; a += 0.09) k.box(a, a + 0.08, back - 1.64, back - 1.56, 0.12, 2.24, '#5a2a3a', { k: ((a * 11) | 0) % 2 ? 0.85 : 1 });
-          k.box(a0 + 0.15, a0 + 1.3, back - 0.15, back - 0.13, 0.4, 2.0, '#ffffff', { layer: 'metal' });
+      // a boutique: a painted feature wall, wall bays of hanging rails and shelves of folded clothes, garment rails and
+      // four-way racks on the floor, a table of folded clothes at the front, dress forms in the window under their
+      // spots, fitting rooms with curtains in the back corner on the door side, the till at the back
+      const sg = dA > 0 ? -1 : 1, sd = -sg, wC = sg * (W2 - 0.12);
+      const X = (x) => wC - sg * x, xMax = u.uw - 0.24;
+      const span = (x0, x1) => [Math.min(X(x0), X(x1)), Math.max(X(x0), X(x1))];
+      const feat = k.pick(['#9fb39a', '#c87a5a', '#2e4a5e', '#d9b8a0']), wood = '#c9a27c';
+      k.box(-W2 + 0.12, W2 - 0.12, back - 0.02, back, 0, HC, feat, { pat: 18 });
+      // the till
+      const [cA0, cA1] = span(0.9, Math.min(3.3, u.uw * 0.3));
+      SF.shopCounter(k, cA0, cA1, back - 2.3, back - 1.7, { body: '#f2ede6', top: '#d8cfc2', topPat: 12 });
+      const posA = X(Math.min(2.6, u.uw * 0.22));
+      SF.posTerminal(k, posA, back - 1.98);
+      u.counter = { a: posA, d: back - 2.0 }; u.staff = { a: posA, d: back - 1.05 };
+      for (let i = 0; i < 3; i++) { const ba = X(1.15 + i * 0.16); k.box(ba - 0.07, ba + 0.07, back - 2.08, back - 1.98, 1.0, 1.32, k.pick(['#e9dcc4', '#ffffff', '#1d1d1f']), { noAO: true }); }
+      // fitting rooms in the back corner on the door side
+      const fit = u.uw >= 11;
+      if (fit) {
+        const fx = [xMax - 2.9, xMax - 1.45, xMax];
+        for (const x of fx) k.box(...span(x - 0.03, x + 0.03), back - 1.6, back, 0, 2.3, '#f3eee8', { noAO: x === xMax });
+        for (let i = 0; i < 2; i++) {
+          const [r0, r1] = span(fx[i] + 0.05, fx[i + 1] - 0.05);
+          k.box(r0, r1, back - 1.62, back - 1.58, 2.25, 2.28, '#c9ccd0', { layer: 'metal', noAO: true });
+          for (let x = fx[i] + 0.08; x < fx[i] + 0.8; x += 0.09) k.box(...span(x, x + 0.08), back - 1.64, back - 1.56, 0.12, 2.24, '#5a2a3a', { noAO: true, k: ((x * 11) | 0) % 2 ? 0.85 : 1 });
+          const [m0, m1] = span(fx[i] + 0.25, fx[i + 1] - 0.25);
+          k.box(m0, m1, back - 0.15, back - 0.13, 0.4, 2.0, '#ffffff', { layer: 'metal', noAO: true });
+          const sa = X(fx[i] + 0.95);
+          k.box(sa - 0.2, sa + 0.2, back - 0.5, back - 0.2, 0, 0.42, '#c9a27c', { pat: 2, sc: 0.6 });
         }
-        k.cols.push({ kind: 'box', ...(() => { const r = unitAABB(u, f0 - 0.05, W2 - 0.1, back - 1.65, back); return { minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3] }; })(), minY: -1, maxY: CURB_H + 2.3 });
-      } else wallRail(k, 1, back - 2.6, back - 0.4);
-      wallRail(k, -1, 5.2, back - 0.6);
-      plant(k, W2 - 0.7, 1.5, 1.1);
-      counter(k, 1.0, 3.6, back - 2.2, back - 1.4, '#f2ede6', '#d8cfc2');
-      register(k, 2.8, back - 1.8);
-      u.counter = { a: 2.3, d: back - 1.8 }; u.staff = { a: 2.3, d: back - 0.8 };
-      wallShelf(k, -W2 + 0.5, 0.5, back, 2.4, GARMENT, 0.45);
-      // mannequins
-      for (const a of [-W2 + 1.2, W2 - 1.2]) { k.cyl(a, 0.9, 0.18, 0.9, 1.5, k.pick(GARMENT), { seg: 10 }); k.cyl(a, 0.9, 0.11, 1.5, 1.75, '#e8e2d6', { seg: 8 }); k.cyl(a, 0.9, 0.03, 0, 0.9, '#9aa0a6', { seg: 6 }); }
-      for (const a of [-W2 + 1.2, W2 - 1.2]) { k.cyl(a, 1.3, 0.07, HC - 0.32, HC - 0.1, '#1d1d1f', { seg: 8 }); k.cyl(a, 1.3, 0.055, HC - 0.34, HC - 0.32, '#fff2dd', { layer: 'glow', seg: 8, bot: true }); k.light(a, 1.15, HC - 0.45, '#fff2dd', 9, 4.5, 4); }
-      u.spots.push({ a: -W2 + 2.6, d: 3.4, h: 0, pose: 'browse' });
+        k.colBox(...span(fx[0] - 0.05, xMax), back - 1.65, back, 2.3);
+      }
+      // wall bays: counter side (rails and folded shelves), door side (rails)
+      const fold = { s: -sg, fill: FN.foldFill(k), back: '#ece6dc', end: wood, board: '#d8c8a8', lip: wood };
+      let bi = 0;
+      for (let d0 = 1.6; d0 + 1.2 < back - 2.6; d0 += 1.95, bi++) {
+        const d1 = Math.min(d0 + 1.8, back - 2.6);
+        if (bi % 2) SF.wallShelves(k, 'd', d0, d1, wC, 2.0, null, fold); else wallRail(k, sg, d0, d1);
+      }
+      for (let d0 = 2.0; d0 + 1.2 < (fit ? back - 1.9 : back - 0.6); d0 += 1.95) wallRail(k, sd, d0, Math.min(d0 + 1.8, fit ? back - 1.9 : back - 0.6));
+      // the floor: a table of folded clothes at the front, then rows of rails and four-way racks
+      FN.foldTable(k, X(u.uw * 0.4), 2.35, 1.6, 0.85, wood);
+      const x0 = 1.65, x1 = xMax - 1.65;
+      for (let d = 4.0, r = 0; d < back - 3.1; d += 1.85, r++) {
+        let x = x0 + (r % 2) * 0.4;
+        while (x < x1 - 1.0) {
+          if ((r + Math.floor(x)) % 3 === 2 && x + 1.6 <= x1) { FN.fourWay(k, X(x + 0.8), d); x += 2.6; continue; }
+          const L = Math.min(2.2, x1 - x);
+          if (L < 1.0) break;
+          FN.clothesRack(k, ...span(x, x + L), d);
+          x += L + 1.1;
+        }
+        u.spots.push({ a: X(R(x0 + 0.5, x1 - 0.5)), d: d - 0.75, h: 0, pose: 'browse' });
+      }
+      // dress forms in the window under spotlights
+      for (const x of [1.1, u.uw * 0.5]) {
+        const a = X(x);
+        if (Math.abs(a - dA) < 1.5) continue;
+        FN.mannequin(k, a, 0.95, k.pick(FN.GARMENT));
+        k.cyl(a, 1.3, 0.07, HC - 0.32, HC - 0.1, '#1d1d1f', { seg: 8 }); k.cyl(a, 1.3, 0.055, HC - 0.34, HC - 0.32, '#fff2dd', { layer: 'glow', seg: 8, bot: true });
+        k.light(a, 1.15, HC - 0.45, '#fff2dd', 9, 4.5, 4);
+      }
+      FN.plant(k, X(xMax - 0.5), 1.5, 1.2);
       break;
     }
     case 'electronics': {

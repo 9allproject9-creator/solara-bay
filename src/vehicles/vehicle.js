@@ -136,7 +136,7 @@ export class Vehicle {
     const wet = 1 - 0.18 * (G.atmos ? G.atmos.w.wet : 0);
     const surf = this.onSand ? 0.75 : 1;
     const muF = s.grip * wet * surf;
-    const muR = s.grip * wet * surf * (hb ? 0.42 : 1);
+    const muR = s.grip * wet * surf * (hb ? 0.42 : 1.15);
 
     // engine
     let power = s.power * (G.cheats.fastCars ? 1.8 : 1) * (this.inBoost && G.cheats.fastCars ? 1.6 : 1);
@@ -190,8 +190,12 @@ export class Vehicle {
     // stability assist toward kinematic yaw rate
     if (!this.airborne) {
       const wKin = (vF / L) * Math.tan(delta);
+      // (aim no higher than the yaw rate the tyres can hold: at speed full lock asks for ~4x that, and
+      // chasing it is what spun cars round on plain A/D; the handbrake keeps the free target for drifts)
+      const wGrip = (muF * g * 0.75) / Math.max(Math.abs(vF), 1);
+      const wT = hb ? wKin : clamp(wKin, -wGrip, wGrip);
       const assist = s.assist * (hb ? 0.15 : 1) * clamp(Math.abs(vF) / 4, 0, 1);
-      this.av += (wKin - this.av) * Math.min(1, assist * h);
+      this.av += (wT - this.av) * Math.min(1, assist * h);
       // low speed: kill lateral creep and spin
       if (spd < 2.5 && throttle < 0.05 && reverse < 0.05) {
         const k = Math.min(1, 7 * h);

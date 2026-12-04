@@ -22195,7 +22195,7 @@ var Vehicle = class {
     const wet = 1 - 0.18 * (G.atmos ? G.atmos.w.wet : 0);
     const surf = this.onSand ? 0.75 : 1;
     const muF = s.grip * wet * surf;
-    const muR = s.grip * wet * surf * (hb ? 0.42 : 1);
+    const muR = s.grip * wet * surf * (hb ? 0.42 : 1.15);
     let power = s.power * (G.cheats.fastCars ? 1.8 : 1) * (this.inBoost && G.cheats.fastCars ? 1.6 : 1);
     const vmax = s.vmax * (G.cheats.fastCars ? 1.35 : 1);
     let drive = 0;
@@ -22251,8 +22251,10 @@ var Vehicle = class {
     this.av += torque / this.inertia * h;
     if (!this.airborne) {
       const wKin = vF / L4 * Math.tan(delta);
+      const wGrip = muF * g * 0.75 / Math.max(Math.abs(vF), 1);
+      const wT = hb ? wKin : clamp(wKin, -wGrip, wGrip);
       const assist = s.assist * (hb ? 0.15 : 1) * clamp(Math.abs(vF) / 4, 0, 1);
-      this.av += (wKin - this.av) * Math.min(1, assist * h);
+      this.av += (wT - this.av) * Math.min(1, assist * h);
       if (spd < 2.5 && throttle < 0.05 && reverse < 0.05) {
         const k = Math.min(1, 7 * h);
         this.vx *= 1 - k * (brake > 0 || spd < 0.6 ? 1 : 0.3);

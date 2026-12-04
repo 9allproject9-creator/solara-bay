@@ -9,6 +9,8 @@ import { mulberry32, srgb } from '../core/math.js';
 import { KINDS, pickKind, LOBBY_FOR } from './unitkinds.js';
 export const UNITS_U = { value: new Array(32).fill(0) };
 export const UNIT_H = 4.6;
+// fractional part: per-building choices taken from its seed, so they don't draw on rnd() (the city stays the same)
+const fr01 = (x) => x - Math.floor(x);
 
 export const STYLE = { GLASS: 0, OFFICE: 1, RESI: 2, SHOP: 3, DECO: 4, HOUSE: 5, PLAIN: 8, ROOF: 9 };
 
@@ -566,17 +568,6 @@ function facadeMaterial() {
             bumpN += tb; Nr = normalize(Nw + tb);
           }
           if (win > 0.01 && (fade < 0.99 || cwall > 0.5)) gCityRefl = cityReflect(reflect(Vd, Nr), seed, fogColor) * vec4(1.0, 1.0, 1.0, win);
-          // night neon: about two buildings in five run a neon tube along the shop-front canopy line (pink / cyan /
-          // violet), the coastal-city night look (the edge lines up the corners are real tubes now)
-          float neonSel = hash12(vec2(seed * 7.3, 1.7));
-          if (!isHouse && neonSel < 0.42 && uNight > 0.02) {
-            vec3 nc = neonSel < 0.14 ? vec3(1.0, 0.18, 0.62) : (neonSel < 0.28 ? vec3(0.15, 0.85, 1.0) : vec3(0.72, 0.28, 1.0));
-            float band = aaband(hgt, 4.64, 4.76);
-            float flick = 0.92 + 0.08 * sin(uTime * 2.3 + seed * 20.0);
-            float on = band * smoothstep(0.02, 0.4, uNight) * flick;
-            emis += nc * on * 3.2;
-            albedo = mix(albedo, nc * 0.5, band * 0.6);
-          }
           // wet
           albedo *= mix(1.0, 0.7, uWet * (1.0 - win));
           rough = mix(rough, rough * 0.45, uWet);
@@ -1128,6 +1119,8 @@ export function buildBuildings(scene, blocks, world) {
       if (h > 7.5 && !b.gas) h = 4.6 + Math.max(1, Math.round((h - 4.6) / fh)) * fh;   // whole floors: the top row isn't cut by the roof
       const seed = rnd();
       const bld = [seed, style, fh, cw];
+      // LED edge lines on about a third of the towers that could carry them (they were on four in ten towers)
+      const ledOn = !!A.led && fr01(seed * 91.7 + 0.29) < 0.3;
       const roofCol = pickC(rnd, PAL.plainRoof);
       const y0 = CURB_H;
       const opts = { vBase: y0, mat, center: true };
@@ -1470,9 +1463,11 @@ export function buildBuildings(scene, blocks, world) {
           }
         }
         if (arch === 'deco' && !round) {
-          // Art Deco: "eyebrow" sun ledges round the building at every floor, a vertical fin with a neon edge on the
-          // street front, a neon line round the roof and up the round corners, an entrance canopy
+          // Art Deco: "eyebrow" sun ledges round the building at every floor, a vertical fin on the street front, an
+          // entrance canopy. Neon on some only: half have none, a third a neon edge on the fin and a line round the
+          // roof, the rest the full dress (a tube over the shop floor and up the round corners as well)
           const neon = A.neon || C(NEON[Math.floor(rnd() * NEON.length)]);
+          const nLvl = fr01(seed * 53.13 + 0.71), neonFin = nLvl > 0.5, neonFull = nLvl > 0.85;
           const P0 = polyOf(T0);
           for (let k = 1; k <= Math.min(floorsAbove, 10); k++) {
             const yf = y0 + 4.6 + k * fh - 0.32;
@@ -1484,13 +1479,14 @@ export function buildBuildings(scene, blocks, world) {
             const fins = Lf > 16 ? [Lf * 0.5] : [Lf * 0.5];
             for (const a of fins) {
               fbox(det, R, fi, a - 0.15, a + 0.15, 0, 1.0, y0 + 4.6, top[5] + 2.4, light);
-              fbox(dn, R, fi, a - 0.05, a + 0.05, 1.0, 1.06, y0 + 4.8, top[5] + 2.3, neon);
+              if (neonFin) fbox(dn, R, fi, a - 0.05, a + 0.05, 1.0, 1.06, y0 + 4.8, top[5] + 2.3, neon);
             }
-            fbox(det, R0, fi, Lf * 0.5 - 2.4, Lf * 0.5 + 2.4, 0, 2.2, y0 + 3.4, y0 + 3.6, dark);
+            // the entrance canopy, unless shops front this face: it stood right in front of their signs
+            if (!(myUnits.length && fi === unitFace)) fbox(det, R0, fi, Lf * 0.5 - 2.4, Lf * 0.5 + 2.4, 0, 2.2, y0 + 3.4, y0 + 3.6, dark);
           }
-          ledgeRing(dn, polyOf(top), top[5] + 0.06, 0.06, 0.07, neon, null, -0.02);
-          ledgeRing(dn, P0, y0 + 4.95, 0.08, 0.07, neon, faces.length ? faces : null);
-          if (r0 > 0.3) {
+          if (neonFin) ledgeRing(dn, polyOf(top), top[5] + 0.06, 0.06, 0.07, neon, null, -0.02);
+          if (neonFull) ledgeRing(dn, P0, y0 + 4.95, 0.08, 0.07, neon, faces.length ? faces : null);
+          if (neonFull && r0 > 0.3) {
             // a vertical neon line at the middle of each round corner, over the wrap-round windows
             for (const r of P0.runs) {
               if (r.side >= 0 || !r.c) continue;
@@ -1529,7 +1525,7 @@ export function buildBuildings(scene, blocks, world) {
             ledgeRing(dg, P, t[5] + 0.12, 0.1, 0.1, C('#fff1d0'), null, 0.5);
           }
         }
-        if (A.led && !round) {
+        if (ledOn && !round) {
           // LED strips up every corner and round the roof line (the cyan / blue edge lines of a coastal-city night)
           for (const t of tiers) {
             const P = polyOf(t), rr = t[6] || 0, tt = t === top ? crownTop : t[5];
@@ -1637,7 +1633,9 @@ export function buildBuildings(scene, blocks, world) {
           let sx, sz;
           if (nx !== 0) { sx = nx > 0 ? x1 + 0.12 : x0 - 0.12; sz = (z0 + z1) / 2 + along; }
           else { sz = nz > 0 ? z1 + 0.12 : z0 - 0.12; sx = (x0 + x1) / 2 + along; }
-          signs.push({ x: sx, y: y0 + 4.05 + sh / 2, z: sz, nx, nz, w: sw, h: sh, idx: Math.floor(rnd() * 32) });
+          const sIdx = Math.floor(rnd() * 32);
+          // fewer extra signs than before (two fronts in three had one): about three in ten now
+          if (fr01(sx * 0.731 + sz * 0.397) < 0.45) signs.push({ x: sx, y: y0 + 4.05 + sh / 2, z: sz, nx, nz, w: sw, h: sh, idx: sIdx });
         }
         // vertical hotel blade sign
         if (style === STYLE.DECO && h > 16 && fronts.length && rnd() < 0.7) {
@@ -1645,7 +1643,7 @@ export function buildBuildings(scene, blocks, world) {
           let sx, sz;
           if (nx !== 0) { sx = nx > 0 ? x1 + 0.9 : x0 - 0.9; sz = z0 + 2 + cr; }
           else { sz = nz > 0 ? z1 + 0.9 : z0 - 0.9; sx = x0 + 2 + cr; }
-          signs.push({ x: sx, y: y0 + 9, z: sz, nx, nz, w: 1.4, h: 6.5, idx: 0, blade: true });
+          if (fr01(seed * 17.9 + 0.3) < 0.5) signs.push({ x: sx, y: y0 + 9, z: sz, nx, nz, w: 1.4, h: 6.5, idx: 36, blade: true });
         }
       }
       // collision: each tier is a rectangle - or, with round / chamfered corners, three rectangles and a post in each
@@ -1695,7 +1693,7 @@ export function buildBuildings(scene, blocks, world) {
         }
       }
       for (const un of myUnits) { un.top = { x0: top[0], z0: top[1], x1: top[2], z1: top[3], y: topY }; }
-      list.push({ x0, z0, x1, z1, h: topY, style, block: b, units: myUnits, arch, cr, led: !!A.led });
+      list.push({ x0, z0, x1, z1, h: topY, style, block: b, units: myUnits, arch, cr, led: ledOn });
     }
   }
 

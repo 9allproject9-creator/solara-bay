@@ -1,6 +1,7 @@
 // Procedural canvas textures: neon sign atlas, rooftop billboard ads, particle atlas, blob shadow, palm frond.
 import * as THREE from 'three';
 import { mulberry32 } from '../core/math.js';
+import { atmoMat, GLSL_LAMPS } from '../engine/shaderlib.js';
 
 function canvas(w, h) {
   const c = document.createElement('canvas');
@@ -26,45 +27,114 @@ function rrect(g, x, y, w, h, r) {
 const FONT_KO = '"Black Han Sans", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
 const FONT_DISP = '"Big Shoulders Display", "Arial Narrow", Impact, sans-serif';
 
+// The words on the shop signs that aren't units' own (world/units.js draws those). 32 / 33 are the hospital and
+// police signs, 36 / 37 the vertical blade signs of hotels / motels.
 export const SIGN_TEXTS = [
-  'HOTEL', 'MOTEL', 'BAR', 'PIZZA', 'TACOS', 'SUSHI', 'CAFE', '24/7',
-  'LIQUOR', 'PAWN', 'DINER', 'CLUB', 'GYM', 'LAUNDRY', 'BURGERS', 'NOODLES',
-  '치킨', '편의점', '노래방', 'PC방', '약국', '분식', 'OPEN', 'SURF SHOP',
-  'ARCADE', 'TATTOO', 'DONUTS', 'VINYL', 'BOWLING', 'CINEMA', 'GELATO', 'SALON',
-  '✚ 응급실', 'POLICE', 'GARAGE', 'PIER',
+  '호텔', '모텔', '바', '피자', '타코', '스시', '카페', '24시',
+  '주류', '전당포', '다이너', '클럽', '헬스장', '빨래방', '버거', '국수',
+  '치킨', '편의점', '노래방', 'PC방', '약국', '분식', '영업중', '서핑숍',
+  '오락실', '타투', '도넛', '레코드', '볼링', '영화관', '젤라토', '미용실',
+  '✚ 응급실', '경찰서', '정비소', '부두', '호텔', '모텔',
 ];
 const NEON = ['#ff4fa3', '#3ef3ff', '#ffd23f', '#59ff8d', '#ff7a3d', '#b26bff', '#ff4545', '#fff2d6'];
-export const SIGN_COLS = 4, SIGN_ROWS = 9;
+export const SIGN_COLS = 4, SIGN_ROWS = 10;
 export const SIGN_SPECIAL = { hospital: 32, police: 33 };
+// Only the night trade (hotels, motels, bars, clubs, karaoke, PC rooms, arcades, tattoo, bowling, cinema, OPEN) wears
+// neon tubes on a dark plate; everything else is a backlit light box: a pale or coloured panel with printed letters.
+// (Every sign used to be neon, and with the neon round the buildings the streets looked like a neon showroom.)
+export const SIGN_NEON = new Set([0, 1, 2, 10, 11, 18, 19, 22, 24, 25, 28, 29, 36, 37]);
+const BOX = [['#f6f4ee', '#d7372b'], ['#f6f4ee', '#1f5fae'], ['#f6f4ee', '#1d8a4e'], ['#fff3d6', '#9c3f17'],
+  ['#1e2a38', '#ffffff'], ['#c8281e', '#fff6e0'], ['#163d6b', '#ffe08a'], ['#f2f6f8', '#222831'], ['#ffd23f', '#1a1a1a']];
+
+// One sign in a canvas cell (x, y, cw, ch). style: 'neon' (fg = tube colour), 'box' (backlit panel bg, letters fg) or
+// 'letters' (a painted board bg with raised letters fg, not lit from inside).
+export function drawSign(g, x, y, cw, ch, text, style, fg, bg) {
+  const ko = /[가-힣]/.test(text);
+  const fam = ko ? FONT_KO : FONT_DISP, wt = ko ? '' : '800 ';
+  const fit = (size, maxW) => { g.font = `${wt}${size}px ${fam}`; while (g.measureText(text).width > maxW && size > 12) { size -= 2; g.font = `${wt}${size}px ${fam}`; } };
+  const pad = Math.round(ch * 0.07), r = Math.round(ch * 0.12);
+  const tx = x + cw / 2, ty = y + ch / 2 + ch * 0.03;
+  g.save();
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  if (style === 'neon') {
+    rrect(g, x + pad, y + pad, cw - 2 * pad, ch - 2 * pad, r);
+    g.fillStyle = '#0d0810'; g.fill();
+    g.lineWidth = Math.max(2, ch * 0.035); g.strokeStyle = fg; g.globalAlpha = 0.55; g.stroke(); g.globalAlpha = 1;
+    fit(Math.round(ch * (ko ? 0.58 : 0.67)), cw - ch * 0.55);
+    g.shadowColor = fg; g.shadowBlur = ch * 0.2; g.fillStyle = fg;
+    g.fillText(text, tx, ty);
+    g.shadowBlur = ch * 0.06; g.fillStyle = '#ffffff'; g.globalAlpha = 0.8;
+    g.fillText(text, tx, ty);
+  } else if (style === 'box') {
+    rrect(g, x + pad, y + pad, cw - 2 * pad, ch - 2 * pad, r * 0.6);
+    g.fillStyle = '#2a2b2e'; g.fill();                                   // the box's frame
+    const ip = pad + Math.max(3, ch * 0.06);
+    rrect(g, x + ip, y + ip, cw - 2 * ip, ch - 2 * ip, r * 0.4);
+    g.fillStyle = bg; g.fill();
+    const gr = g.createLinearGradient(0, y + ip, 0, y + ch - ip);       // a touch brighter in the middle, by the tubes
+    gr.addColorStop(0, 'rgba(0,0,0,0.12)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.08)'); gr.addColorStop(1, 'rgba(0,0,0,0.16)');
+    g.fillStyle = gr; g.fill();
+    fit(Math.round(ch * (ko ? 0.52 : 0.6)), cw - ch * 0.6);
+    g.fillStyle = fg; g.fillText(text, tx, ty);
+  } else {
+    // painted signboard: letters standing proud of the board, each with a hard little shadow
+    g.fillStyle = bg; g.fillRect(x + pad * 0.5, y + pad, cw - pad, ch - 2 * pad);
+    g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = Math.max(2, ch * 0.03); g.strokeRect(x + pad * 0.5, y + pad, cw - pad, ch - 2 * pad);
+    fit(Math.round(ch * (ko ? 0.5 : 0.58)), cw - ch * 0.7);
+    g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillText(text, tx + ch * 0.025, ty + ch * 0.035);
+    g.fillStyle = fg; g.fillText(text, tx, ty);
+  }
+  g.restore();
+}
+// a vertical blade sign: the syllables stacked top to bottom. The blade maps its cell sideways (up the blade = to the
+// left in the cell), so each syllable is drawn turned a quarter, and they run right to left.
+function drawBlade(g, x, y, cw, ch, text, fg) {
+  const sy = [...text];
+  g.save();
+  rrect(g, x + 6, y + 6, cw - 12, ch - 12, 16); g.fillStyle = '#0d0810'; g.fill();
+  g.lineWidth = 4; g.strokeStyle = fg; g.globalAlpha = 0.55; g.stroke(); g.globalAlpha = 1;
+  const step = (cw - 40) / sy.length, size = Math.round(Math.min(ch * 0.66, step * 0.86));
+  g.font = `${size}px ${FONT_KO}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  sy.forEach((s, k) => {
+    g.save();
+    g.translate(x + cw - 20 - step * (k + 0.5), y + ch / 2);
+    g.rotate(-Math.PI / 2);
+    g.shadowColor = fg; g.shadowBlur = 22; g.fillStyle = fg; g.fillText(s, 0, 0);
+    g.shadowBlur = 6; g.fillStyle = '#ffffff'; g.globalAlpha = 0.8; g.fillText(s, 0, 0);
+    g.restore();
+  });
+  g.restore();
+}
 
 export function makeSignAtlas() {
-  const W = 2048, H = 1152, cw = W / SIGN_COLS, ch = H / SIGN_ROWS;
+  const W = 2048, H = 128 * SIGN_ROWS, cw = W / SIGN_COLS, ch = H / SIGN_ROWS;
   const [c, g] = canvas(W, H);
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   const rnd = mulberry32(77);
   SIGN_TEXTS.forEach((text, i) => {
     const x = (i % SIGN_COLS) * cw, y = Math.floor(i / SIGN_COLS) * ch;
-    const color = i === 32 ? '#ff4545' : i === 33 ? '#4a8dff' : NEON[i % NEON.length];
-    g.save();
-    rrect(g, x + 6, y + 8, cw - 12, ch - 16, 18);
-    g.fillStyle = '#0d0810'; g.fill();
-    g.lineWidth = 5; g.strokeStyle = color; g.globalAlpha = 0.55; g.stroke(); g.globalAlpha = 1;
-    const ko = /[가-힣]/.test(text);
-    let size = ko ? 74 : 86;
-    g.font = `${ko ? '' : '800 '}${size}px ${ko ? FONT_KO : FONT_DISP}`;
-    while (g.measureText(text).width > cw - 70 && size > 30) { size -= 4; g.font = `${ko ? '' : '800 '}${size}px ${ko ? FONT_KO : FONT_DISP}`; }
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.shadowColor = color; g.shadowBlur = 26;
-    g.fillStyle = color;
-    g.fillText(text, x + cw / 2, y + ch / 2 + 4);
-    g.shadowBlur = 8; g.fillStyle = '#ffffff'; g.globalAlpha = 0.8;
-    g.fillText(text, x + cw / 2, y + ch / 2 + 4);
-    g.restore();
-    if (rnd() < 0.3) { // small star accent
-      g.fillStyle = color; g.beginPath(); g.arc(x + 34, y + ch / 2, 7, 0, Math.PI * 2); g.fill();
-    }
+    if (i >= 36) { drawBlade(g, x, y, cw, ch, text, NEON[(i * 3) % NEON.length]); return; }
+    if (SIGN_NEON.has(i)) { drawSign(g, x, y, cw, ch, text, 'neon', NEON[i % NEON.length]); return; }
+    const [bg, fg] = i === 32 ? ['#f6f4ee', '#d7262b'] : i === 33 ? ['#1d4f9c', '#ffffff'] : BOX[Math.floor(rnd() * BOX.length)];
+    drawSign(g, x, y, cw, ch, text, 'box', fg, bg);
   });
   return tex(c);
+}
+
+// Sign faces: lit by the sun like any board, and glowing by their kind (aGlow.x at night, aGlow.y of that by day):
+// neon the brightest, light boxes evenly and less, painted boards only a little (a small lamp over them) - plus the
+// street lamps' light on the lower facades
+export const GLOW = { neon: [1.8, 0.33], box: [0.85, 0.35], letters: [0.16, 0.0] };
+export function signMaterial(map, key = 'sign') {
+  return atmoMat(new THREE.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0 }), key, (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aGlow;\nvarying vec2 vGlow;\nvarying vec3 vSgWP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;\nvSgWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying vec2 vGlow;\nvarying vec3 vSgWP;\n' + GLSL_LAMPS)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += diffuseColor.rgb * (vGlow.x * mix(vGlow.y, 1.0, smoothstep(0.05, 0.5, uNight)) + min(streetLight(vSgWP), vec3(1.2)) * 0.25);`);
+  });
 }
 
 const ADS = [

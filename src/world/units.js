@@ -10,6 +10,7 @@ import { atmoMat, GLSL_NOISE, NL_UNIT as NL, unitLampGLSL, CHAR_LAMPS } from '..
 import { CURB_H } from './layout.js';
 import { UNITS_U, UNIT_H, unitAABB } from './buildings.js';
 import { KINDS } from './unitkinds.js';
+import { drawSign, signMaterial, GLOW } from './textures.js';
 import { mulberry32 } from '../core/math.js';
 import { Ped } from '../ai/peds.js';
 
@@ -921,22 +922,30 @@ function animLights(u, t) {
   }
 }
 
-function signAtlas(kinds) {
-  const cols = 4, rows = Math.ceil(kinds.length / cols);
-  const cw = 512, ch = 160;
+// How each kind's sign is made: neon tubes only for the night trade, a backlit light box for chains and services,
+// painted letters on a board for cafes, boutiques, barbers and lobbies (bg / fg: board and letter colours). The sign
+// carries the shop's own (Korean) name.
+const SIGN_LOOK = {
+  bar: ['neon'], club: ['neon'], arcade: ['neon'], tattoo: ['neon'], diner: ['neon'], hotel: ['neon'],
+  store: ['box', '#f6f4ee', '#d7372b'], liquor: ['box', '#2b1d14', '#ffcf7a'], pharmacy: ['box', '#f4fbf6', '#14935a'],
+  electronics: ['box', '#14304f', '#ffffff'], laundry: ['box', '#e9f7ff', '#1673b8'], gym: ['box', '#1a1a1a', '#ff4d4d'],
+  bank: ['box', '#f5f3ec', '#123a6b'], pizza: ['box', '#c8281e', '#fff6e0'],
+  cafe: ['letters', '#3a2a20', '#f3e3c3'], restaurant: ['letters', '#1e1e22', '#d9b25f'], clothes: ['letters', '#efe9e1', '#151515'],
+  barber: ['letters', '#14213d', '#ffffff'], surf: ['letters', '#0e7c86', '#ffffff'], office: ['letters', '#2a2c30', '#d0d4d8'],
+  apartment: ['letters', '#2a2c30', '#c9a46a'], vacant: ['letters', '#d8d8d4', '#444444'],
+};
+const signLook = (kind) => SIGN_LOOK[kind] || ['letters', '#2a2c30', '#e8e8e8'];
+// one cell per distinct shop name (entries: [{ kind, name }]); cells match the sign's 6.5 x 0.95 m shape
+function signAtlas(entries) {
+  const cols = 4, rows = Math.ceil(entries.length / cols);
+  const cw = 512, ch = 76;
   const cv = document.createElement('canvas');
   cv.width = cw * cols; cv.height = ch * rows;
   const g = cv.getContext('2d');
-  kinds.forEach((kd, i) => {
-    const x = (i % cols) * cw, y = Math.floor(i / cols) * ch, K = KINDS[kd];
-    g.fillStyle = '#0b0a10'; g.fillRect(x, y, cw, ch);
-    g.strokeStyle = K.color; g.globalAlpha = 0.55; g.lineWidth = 5; g.strokeRect(x + 8, y + 8, cw - 16, ch - 16); g.globalAlpha = 1;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    const word = K.sign;
-    g.font = `700 ${word.length > 9 ? 70 : 96}px "Big Shoulders Display", "Black Han Sans", sans-serif`;
-    g.shadowColor = K.color; g.shadowBlur = 26; g.fillStyle = K.color;
-    g.fillText(word, x + cw / 2, y + ch / 2 + 4);
-    g.shadowBlur = 6; g.fillStyle = '#ffffff'; g.globalAlpha = 0.85; g.fillText(word, x + cw / 2, y + ch / 2 + 4); g.globalAlpha = 1; g.shadowBlur = 0;
+  g.fillStyle = '#0b0a10'; g.fillRect(0, 0, cv.width, cv.height);
+  entries.forEach((e, i) => {
+    const L = signLook(e.kind);
+    drawSign(g, (i % cols) * cw, Math.floor(i / cols) * ch, cw, ch, e.name, L[0], L[0] === 'neon' ? KINDS[e.kind].color : L[2], L[1]);
   });
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -995,12 +1004,16 @@ export class Units {
 
   // neon signs, awnings and rooftop elevator huts for all units (static, merged)
   buildStatic(scene) {
-    const kinds = Object.keys(KINDS);
-    const atlas = signAtlas(kinds);
-    const sp = [], su = [], si = [];
+    const entries = [], entryOf = new Map();
+    for (const u of this.units) {
+      const key = u.kind + '|' + u.name;
+      if (!entryOf.has(key)) { entryOf.set(key, entries.length); entries.push({ kind: u.kind, name: u.name }); }
+    }
+    const atlas = signAtlas(entries);
+    const sp = [], su = [], si = [], sgl = [];
     const aw = new Buf(), hut = new Buf();
     for (const u of this.units) {
-      const ki = kinds.indexOf(u.kind);
+      const ki = entryOf.get(u.kind + '|' + u.name);
       const F = u.F;
       // sign on the header band
       const sw = Math.min(u.uw - 1.2, 6.5), sh = 0.95, y0 = CURB_H + 3.52, y1 = y0 + sh;
@@ -1013,6 +1026,8 @@ export class Units {
       const u0 = cu / atlas.cols, u1 = (cu + 1) / atlas.cols, v1 = 1 - cr / atlas.rows, v0 = 1 - (cr + 1) / atlas.rows;
       su.push(u0, v0, u1, v0, u1, v1, u0, v1);
       si.push(b, b + 1, b + 2, b, b + 2, b + 3);
+      const gl = GLOW[signLook(u.kind)[0]];
+      for (let q = 0; q < 4; q++) sgl.push(gl[0], gl[1]);
       // fabric awning (striped) over the storefront
       const K = KINDS[u.kind];
       if (K.awning) {
@@ -1047,7 +1062,8 @@ export class Units {
     sg.setAttribute('uv', new THREE.Float32BufferAttribute(su, 2));
     sg.setIndex(si);
     sg.computeVertexNormals();
-    const signs = new THREE.Mesh(sg, atmoMat(new THREE.MeshBasicMaterial({ map: atlas.tex }), 'unitSign'));
+    sg.setAttribute('aGlow', new THREE.Float32BufferAttribute(sgl, 2));
+    const signs = new THREE.Mesh(sg, signMaterial(atlas.tex, 'unitSign'));
     signs.matrixAutoUpdate = false;
     scene.add(signs);
     for (const [buf, name, mat] of [[aw, 'awn', new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })], [hut, 'hut', new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 })]]) {

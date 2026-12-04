@@ -7,7 +7,7 @@ import { atmoMat, ATMO, GLSL_SIGNAL, GLSL_FOG_FN, GLSL_NOISE } from '../engine/s
 import { CELL, N, CURB_H, LAMP_POLE, PROM, COAST, BT, sigOffset, BLOCK_HALF, groundHeight, PORT_Q, MARINA, LAKE } from './layout.js';
 import { mulberry32, clamp } from '../core/math.js';
 import { G } from '../core/state.js';
-import { makeSignAtlas, makeAdAtlas, makeFrondTexture, makeLeafTexture, SIGN_COLS, SIGN_ROWS, AD_COLS, AD_ROWS, SIGN_SPECIAL } from './textures.js';
+import { makeSignAtlas, makeAdAtlas, makeFrondTexture, makeLeafTexture, SIGN_COLS, SIGN_ROWS, AD_COLS, AD_ROWS, SIGN_SPECIAL, SIGN_NEON, GLOW, signMaterial } from './textures.js';
 
 const CHUNK = 350;
 const chunkKey = (x, z) => `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
@@ -576,12 +576,13 @@ export class Props {
       }
     }
     const atlas = makeSignAtlas();
-    const pos = [], uv = [], idx = [];
+    const pos = [], uv = [], idx = [], glow = [];
     for (const s of signs) {
       const col = s.idx % SIGN_COLS, row = Math.floor(s.idx / SIGN_COLS);
       const u0 = col / SIGN_COLS, u1 = (col + 1) / SIGN_COLS;
       const v1 = 1 - row / SIGN_ROWS, v0 = 1 - (row + 1) / SIGN_ROWS;
       const hw = s.w / 2, hh = s.h / 2;
+      const gl = s.blade || SIGN_NEON.has(s.idx) ? GLOW.neon : GLOW.box;
       if (s.blade) {
         // blade sign sticks out perpendicular to the facade; readable from both street directions
         const bnx = s.nz, bnz = -s.nx;          // blade plane normal = facade tangent
@@ -592,6 +593,7 @@ export class Props {
           const base = pos.length / 3;
           pos.push(...P(-hw, -hh), ...P(hw, -hh), ...P(hw, hh), ...P(-hw, hh));
           uv.push(u1, v0, u1, v1, u0, v1, u0, v0);
+          for (let q = 0; q < 4; q++) glow.push(gl[0], gl[1]);
           idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
         }
         continue;
@@ -602,14 +604,17 @@ export class Props {
       const P = (a, b) => [s.x + rx * a, s.y + b, s.z + rz * a];
       pos.push(...P(-hw, -hh), ...P(hw, -hh), ...P(hw, hh), ...P(-hw, hh));
       uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
+      for (let q = 0; q < 4; q++) glow.push(gl[0], gl[1]);
       idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('aGlow', new THREE.Float32BufferAttribute(glow, 2));
     g.setIndex(idx);
+    g.computeVertexNormals();
     g.computeBoundingSphere();
-    this.signMat = atmoMat(new THREE.MeshBasicMaterial({ map: atlas, color: 0xffffff }));
+    this.signMat = signMaterial(atlas, 'propSign');
     const mesh = new THREE.Mesh(g, this.signMat);
     mesh.matrixAutoUpdate = false;
     scene.add(mesh);
@@ -714,7 +719,6 @@ export class Props {
     this.bulbMat.color.setRGB(on ? 7 * night + 0.6 : 0.55, on ? 4.6 * night + 0.55 : 0.55, on ? 2.4 * night + 0.5 : 0.52);
     if (this.cones) for (const m of this.cones.meshes) m.visible = on;
     const ni = ATMO.uNight.value;
-    if (this.signMat) this.signMat.color.setScalar(0.85 + ni * 4.2);
     if (this.adMat) this.adMat.emissiveIntensity = ni * 1.4;
     // debris physics
     for (let i = this.debris.length - 1; i >= 0; i--) {

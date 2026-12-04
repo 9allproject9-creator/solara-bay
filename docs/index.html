@@ -2998,6 +2998,7 @@ var LOBBY_FOR = (style, district) => district === "coast" && style === 4 ? "hote
 // src/world/buildings.js
 var UNITS_U = { value: new Array(32).fill(0) };
 var UNIT_H = 4.6;
+var fr01 = (x) => x - Math.floor(x);
 var STYLE = { GLASS: 0, OFFICE: 1, RESI: 2, SHOP: 3, DECO: 4, HOUSE: 5, PLAIN: 8, ROOF: 9 };
 var PAL = {
   glassFrame: ["#1d2126", "#2c3036", "#8d949c", "#b9bec4", "#3a3f46"],
@@ -3549,17 +3550,6 @@ function facadeMaterial() {
             bumpN += tb; Nr = normalize(Nw + tb);
           }
           if (win > 0.01 && (fade < 0.99 || cwall > 0.5)) gCityRefl = cityReflect(reflect(Vd, Nr), seed, fogColor) * vec4(1.0, 1.0, 1.0, win);
-          // night neon: about two buildings in five run a neon tube along the shop-front canopy line (pink / cyan /
-          // violet), the coastal-city night look (the edge lines up the corners are real tubes now)
-          float neonSel = hash12(vec2(seed * 7.3, 1.7));
-          if (!isHouse && neonSel < 0.42 && uNight > 0.02) {
-            vec3 nc = neonSel < 0.14 ? vec3(1.0, 0.18, 0.62) : (neonSel < 0.28 ? vec3(0.15, 0.85, 1.0) : vec3(0.72, 0.28, 1.0));
-            float band = aaband(hgt, 4.64, 4.76);
-            float flick = 0.92 + 0.08 * sin(uTime * 2.3 + seed * 20.0);
-            float on = band * smoothstep(0.02, 0.4, uNight) * flick;
-            emis += nc * on * 3.2;
-            albedo = mix(albedo, nc * 0.5, band * 0.6);
-          }
           // wet
           albedo *= mix(1.0, 0.7, uWet * (1.0 - win));
           rough = mix(rough, rough * 0.45, uWet);
@@ -4219,6 +4209,7 @@ function buildBuildings(scene, blocks, world) {
       if (h > 7.5 && !b.gas) h = 4.6 + Math.max(1, Math.round((h - 4.6) / fh)) * fh;
       const seed = rnd();
       const bld = [seed, style, fh, cw];
+      const ledOn = !!A.led && fr01(seed * 91.7 + 0.29) < 0.3;
       const roofCol = pickC(rnd, PAL.plainRoof);
       const y0 = CURB_H;
       const opts = { vBase: y0, mat: mat2, center: true };
@@ -4588,6 +4579,7 @@ function buildBuildings(scene, blocks, world) {
         }
         if (arch === "deco" && !round) {
           const neon = A.neon || C3(NEON[Math.floor(rnd() * NEON.length)]);
+          const nLvl = fr01(seed * 53.13 + 0.71), neonFin = nLvl > 0.5, neonFull = nLvl > 0.85;
           const P0 = polyOf(T0);
           for (let k = 1; k <= Math.min(floorsAbove, 10); k++) {
             const yf = y0 + 4.6 + k * fh - 0.32;
@@ -4599,13 +4591,13 @@ function buildBuildings(scene, blocks, world) {
             const fins = Lf > 16 ? [Lf * 0.5] : [Lf * 0.5];
             for (const a of fins) {
               fbox(det, R2, fi, a - 0.15, a + 0.15, 0, 1, y0 + 4.6, top[5] + 2.4, light);
-              fbox(dn, R2, fi, a - 0.05, a + 0.05, 1, 1.06, y0 + 4.8, top[5] + 2.3, neon);
+              if (neonFin) fbox(dn, R2, fi, a - 0.05, a + 0.05, 1, 1.06, y0 + 4.8, top[5] + 2.3, neon);
             }
-            fbox(det, R0, fi, Lf * 0.5 - 2.4, Lf * 0.5 + 2.4, 0, 2.2, y0 + 3.4, y0 + 3.6, dark);
+            if (!(myUnits.length && fi === unitFace)) fbox(det, R0, fi, Lf * 0.5 - 2.4, Lf * 0.5 + 2.4, 0, 2.2, y0 + 3.4, y0 + 3.6, dark);
           }
-          ledgeRing(dn, polyOf(top), top[5] + 0.06, 0.06, 0.07, neon, null, -0.02);
-          ledgeRing(dn, P0, y0 + 4.95, 0.08, 0.07, neon, faces.length ? faces : null);
-          if (r0 > 0.3) {
+          if (neonFin) ledgeRing(dn, polyOf(top), top[5] + 0.06, 0.06, 0.07, neon, null, -0.02);
+          if (neonFull) ledgeRing(dn, P0, y0 + 4.95, 0.08, 0.07, neon, faces.length ? faces : null);
+          if (neonFull && r0 > 0.3) {
             for (const r of P0.runs) {
               if (r.side >= 0 || !r.c) continue;
               const mid = P0.pts[r.a + Math.floor((r.b - r.a) / 2)];
@@ -4646,7 +4638,7 @@ function buildBuildings(scene, blocks, world) {
             ledgeRing(dg, P2, t[5] + 0.12, 0.1, 0.1, C3("#fff1d0"), null, 0.5);
           }
         }
-        if (A.led && !round) {
+        if (ledOn && !round) {
           for (const t of tiers) {
             const P2 = polyOf(t), rr = t[6] || 0, tt = t === top ? crownTop : t[5];
             if (rr > 0.3) {
@@ -4756,7 +4748,8 @@ function buildBuildings(scene, blocks, world) {
             sz = nz > 0 ? z1 + 0.12 : z0 - 0.12;
             sx = (x0 + x1) / 2 + along;
           }
-          signs.push({ x: sx, y: y0 + 4.05 + sh / 2, z: sz, nx, nz, w: sw, h: sh, idx: Math.floor(rnd() * 32) });
+          const sIdx = Math.floor(rnd() * 32);
+          if (fr01(sx * 0.731 + sz * 0.397) < 0.45) signs.push({ x: sx, y: y0 + 4.05 + sh / 2, z: sz, nx, nz, w: sw, h: sh, idx: sIdx });
         }
         if (style === STYLE.DECO && h > 16 && fronts.length && rnd() < 0.7) {
           const [nx, nz] = fronts[0];
@@ -4768,7 +4761,7 @@ function buildBuildings(scene, blocks, world) {
             sz = nz > 0 ? z1 + 0.9 : z0 - 0.9;
             sx = x0 + 2 + cr;
           }
-          signs.push({ x: sx, y: y0 + 9, z: sz, nx, nz, w: 1.4, h: 6.5, idx: 0, blade: true });
+          if (fr01(seed * 17.9 + 0.3) < 0.5) signs.push({ x: sx, y: y0 + 9, z: sz, nx, nz, w: 1.4, h: 6.5, idx: 36, blade: true });
         }
       }
       for (let ti = 0; ti < tiers.length; ti++) {
@@ -4816,7 +4809,7 @@ function buildBuildings(scene, blocks, world) {
       for (const un of myUnits) {
         un.top = { x0: top[0], z0: top[1], x1: top[2], z1: top[3], y: topY2 };
       }
-      list.push({ x0, z0, x1, z1, h: topY2, style, block: b, units: myUnits, arch, cr, led: !!A.led });
+      list.push({ x0, z0, x1, z1, h: topY2, style, block: b, units: myUnits, arch, cr, led: ledOn });
     }
   }
   const detMat = atmoMat(new THREE6.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.08 }), "bldDetail");
@@ -4900,91 +4893,184 @@ function rrect(g, x, y, w, h, r) {
 var FONT_KO = '"Black Han Sans", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
 var FONT_DISP = '"Big Shoulders Display", "Arial Narrow", Impact, sans-serif';
 var SIGN_TEXTS = [
-  "HOTEL",
-  "MOTEL",
-  "BAR",
-  "PIZZA",
-  "TACOS",
-  "SUSHI",
-  "CAFE",
-  "24/7",
-  "LIQUOR",
-  "PAWN",
-  "DINER",
-  "CLUB",
-  "GYM",
-  "LAUNDRY",
-  "BURGERS",
-  "NOODLES",
+  "호텔",
+  "모텔",
+  "바",
+  "피자",
+  "타코",
+  "스시",
+  "카페",
+  "24시",
+  "주류",
+  "전당포",
+  "다이너",
+  "클럽",
+  "헬스장",
+  "빨래방",
+  "버거",
+  "국수",
   "치킨",
   "편의점",
   "노래방",
   "PC방",
   "약국",
   "분식",
-  "OPEN",
-  "SURF SHOP",
-  "ARCADE",
-  "TATTOO",
-  "DONUTS",
-  "VINYL",
-  "BOWLING",
-  "CINEMA",
-  "GELATO",
-  "SALON",
+  "영업중",
+  "서핑숍",
+  "오락실",
+  "타투",
+  "도넛",
+  "레코드",
+  "볼링",
+  "영화관",
+  "젤라토",
+  "미용실",
   "✚ 응급실",
-  "POLICE",
-  "GARAGE",
-  "PIER"
+  "경찰서",
+  "정비소",
+  "부두",
+  "호텔",
+  "모텔"
 ];
 var NEON2 = ["#ff4fa3", "#3ef3ff", "#ffd23f", "#59ff8d", "#ff7a3d", "#b26bff", "#ff4545", "#fff2d6"];
 var SIGN_COLS = 4;
-var SIGN_ROWS = 9;
+var SIGN_ROWS = 10;
 var SIGN_SPECIAL = { hospital: 32, police: 33 };
+var SIGN_NEON = /* @__PURE__ */ new Set([0, 1, 2, 10, 11, 18, 19, 22, 24, 25, 28, 29, 36, 37]);
+var BOX = [
+  ["#f6f4ee", "#d7372b"],
+  ["#f6f4ee", "#1f5fae"],
+  ["#f6f4ee", "#1d8a4e"],
+  ["#fff3d6", "#9c3f17"],
+  ["#1e2a38", "#ffffff"],
+  ["#c8281e", "#fff6e0"],
+  ["#163d6b", "#ffe08a"],
+  ["#f2f6f8", "#222831"],
+  ["#ffd23f", "#1a1a1a"]
+];
+function drawSign(g, x, y, cw, ch, text, style, fg, bg) {
+  const ko = /[가-힣]/.test(text);
+  const fam = ko ? FONT_KO : FONT_DISP, wt = ko ? "" : "800 ";
+  const fit = (size, maxW) => {
+    g.font = `${wt}${size}px ${fam}`;
+    while (g.measureText(text).width > maxW && size > 12) {
+      size -= 2;
+      g.font = `${wt}${size}px ${fam}`;
+    }
+  };
+  const pad = Math.round(ch * 0.07), r = Math.round(ch * 0.12);
+  const tx = x + cw / 2, ty = y + ch / 2 + ch * 0.03;
+  g.save();
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  if (style === "neon") {
+    rrect(g, x + pad, y + pad, cw - 2 * pad, ch - 2 * pad, r);
+    g.fillStyle = "#0d0810";
+    g.fill();
+    g.lineWidth = Math.max(2, ch * 0.035);
+    g.strokeStyle = fg;
+    g.globalAlpha = 0.55;
+    g.stroke();
+    g.globalAlpha = 1;
+    fit(Math.round(ch * (ko ? 0.58 : 0.67)), cw - ch * 0.55);
+    g.shadowColor = fg;
+    g.shadowBlur = ch * 0.2;
+    g.fillStyle = fg;
+    g.fillText(text, tx, ty);
+    g.shadowBlur = ch * 0.06;
+    g.fillStyle = "#ffffff";
+    g.globalAlpha = 0.8;
+    g.fillText(text, tx, ty);
+  } else if (style === "box") {
+    rrect(g, x + pad, y + pad, cw - 2 * pad, ch - 2 * pad, r * 0.6);
+    g.fillStyle = "#2a2b2e";
+    g.fill();
+    const ip = pad + Math.max(3, ch * 0.06);
+    rrect(g, x + ip, y + ip, cw - 2 * ip, ch - 2 * ip, r * 0.4);
+    g.fillStyle = bg;
+    g.fill();
+    const gr = g.createLinearGradient(0, y + ip, 0, y + ch - ip);
+    gr.addColorStop(0, "rgba(0,0,0,0.12)");
+    gr.addColorStop(0.5, "rgba(255,255,255,0.08)");
+    gr.addColorStop(1, "rgba(0,0,0,0.16)");
+    g.fillStyle = gr;
+    g.fill();
+    fit(Math.round(ch * (ko ? 0.52 : 0.6)), cw - ch * 0.6);
+    g.fillStyle = fg;
+    g.fillText(text, tx, ty);
+  } else {
+    g.fillStyle = bg;
+    g.fillRect(x + pad * 0.5, y + pad, cw - pad, ch - 2 * pad);
+    g.strokeStyle = "rgba(0,0,0,0.35)";
+    g.lineWidth = Math.max(2, ch * 0.03);
+    g.strokeRect(x + pad * 0.5, y + pad, cw - pad, ch - 2 * pad);
+    fit(Math.round(ch * (ko ? 0.5 : 0.58)), cw - ch * 0.7);
+    g.fillStyle = "rgba(0,0,0,0.45)";
+    g.fillText(text, tx + ch * 0.025, ty + ch * 0.035);
+    g.fillStyle = fg;
+    g.fillText(text, tx, ty);
+  }
+  g.restore();
+}
+function drawBlade(g, x, y, cw, ch, text, fg) {
+  const sy = [...text];
+  g.save();
+  rrect(g, x + 6, y + 6, cw - 12, ch - 12, 16);
+  g.fillStyle = "#0d0810";
+  g.fill();
+  g.lineWidth = 4;
+  g.strokeStyle = fg;
+  g.globalAlpha = 0.55;
+  g.stroke();
+  g.globalAlpha = 1;
+  const step = (cw - 40) / sy.length, size = Math.round(Math.min(ch * 0.66, step * 0.86));
+  g.font = `${size}px ${FONT_KO}`;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  sy.forEach((s, k) => {
+    g.save();
+    g.translate(x + cw - 20 - step * (k + 0.5), y + ch / 2);
+    g.rotate(-Math.PI / 2);
+    g.shadowColor = fg;
+    g.shadowBlur = 22;
+    g.fillStyle = fg;
+    g.fillText(s, 0, 0);
+    g.shadowBlur = 6;
+    g.fillStyle = "#ffffff";
+    g.globalAlpha = 0.8;
+    g.fillText(s, 0, 0);
+    g.restore();
+  });
+  g.restore();
+}
 function makeSignAtlas() {
-  const W3 = 2048, H = 1152, cw = W3 / SIGN_COLS, ch = H / SIGN_ROWS;
+  const W3 = 2048, H = 128 * SIGN_ROWS, cw = W3 / SIGN_COLS, ch = H / SIGN_ROWS;
   const [c, g] = canvas(W3, H);
   g.fillStyle = "#000";
   g.fillRect(0, 0, W3, H);
   const rnd = mulberry32(77);
   SIGN_TEXTS.forEach((text, i) => {
     const x = i % SIGN_COLS * cw, y = Math.floor(i / SIGN_COLS) * ch;
-    const color = i === 32 ? "#ff4545" : i === 33 ? "#4a8dff" : NEON2[i % NEON2.length];
-    g.save();
-    rrect(g, x + 6, y + 8, cw - 12, ch - 16, 18);
-    g.fillStyle = "#0d0810";
-    g.fill();
-    g.lineWidth = 5;
-    g.strokeStyle = color;
-    g.globalAlpha = 0.55;
-    g.stroke();
-    g.globalAlpha = 1;
-    const ko = /[가-힣]/.test(text);
-    let size = ko ? 74 : 86;
-    g.font = `${ko ? "" : "800 "}${size}px ${ko ? FONT_KO : FONT_DISP}`;
-    while (g.measureText(text).width > cw - 70 && size > 30) {
-      size -= 4;
-      g.font = `${ko ? "" : "800 "}${size}px ${ko ? FONT_KO : FONT_DISP}`;
+    if (i >= 36) {
+      drawBlade(g, x, y, cw, ch, text, NEON2[i * 3 % NEON2.length]);
+      return;
     }
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.shadowColor = color;
-    g.shadowBlur = 26;
-    g.fillStyle = color;
-    g.fillText(text, x + cw / 2, y + ch / 2 + 4);
-    g.shadowBlur = 8;
-    g.fillStyle = "#ffffff";
-    g.globalAlpha = 0.8;
-    g.fillText(text, x + cw / 2, y + ch / 2 + 4);
-    g.restore();
-    if (rnd() < 0.3) {
-      g.fillStyle = color;
-      g.beginPath();
-      g.arc(x + 34, y + ch / 2, 7, 0, Math.PI * 2);
-      g.fill();
+    if (SIGN_NEON.has(i)) {
+      drawSign(g, x, y, cw, ch, text, "neon", NEON2[i % NEON2.length]);
+      return;
     }
+    const [bg, fg] = i === 32 ? ["#f6f4ee", "#d7262b"] : i === 33 ? ["#1d4f9c", "#ffffff"] : BOX[Math.floor(rnd() * BOX.length)];
+    drawSign(g, x, y, cw, ch, text, "box", fg, bg);
   });
   return tex(c);
+}
+var GLOW = { neon: [1.8, 0.33], box: [0.85, 0.35], letters: [0.16, 0] };
+function signMaterial(map, key = "sign") {
+  return atmoMat(new THREE7.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0 }), key, (sh) => {
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aGlow;\nvarying vec2 vGlow;\nvarying vec3 vSgWP;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvGlow = aGlow;\nvSgWP = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uNight;\nvarying vec2 vGlow;\nvarying vec3 vSgWP;\n" + GLSL_LAMPS).replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+        totalEmissiveRadiance += diffuseColor.rgb * (vGlow.x * mix(vGlow.y, 1.0, smoothstep(0.05, 0.5, uNight)) + min(streetLight(vSgWP), vec3(1.2)) * 0.25);`);
+  });
 }
 var ADS = [
   { bg: ["#ff5f6d", "#ffc371"], title: "SOLARA COLA", sub: "Taste the Sun", fg: "#2a0a12" },
@@ -5874,12 +5960,13 @@ var Props = class {
       }
     }
     const atlas = makeSignAtlas();
-    const pos = [], uv = [], idx = [];
+    const pos = [], uv = [], idx = [], glow2 = [];
     for (const s of signs) {
       const col = s.idx % SIGN_COLS, row = Math.floor(s.idx / SIGN_COLS);
       const u0 = col / SIGN_COLS, u1 = (col + 1) / SIGN_COLS;
       const v1 = 1 - row / SIGN_ROWS, v0 = 1 - (row + 1) / SIGN_ROWS;
       const hw = s.w / 2, hh = s.h / 2;
+      const gl = s.blade || SIGN_NEON.has(s.idx) ? GLOW.neon : GLOW.box;
       if (s.blade) {
         const bnx = s.nz, bnz = -s.nx;
         const rx2 = -s.nx, rz2 = -s.nz;
@@ -5889,6 +5976,7 @@ var Props = class {
           const base2 = pos.length / 3;
           pos.push(...P3(-hw, -hh), ...P3(hw, -hh), ...P3(hw, hh), ...P3(-hw, hh));
           uv.push(u1, v0, u1, v1, u0, v1, u0, v0);
+          for (let q = 0; q < 4; q++) glow2.push(gl[0], gl[1]);
           idx.push(base2, base2 + 1, base2 + 2, base2, base2 + 2, base2 + 3);
         }
         continue;
@@ -5898,14 +5986,17 @@ var Props = class {
       const P2 = (a, b) => [s.x + rx * a, s.y + b, s.z + rz * a];
       pos.push(...P2(-hw, -hh), ...P2(hw, -hh), ...P2(hw, hh), ...P2(-hw, hh));
       uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
+      for (let q = 0; q < 4; q++) glow2.push(gl[0], gl[1]);
       idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
     const g = new THREE8.BufferGeometry();
     g.setAttribute("position", new THREE8.Float32BufferAttribute(pos, 3));
     g.setAttribute("uv", new THREE8.Float32BufferAttribute(uv, 2));
+    g.setAttribute("aGlow", new THREE8.Float32BufferAttribute(glow2, 2));
     g.setIndex(idx);
+    g.computeVertexNormals();
     g.computeBoundingSphere();
-    this.signMat = atmoMat(new THREE8.MeshBasicMaterial({ map: atlas, color: 16777215 }));
+    this.signMat = signMaterial(atlas, "propSign");
     const mesh = new THREE8.Mesh(g, this.signMat);
     mesh.matrixAutoUpdate = false;
     scene.add(mesh);
@@ -6023,7 +6114,6 @@ var Props = class {
     this.bulbMat.color.setRGB(on ? 7 * night + 0.6 : 0.55, on ? 4.6 * night + 0.55 : 0.55, on ? 2.4 * night + 0.5 : 0.52);
     if (this.cones) for (const m of this.cones.meshes) m.visible = on;
     const ni = ATMO.uNight.value;
-    if (this.signMat) this.signMat.color.setScalar(0.85 + ni * 4.2);
     if (this.adMat) this.adMat.emissiveIntensity = ni * 1.4;
     for (let i = this.debris.length - 1; i >= 0; i--) {
       const d = this.debris[i];
@@ -15056,36 +15146,43 @@ function animLights(u, t) {
     LC[s.i].set(_c2.r * I, _c2.g * I, _c2.b * I, s.down);
   }
 }
-function signAtlas(kinds) {
-  const cols = 4, rows = Math.ceil(kinds.length / cols);
-  const cw = 512, ch = 160;
+var SIGN_LOOK = {
+  bar: ["neon"],
+  club: ["neon"],
+  arcade: ["neon"],
+  tattoo: ["neon"],
+  diner: ["neon"],
+  hotel: ["neon"],
+  store: ["box", "#f6f4ee", "#d7372b"],
+  liquor: ["box", "#2b1d14", "#ffcf7a"],
+  pharmacy: ["box", "#f4fbf6", "#14935a"],
+  electronics: ["box", "#14304f", "#ffffff"],
+  laundry: ["box", "#e9f7ff", "#1673b8"],
+  gym: ["box", "#1a1a1a", "#ff4d4d"],
+  bank: ["box", "#f5f3ec", "#123a6b"],
+  pizza: ["box", "#c8281e", "#fff6e0"],
+  cafe: ["letters", "#3a2a20", "#f3e3c3"],
+  restaurant: ["letters", "#1e1e22", "#d9b25f"],
+  clothes: ["letters", "#efe9e1", "#151515"],
+  barber: ["letters", "#14213d", "#ffffff"],
+  surf: ["letters", "#0e7c86", "#ffffff"],
+  office: ["letters", "#2a2c30", "#d0d4d8"],
+  apartment: ["letters", "#2a2c30", "#c9a46a"],
+  vacant: ["letters", "#d8d8d4", "#444444"]
+};
+var signLook = (kind) => SIGN_LOOK[kind] || ["letters", "#2a2c30", "#e8e8e8"];
+function signAtlas(entries) {
+  const cols = 4, rows = Math.ceil(entries.length / cols);
+  const cw = 512, ch = 76;
   const cv = document.createElement("canvas");
   cv.width = cw * cols;
   cv.height = ch * rows;
   const g = cv.getContext("2d");
-  kinds.forEach((kd, i) => {
-    const x = i % cols * cw, y = Math.floor(i / cols) * ch, K2 = KINDS[kd];
-    g.fillStyle = "#0b0a10";
-    g.fillRect(x, y, cw, ch);
-    g.strokeStyle = K2.color;
-    g.globalAlpha = 0.55;
-    g.lineWidth = 5;
-    g.strokeRect(x + 8, y + 8, cw - 16, ch - 16);
-    g.globalAlpha = 1;
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    const word = K2.sign;
-    g.font = `700 ${word.length > 9 ? 70 : 96}px "Big Shoulders Display", "Black Han Sans", sans-serif`;
-    g.shadowColor = K2.color;
-    g.shadowBlur = 26;
-    g.fillStyle = K2.color;
-    g.fillText(word, x + cw / 2, y + ch / 2 + 4);
-    g.shadowBlur = 6;
-    g.fillStyle = "#ffffff";
-    g.globalAlpha = 0.85;
-    g.fillText(word, x + cw / 2, y + ch / 2 + 4);
-    g.globalAlpha = 1;
-    g.shadowBlur = 0;
+  g.fillStyle = "#0b0a10";
+  g.fillRect(0, 0, cv.width, cv.height);
+  entries.forEach((e, i) => {
+    const L4 = signLook(e.kind);
+    drawSign(g, i % cols * cw, Math.floor(i / cols) * ch, cw, ch, e.name, L4[0], L4[0] === "neon" ? KINDS[e.kind].color : L4[2], L4[1]);
   });
   const t = new THREE16.CanvasTexture(cv);
   t.colorSpace = THREE16.SRGBColorSpace;
@@ -15142,12 +15239,19 @@ var Units = class {
   }
   // neon signs, awnings and rooftop elevator huts for all units (static, merged)
   buildStatic(scene) {
-    const kinds = Object.keys(KINDS);
-    const atlas = signAtlas(kinds);
-    const sp = [], su = [], si = [];
+    const entries = [], entryOf = /* @__PURE__ */ new Map();
+    for (const u of this.units) {
+      const key = u.kind + "|" + u.name;
+      if (!entryOf.has(key)) {
+        entryOf.set(key, entries.length);
+        entries.push({ kind: u.kind, name: u.name });
+      }
+    }
+    const atlas = signAtlas(entries);
+    const sp = [], su = [], si = [], sgl = [];
     const aw = new Buf(), hut = new Buf();
     for (const u of this.units) {
-      const ki = kinds.indexOf(u.kind);
+      const ki = entryOf.get(u.kind + "|" + u.name);
       const F = u.F;
       const sw = Math.min(u.uw - 1.2, 6.5), sh = 0.95, y0 = CURB_H + 3.52, y1 = y0 + sh;
       const off = -0.07;
@@ -15159,6 +15263,8 @@ var Units = class {
       const u0 = cu / atlas.cols, u1 = (cu + 1) / atlas.cols, v1 = 1 - cr / atlas.rows, v0 = 1 - (cr + 1) / atlas.rows;
       su.push(u0, v0, u1, v0, u1, v1, u0, v1);
       si.push(b, b + 1, b + 2, b, b + 2, b + 3);
+      const gl = GLOW[signLook(u.kind)[0]];
+      for (let q = 0; q < 4; q++) sgl.push(gl[0], gl[1]);
       const K2 = KINDS[u.kind];
       if (K2.awning) {
         const c1 = rgb(K2.awning[0]), c2 = rgb(K2.awning[1]);
@@ -15190,7 +15296,8 @@ var Units = class {
     sg.setAttribute("uv", new THREE16.Float32BufferAttribute(su, 2));
     sg.setIndex(si);
     sg.computeVertexNormals();
-    const signs = new THREE16.Mesh(sg, atmoMat(new THREE16.MeshBasicMaterial({ map: atlas.tex }), "unitSign"));
+    sg.setAttribute("aGlow", new THREE16.Float32BufferAttribute(sgl, 2));
+    const signs = new THREE16.Mesh(sg, signMaterial(atlas.tex, "unitSign"));
     signs.matrixAutoUpdate = false;
     scene.add(signs);
     for (const [buf, name, mat] of [[aw, "awn", new THREE16.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })], [hut, "hut", new THREE16.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 })]]) {

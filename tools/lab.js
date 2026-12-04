@@ -61,6 +61,53 @@ window.camLab = async (shots, name, cols = 3, W = 480, H = 300) => {
   return name;
 };
 
+// interiorLab: shots inside the ground-floor units (world/units.js) through the photo-mode camera.
+// shots: [{ label, kind, n (the n-th unit of that kind, default 0), cam: [a, d, y], look: [a, d, y], hour, rain, fov,
+// stand: [a, d] (where the player waits, default the back corner) }]. a runs along the storefront (the door side is
+// doorA), d inward from the glass, y up from the floor. 'door' / 'back' in cam or look use the unit's own door / back.
+window.interiorLab = async (shots, name, opt = {}) => {
+  const G = window.__G, r = G.renderer.r, P = G.player, ph = G.photo, U = G.world.units;
+  const cols = opt.cols || 3, W = opt.W || 480, H = opt.H || 300;
+  r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
+  const rows = Math.ceil(shots.length / cols);
+  const c = document.createElement('canvas'); c.width = cols * W; c.height = rows * H;
+  const g = c.getContext('2d');
+  const W0 = r.domElement.width, H0 = r.domElement.height, log = [];
+  for (let k = 0; k < shots.length; k++) {
+    const s = shots[k];
+    const list = U.units.filter((u) => u.kind === s.kind);
+    const u = list[(s.n || 0) % Math.max(1, list.length)];
+    if (!u) { log.push(s.label + ': no ' + s.kind); continue; }
+    if (ph.on) ph.exit();
+    if (P.vehicle && P.exitVehicle) P.exitVehicle(true);
+    G.atmos.setHour(s.hour !== undefined ? s.hour : 13); G.atmos.timeFrozen = true;
+    if (G.atmos.setWeather) G.atmos.setWeather(s.rain ? 'rain' : 'clear', true);
+    const st = s.stand || [u.doorA > 0 ? -u.uw / 2 + 0.8 : u.uw / 2 - 0.8, u.ud - 1.0];
+    const [sx, sz] = u.P(st[0], st[1]);
+    P.pos.x = sx; P.pos.z = sz; if (P.vel) P.vel.set(0, 0, 0);
+    for (let i = 0; i < 70; i++) window.__frame();
+    const loc = (v) => { const a = v[0] === 'door' ? u.doorA : v[0], d = v[1] === 'back' ? u.ud - 0.6 : v[1]; const [x, z] = u.P(a, d); return [x, 0.12 + (v[2] ?? 1.6), z]; };
+    const cp = loc(s.cam || ['door', 0.7, 1.65]), lp = loc(s.look || [0, 'back', 1.4]);
+    ph.enter();
+    ph.pos.set(cp[0], cp[1], cp[2]); ph.anchor.set(cp[0], cp[1], cp[2]);
+    const dx = lp[0] - cp[0], dy = lp[1] - cp[1], dz = lp[2] - cp[2];
+    ph.yaw = Math.atan2(-dx, -dz); ph.pitch = Math.atan2(dy, Math.hypot(dx, dz)); ph.roll = 0; ph.fov = s.fov || 62;
+    if (opt.hidePlayer !== false) P.human.root.visible = false;
+    for (let i = 0; i < 12; i++) window.__frame();
+    const t0 = performance.now(); window.__frame(); const ms = performance.now() - t0;
+    const inf = r.info.render;
+    log.push(`${s.label}: ${u.kind} '${u.name}' ${u.uw.toFixed(1)}x${u.ud.toFixed(1)} calls ${inf.calls} tris ${(inf.triangles / 1e6).toFixed(2)}M frame ${ms.toFixed(1)}ms`);
+    g.drawImage(r.domElement, 0, 0, W0, H0, (k % cols) * W, Math.floor(k / cols) * H, W, H);
+    g.fillStyle = '#000a'; g.fillRect((k % cols) * W, Math.floor(k / cols) * H, W, 22);
+    g.fillStyle = '#fff'; g.font = 'bold 14px sans-serif'; g.fillText(s.label, (k % cols) * W + 8, Math.floor(k / cols) * H + 16);
+    P.human.root.visible = true;
+  }
+  if (ph.on) ph.exit();
+  G.atmos.timeFrozen = false;
+  await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', opt.q || 0.86) });
+  return log;
+};
+
 // poses: [label, Pm, prep(h, P), steps, view ('side'|'front'|'back'|'diag'), dist, who (actor, default player)]
 window.poseLab = async (poses, name, cols = 4, W = 400, H = 380) => {
   const G = window.__G, R = G.renderer, r = R.r, cam = G.camera;

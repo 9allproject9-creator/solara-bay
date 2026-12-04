@@ -311,8 +311,9 @@ export class Interiors {
       const target = near ? 1 : 0;
       if (Math.abs(sh.doorOpen - target) > 0.001) { sh.doorOpen = clamp(sh.doorOpen + Math.sign(target - sh.doorOpen) * dt * 2.2, 0, 1); this.placeDoors(sh); }
     }
-    // interior light follows the nearest shop
-    if (s && d < 40) {
+    // interior light follows the nearest of the old shops (the ground-floor units light themselves in their own
+    // shader: this lamp under their ceiling burnt a white blotch into it and lit the street round them)
+    if (s && d < 40 && !s.isUnit) {
       this.light.position.set(s.center.x, s.center.y, s.center.z);
       // (softer at night: the shop light used to burn the nearest reveal and shop front white)
       this.light.intensity = G.atmos && G.atmos.night > 0.5 ? 4.5 : 7;

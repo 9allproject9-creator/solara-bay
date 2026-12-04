@@ -13,6 +13,7 @@ import { KINDS } from './unitkinds.js';
 import { drawSign, signMaterial, GLOW } from './textures.js';
 import { mulberry32 } from '../core/math.js';
 import { Ped } from '../ai/peds.js';
+import { InteriorArt } from './interiorart.js';
 
 const HC = 4.15;            // interior ceiling height
 const BUILD_R = 62, DROP_R = 95, MAX_ACTIVE = 12, PEOPLE_R = 36;
@@ -53,17 +54,173 @@ class Buf {
       }
     }
   }
-  pack() { return { p: new Float32Array(this.p), n: new Float32Array(this.n), c: new Float32Array(this.c), t: new Float32Array(this.t), i: this.i.length > 65000 ? new Uint32Array(this.i) : new Uint32Array(this.i) }; }
+  // a quad with its own normal at each corner (curved surfaces shade smoothly)
+  quadN(v0, v1, v2, v3, n0, n1, n2, n3, c, pat, sc) {
+    const b = this.p.length / 3;
+    this.p.push(...v0, ...v1, ...v2, ...v3);
+    this.n.push(...n0, ...n1, ...n2, ...n3);
+    for (let k = 0; k < 4; k++) { this.c.push(c[0], c[1], c[2]); this.t.push(pat, sc); }
+    this.i.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
+  // oriented box: centre o, unit axes u, v (world; w = u x v), half sizes hu, hv, hw
+  obox(o, u, v, hu, hv, hw, c, pat = 0, sc = 1) {
+    const w = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const C = (su, sv, sw) => [o[0] + u[0] * su * hu + v[0] * sv * hv + w[0] * sw * hw, o[1] + u[1] * su * hu + v[1] * sv * hv + w[1] * sw * hw, o[2] + u[2] * su * hu + v[2] * sv * hv + w[2] * sw * hw];
+    const ng = (q) => [-q[0], -q[1], -q[2]];
+    this.quad(C(1, -1, 1), C(1, -1, -1), C(1, 1, -1), C(1, 1, 1), u, c, pat, sc);
+    this.quad(C(-1, -1, -1), C(-1, -1, 1), C(-1, 1, 1), C(-1, 1, -1), ng(u), c, pat, sc);
+    this.quad(C(-1, -1, 1), C(1, -1, 1), C(1, 1, 1), C(-1, 1, 1), w, c, pat, sc);
+    this.quad(C(1, -1, -1), C(-1, -1, -1), C(-1, 1, -1), C(1, 1, -1), ng(w), c, pat, sc);
+    this.quad(C(-1, 1, 1), C(1, 1, 1), C(1, 1, -1), C(-1, 1, -1), v, c, pat, sc);
+    this.quad(C(-1, -1, -1), C(1, -1, -1), C(1, -1, 1), C(-1, -1, 1), ng(v), c, pat, sc);
+  }
+  // surface of revolution round the vertical axis at (x, z): prof = [[r, y], ...] from the bottom up (world y),
+  // smooth normals; a lid on top (and the bottom with bot) where the profile ends off the axis. A profile that comes
+  // back down inside itself makes an open vessel (cup, vase, lampshade): its inner face looks inward.
+  lathe(x, z, prof, seg, c, pat = 0, sc = 1, top = true, bot = false) {
+    const n = prof.length, pn = [];
+    for (let j = 0; j < n; j++) {
+      const p0 = prof[Math.max(0, j - 1)], p1 = prof[Math.min(n - 1, j + 1)];
+      const dr = p1[0] - p0[0], dy = p1[1] - p0[1], L = Math.hypot(dr, dy) || 1;
+      pn.push([dy / L, -dr / L]);
+    }
+    for (let k = 0; k < seg; k++) {
+      const a0 = (k / seg) * Math.PI * 2, a1 = ((k + 1) / seg) * Math.PI * 2;
+      const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+      for (let j = 0; j < n - 1; j++) {
+        const [r0, y0] = prof[j], [r1, y1] = prof[j + 1];
+        if (r0 < 1e-4 && r1 < 1e-4) continue;
+        const N0 = pn[j], N1 = pn[j + 1];
+        this.quadN([x + c1 * r0, y0, z + s1 * r0], [x + c0 * r0, y0, z + s0 * r0], [x + c0 * r1, y1, z + s0 * r1], [x + c1 * r1, y1, z + s1 * r1],
+          [c1 * N0[0], N0[1], s1 * N0[0]], [c0 * N0[0], N0[1], s0 * N0[0]], [c0 * N1[0], N1[1], s0 * N1[0]], [c1 * N1[0], N1[1], s1 * N1[0]], c, pat, sc);
+      }
+      const [rt, yt] = prof[n - 1];
+      if (top && rt > 1e-4) {
+        const b = this.p.length / 3;
+        this.p.push(x, yt, z, x + c1 * rt, yt, z + s1 * rt, x + c0 * rt, yt, z + s0 * rt);
+        for (let q = 0; q < 3; q++) { this.n.push(0, 1, 0); this.c.push(c[0], c[1], c[2]); this.t.push(pat, sc); }
+        this.i.push(b, b + 1, b + 2);
+      }
+      const [rb, yb] = prof[0];
+      if (bot && rb > 1e-4) {
+        const b = this.p.length / 3;
+        this.p.push(x, yb, z, x + c0 * rb, yb, z + s0 * rb, x + c1 * rb, yb, z + s1 * rb);
+        for (let q = 0; q < 3; q++) { this.n.push(0, -1, 0); this.c.push(c[0], c[1], c[2]); this.t.push(pat, sc); }
+        this.i.push(b, b + 1, b + 2);
+      }
+    }
+  }
+  tri(v0, v1, v2, n, c, pat = 0, sc = 1) {
+    const b = this.p.length / 3;
+    this.p.push(...v0, ...v1, ...v2);
+    for (let k = 0; k < 3; k++) { this.n.push(n[0], n[1], n[2]); this.c.push(c[0], c[1], c[2]); this.t.push(pat, sc); }
+    this.i.push(b, b + 1, b + 2);
+  }
+  pack() { return { p: new Float32Array(this.p), n: new Float32Array(this.n), c: new Float32Array(this.c), t: new Float32Array(this.t), i: new Uint32Array(this.i) }; }
+}
+// textured quads (printed / painted / lit pictures from the interior art atlas): position, normal, tint, uv
+class TBuf {
+  constructor() { this.p = []; this.n = []; this.c = []; this.uv = []; this.i = []; }
+  // corners counter-clockwise seen from the front: bottom-left, bottom-right, top-right, top-left; uvr [u0, v0, u1, v1]
+  quad(v0, v1, v2, v3, n, uvr, c) {
+    const b = this.p.length / 3;
+    this.p.push(...v0, ...v1, ...v2, ...v3);
+    for (let k = 0; k < 4; k++) { this.n.push(n[0], n[1], n[2]); this.c.push(c[0], c[1], c[2]); }
+    this.uv.push(uvr[0], uvr[1], uvr[2], uvr[1], uvr[2], uvr[3], uvr[0], uvr[3]);
+    this.i.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
+  pack() { return { p: new Float32Array(this.p), n: new Float32Array(this.n), c: new Float32Array(this.c), uv: new Float32Array(this.uv), i: new Uint32Array(this.i) }; }
+}
+// ambient occlusion: soft dark patches multiplied over what is already drawn (contact shadows under furniture, the
+// darkening into the room's corners); a = how dark at each corner
+class ABuf {
+  constructor() { this.p = []; this.a = []; this.i = []; }
+  quad(v0, v1, v2, v3, a0, a1, a2, a3) {
+    const b = this.p.length / 3;
+    this.p.push(...v0, ...v1, ...v2, ...v3);
+    this.a.push(a0, a1, a2, a3);
+    this.i.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
+  pack() { return { p: new Float32Array(this.p), a: new Float32Array(this.a), i: new Uint32Array(this.i) }; }
 }
 
 // unit-local builder: a runs along the storefront, d inward, y up from the floor
 class Kit {
-  constructor(u) {
+  constructor(u, art) {
     this.u = u;
-    this.L = { solid: new Buf(), glow: new Buf(), glass: new Buf(), metal: new Buf() };
+    this.art = art;
+    this.L = { solid: new Buf(), glow: new Buf(), glass: new Buf(), metal: new Buf(), decal: new TBuf(), glowTex: new TBuf(), ao: new ABuf() };
     this.cols = [];
     this.lights = [];
+    this.rugs = [];
+    this.taken = [];   // floor spots claimed by things without a collision box (wall art below, standing signs)
+    this.ceilUsed = []; this.wallUsed = [];
     this.rnd = mulberry32(u.seed);
+  }
+  // local point / direction -> world (a along the storefront, d inward, y up from the floor)
+  W(a, d, y) { const [x, z] = this.P(a, d); return [x, CURB_H + y, z]; }
+  V(da, dd, dy) { const F = this.u.F; return [F.rx * da + F.ix * dd, dy, F.rz * da + F.iz * dd]; }
+  // a textured rectangle centred on (a, d, y), w x h, facing n with its top towards up (local [da, dd, dy] unit
+  // vectors). cell: an atlas cell name (+ variant i) or a uv rect. layer 'decal' (lit by the shop) or 'glowTex' (lit
+  // from inside: screens, light boxes, exit signs); tint multiplies it (above 1 on glowTex = brighter than white)
+  decal(cell, i, a, d, y, w, h, n, up = [0, 0, 1], opt = {}) {
+    const uvr = typeof cell === 'string' ? this.art.uv(cell, i) : cell;
+    const N = this.V(n[0], n[1], n[2]), U = this.V(up[0], up[1], up[2]);
+    const R = [U[1] * N[2] - U[2] * N[1], U[2] * N[0] - U[0] * N[2], U[0] * N[1] - U[1] * N[0]];
+    const c = this.W(a, d, y), hw = w / 2, hh = h / 2;
+    const Pt = (sr, su) => [c[0] + R[0] * sr * hw + U[0] * su * hh, c[1] + R[1] * sr * hw + U[1] * su * hh, c[2] + R[2] * sr * hw + U[2] * su * hh];
+    const t = opt.tint ? (typeof opt.tint === 'string' ? rgb(opt.tint) : opt.tint) : [1, 1, 1];
+    const k = opt.k || 1;
+    this.L[opt.layer || 'decal'].quad(Pt(-1, -1), Pt(1, -1), Pt(1, 1), Pt(-1, 1), N, uvr, [t[0] * k, t[1] * k, t[2] * k]);
+  }
+  // a picture flat on a wall: 'back' (pos = a), 'right' / 'left' (pos = d), 'front' (the inside of the header over the
+  // glass, pos = a); off = distance out from the wall face
+  onWall(wall, pos, y, w, h, cell, i = 0, opt = {}) {
+    const W2 = this.u.uw / 2, back = this.u.ud - 0.12, off = opt.off ?? 0.012;
+    if (wall !== 'front') this.wallTake(wall, pos - w / 2, pos + w / 2);
+    if (wall === 'back') this.decal(cell, i, pos, back - off, y, w, h, [0, -1, 0], [0, 0, 1], opt);
+    else if (wall === 'right') this.decal(cell, i, W2 - 0.12 - off, pos, y, w, h, [-1, 0, 0], [0, 0, 1], opt);
+    else if (wall === 'left') this.decal(cell, i, -W2 + 0.12 + off, pos, y, w, h, [1, 0, 0], [0, 0, 1], opt);
+    else this.decal(cell, i, pos, 0.3 + off, y, w, h, [0, 1, 0], [0, 0, 1], opt);
+  }
+  // a framed picture / poster: a thin frame box on the wall, the picture just in front of it (fw = frame width,
+  // mat = a pale mount round the picture)
+  framed(wall, pos, y, w, h, cell, i = 0, frame = '#2a2420', fw = 0.04, mat = 0) {
+    const W2 = this.u.uw / 2, back = this.u.ud - 0.12, t = 0.03, ow = w / 2 + fw + mat, oh = h / 2 + fw + mat;
+    if (wall === 'back') this.box(pos - ow, pos + ow, back - t, back, y - oh, y + oh, frame, { noAO: true });
+    else if (wall === 'right') this.box(W2 - 0.12 - t, W2 - 0.12, pos - ow, pos + ow, y - oh, y + oh, frame, { noAO: true });
+    else if (wall === 'left') this.box(-W2 + 0.12, -W2 + 0.12 + t, pos - ow, pos + ow, y - oh, y + oh, frame, { noAO: true });
+    if (mat > 0) this.onWall(wall, pos, y, w + 2 * mat, h + 2 * mat, 'white', 0, { off: t + 0.003, tint: '#f2eee6' });
+    this.onWall(wall, pos, y, w, h, cell, i, { off: t + 0.006 });
+  }
+  // soft contact shadow on the floor round a local footprint: spread s, darkness k
+  shadowRect(a0, a1, d0, d1, s, k, y = null) {
+    if (y === null) { y = 0.026; for (const r of this.rugs) if ((a0 + a1) / 2 > r[0] && (a0 + a1) / 2 < r[1] && (d0 + d1) / 2 > r[2] && (d0 + d1) / 2 < r[3]) y = 0.05; }
+    const A = this.L.ao, Q = (a, d) => this.W(a, d, y);
+    const i0 = Q(a0, d0), i1 = Q(a1, d0), i2 = Q(a1, d1), i3 = Q(a0, d1);
+    const o0 = Q(a0 - s, d0 - s), o1 = Q(a1 + s, d0 - s), o2 = Q(a1 + s, d1 + s), o3 = Q(a0 - s, d1 + s);
+    A.quad(i0, i1, i2, i3, k, k, k, k);
+    A.quad(o0, o1, i1, i0, 0, 0, k, k); A.quad(o1, o2, i2, i1, 0, 0, k, k);
+    A.quad(o2, o3, i3, i2, 0, 0, k, k); A.quad(o3, o0, i0, i3, 0, 0, k, k);
+  }
+  shadowDisc(a, d, r, s, k, y = 0.026) {
+    const A = this.L.ao, n = 12, c = this.W(a, d, y);
+    for (let i = 0; i < n; i++) {
+      const t0 = (i / n) * Math.PI * 2, t1 = ((i + 1) / n) * Math.PI * 2;
+      const p0 = this.W(a + Math.cos(t0) * r, d + Math.sin(t0) * r, y), p1 = this.W(a + Math.cos(t1) * r, d + Math.sin(t1) * r, y);
+      const q0 = this.W(a + Math.cos(t0) * (r + s), d + Math.sin(t0) * (r + s), y), q1 = this.W(a + Math.cos(t1) * (r + s), d + Math.sin(t1) * (r + s), y);
+      A.quad(c, c, p1, p0, k, k, k, k);
+      A.quad(p0, p1, q1, q0, k, k, 0, 0);
+    }
+  }
+  // automatic contact shadow for something standing on the floor
+  autoShadow(a0, a1, d0, d1, y0, y1, opt) {
+    if (opt.noAO || y0 > 0.06 || y1 - y0 < 0.08) return;
+    const lay = opt.layer || 'solid';
+    if (lay !== 'solid' && lay !== 'metal') return;
+    const h = Math.min(y1 - y0, 2), small = Math.max(a1 - a0, d1 - d0) < 0.12;
+    const s = opt.aoS ?? (small ? 0.035 : Math.min(0.26, 0.05 + h * 0.11)), k = (opt.aoK ?? 1) * (small ? 0.3 : Math.min(0.55, 0.26 + h * 0.16));
+    this.shadowRect(a0, a1, d0, d1, s, k);
   }
   // a lamp lighting this unit (its own shader evaluates up to NL of them): I ~ candela, R = reach in metres,
   // down 0 = bare bulb, 1 = shaded downlight, above 1 = a spotlight cone (cos^down) pointing straight down;
@@ -79,12 +236,84 @@ class Kit {
     const k = opt.k || 1;
     this.L[opt.layer || 'solid'].box(r[0], CURB_H + y0, r[1], r[2], CURB_H + y1, r[3], [c[0] * k, c[1] * k, c[2] * k], opt.pat || 0, opt.sc || 1);
     if (opt.col) this.cols.push({ kind: 'box', minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3], minY: -1, maxY: CURB_H + Math.min(y1, 2.4) });
+    this.autoShadow(Math.min(a0, a1), Math.max(a0, a1), Math.min(d0, d1), Math.max(d0, d1), y0, y1, opt);
   }
   cyl(a, d, r, y0, y1, color, opt = {}) {
     const [x, z] = this.P(a, d);
     const c = typeof color === 'string' ? rgb(color) : color;
     this.L[opt.layer || 'solid'].cyl(x, z, r, CURB_H + y0, CURB_H + y1, c, opt.seg || 12, opt.pat || 0, opt.sc || 1, !!opt.bot);
     if (opt.col) this.cols.push({ kind: 'cyl', x, z, r, minY: -1, maxY: CURB_H + y1 });
+    if (!opt.noAO && y0 <= 0.06 && y1 - y0 >= 0.08 && (!opt.layer || opt.layer === 'solid' || opt.layer === 'metal')) {
+      const h = Math.min(y1 - y0, 2);
+      this.shadowDisc(a, d, r, r < 0.08 ? 0.04 : Math.min(0.22, 0.04 + h * 0.1), (opt.aoK ?? 1) * (r < 0.08 ? 0.3 : Math.min(0.5, 0.25 + h * 0.15)));
+    }
+  }
+  // surface of revolution standing at (a, d): prof [[r, y], ...] in metres from the floor (see Buf.lathe)
+  lathe(a, d, prof, color, opt = {}) {
+    const [x, z] = this.P(a, d);
+    const c = typeof color === 'string' ? rgb(color) : color, k = opt.k || 1;
+    this.L[opt.layer || 'solid'].lathe(x, z, prof.map(([r, y]) => [r, CURB_H + y]), opt.seg || 12, [c[0] * k, c[1] * k, c[2] * k], opt.pat || 0, opt.sc || 1, opt.top !== false, !!opt.bot);
+    if (opt.col) { const rm = Math.max(...prof.map((p) => p[0])); this.cols.push({ kind: 'cyl', x, z, r: rm, minY: -1, maxY: CURB_H + prof[prof.length - 1][1] }); }
+    if (opt.ao) this.shadowDisc(a, d, opt.ao[0], opt.ao[1], opt.ao[2]);
+  }
+  // oriented box: centre (a, d, y), u / v as local [da, dd, dy] unit vectors (v roughly up), half sizes
+  obox(a, d, y, u, v, hu, hv, hw, color, opt = {}) {
+    const c = typeof color === 'string' ? rgb(color) : color, k = opt.k || 1;
+    this.L[opt.layer || 'solid'].obox(this.W(a, d, y), this.V(u[0], u[1], u[2]), this.V(v[0], v[1], v[2]), hu, hv, hw, [c[0] * k, c[1] * k, c[2] * k], opt.pat || 0, opt.sc || 1);
+  }
+  // a round tube between two local points [a, d, y] (pipes, rails, rods, legs at an angle); caps with opt.caps
+  tube(p0, p1, r, color, opt = {}) {
+    const c0 = typeof color === 'string' ? rgb(color) : color, kk = opt.k || 1, c = [c0[0] * kk, c0[1] * kk, c0[2] * kk];
+    const A = this.W(p0[0], p0[1], p0[2]), B = this.W(p1[0], p1[1], p1[2]);
+    const t = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], L = Math.hypot(t[0], t[1], t[2]) || 1;
+    t[0] /= L; t[1] /= L; t[2] /= L;
+    const h = Math.abs(t[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    let e1 = [t[1] * h[2] - t[2] * h[1], t[2] * h[0] - t[0] * h[2], t[0] * h[1] - t[1] * h[0]];
+    const l1 = Math.hypot(e1[0], e1[1], e1[2]); e1 = [e1[0] / l1, e1[1] / l1, e1[2] / l1];
+    const e2 = [e1[1] * t[2] - e1[2] * t[1], e1[2] * t[0] - e1[0] * t[2], e1[0] * t[1] - e1[1] * t[0]];
+    const seg = opt.seg || 8, buf = this.L[opt.layer || 'solid'], pat = opt.pat || 0, sc = opt.sc || 1, r1 = opt.r1 ?? r;
+    const N = (q) => [e1[0] * Math.cos(q) + e2[0] * Math.sin(q), e1[1] * Math.cos(q) + e2[1] * Math.sin(q), e1[2] * Math.cos(q) + e2[2] * Math.sin(q)];
+    const at = (P, n, rr) => [P[0] + n[0] * rr, P[1] + n[1] * rr, P[2] + n[2] * rr];
+    for (let i = 0; i < seg; i++) {
+      const n0 = N((i / seg) * Math.PI * 2), n1 = N(((i + 1) / seg) * Math.PI * 2);
+      buf.quadN(at(A, n1, r), at(A, n0, r), at(B, n0, r1), at(B, n1, r1), n1, n0, n0, n1, c, pat, sc);
+      if (opt.caps) {
+        buf.tri(B, at(B, n1, r1), at(B, n0, r1), t, c, pat, sc);
+        buf.tri(A, at(A, n0, r), at(A, n1, r), [-t[0], -t[1], -t[2]], c, pat, sc);
+      }
+    }
+  }
+  // world -> local (a, d)
+  local(x, z) { const F = this.u.F, dx = x - F.ox, dz = z - F.oz; return [dx * F.rx + dz * F.rz, dx * F.ix + dz * F.iz]; }
+  // is this floor rectangle clear of everything built so far that you would bump into?
+  free(a0, a1, d0, d1) {
+    const r = unitAABB(this.u, Math.min(a0, a1), Math.max(a0, a1), Math.min(d0, d1), Math.max(d0, d1));
+    for (const c of this.cols) {
+      if (c.kind === 'cyl') { if (c.x + c.r > r[0] && c.x - c.r < r[2] && c.z + c.r > r[1] && c.z - c.r < r[3]) return false; }
+      else if (c.maxX > r[0] && c.minX < r[2] && c.maxZ > r[1] && c.minZ < r[3]) return false;
+    }
+    for (const f of this.taken) if (f[1] > a0 && f[0] < a1 && f[3] > d0 && f[2] < d1) return false;
+    return true;
+  }
+  take(a0, a1, d0, d1) { this.taken.push([a0, a1, d0, d1]); }
+  // the ceiling: what hangs or sits there already (lights, air-con, ducts)
+  ceilTake(a0, a1, d0, d1) { this.ceilUsed.push([a0, a1, d0, d1]); }
+  ceilBusy(a, d, r) { for (const c of this.ceilUsed) if (a + r > c[0] && a - r < c[1] && d + r > c[2] && d - r < c[3]) return true; return false; }
+  // the walls ('back': pos = a, 'left' / 'right': pos = d): pictures, screens, shelves; anything with a collision box
+  // within 0.7 m of the wall counts too
+  wallTake(wall, p0, p1) { this.wallUsed.push([wall, Math.min(p0, p1), Math.max(p0, p1)]); }
+  wallFree(wall, pos, half) {
+    for (const w of this.wallUsed) if (w[0] === wall && w[2] > pos - half && w[1] < pos + half) return false;
+    const W2 = this.u.uw / 2, back = this.u.ud - 0.12;
+    for (const c of this.cols) {
+      const pts = c.kind === 'cyl' ? [[c.x - c.r, c.z - c.r], [c.x + c.r, c.z + c.r]] : [[c.minX, c.minZ], [c.maxX, c.maxZ]];
+      const l0 = this.local(pts[0][0], pts[0][1]), l1 = this.local(pts[1][0], pts[1][1]);
+      const a0 = Math.min(l0[0], l1[0]), a1 = Math.max(l0[0], l1[0]), d0 = Math.min(l0[1], l1[1]), d1 = Math.max(l0[1], l1[1]);
+      if (wall === 'back' && d1 > back - 0.7 && a1 > pos - half && a0 < pos + half) return false;
+      if (wall === 'left' && a0 < -W2 + 0.82 && d1 > pos - half && d0 < pos + half) return false;
+      if (wall === 'right' && a1 > W2 - 0.82 && d1 > pos - half && d0 < pos + half) return false;
+    }
+    return true;
   }
   pick(arr) { return arr[Math.floor(this.rnd() * arr.length)]; }
   r(a, b) { return a + (b - a) * this.rnd(); }
@@ -168,7 +397,7 @@ function plant(k, a, d, s = 1) {
   k.cyl(a, d, 0.36 * s, 0.45 * s, 1.0 * s, '#2f6b3f', { seg: 8 });
   k.cyl(a, d, 0.26 * s, 1.0 * s, 1.35 * s, '#3c8a50', { seg: 8 });
 }
-function pendant(k, a, d, color = '#ffe7b8', y = 2.9, I = 6, shade = '#2b2c30', cone = 0.8) {
+function pendant(k, a, d, color = '#ffe7b8', y = 2.9, I = 6, shade = '#2b2c30', cone = 1.0) {
   k.box(a - 0.01, a + 0.01, d - 0.01, d + 0.01, y + 0.2, HC, '#222');
   if (shade) {
     k.cyl(a, d, 0.24, y + 0.02, y + 0.22, shade, { seg: 14 });                       // metal shade
@@ -250,31 +479,231 @@ function garment(k, x, d, along, col) {
   B(-0.015, 0.015, -w, w, y0, 1.42, col);                              // body
   if (L < 0.9) B(-0.017, 0.017, -w, w, y0, y0 + 0.05, col, { k: 0.8 }); // hem
 }
-function rug(k, a0, a1, d0, d1, col) { k.box(a0, a1, d0, d1, 0.02, 0.045, col, { pat: 4, sc: 0.5 }); }
+function rug(k, a0, a1, d0, d1, col) { k.box(a0, a1, d0, d1, 0.02, 0.045, col, { pat: 4, sc: 0.5 }); k.rugs.push([a0, a1, d0, d1]); }
 
+// ---------- the room shell and its fittings ----------
+// what each kind's room is made of: ceiling 'grid' (suspended mineral tiles), 'open' (exposed, painted, its ducts and
+// pipes on show), 'flat' plaster, 'cove' plaster with a lit recess round the edge; skirting colour; a cornice; how
+// many four-way air-con cassettes
+const SHELL = {
+  store: { ceil: 'grid', skirt: '#8f9398', ac: 2 }, liquor: { ceil: 'flat', skirt: '#2a1d16', ac: 1 },
+  pharmacy: { ceil: 'grid', skirt: '#c9cfd3', ac: 1 }, cafe: { ceil: 'open', skirt: '#2a1f18', duct: '#3a3a3c' },
+  restaurant: { ceil: 'cove', skirt: '#2a1d16', cornice: '#e8ddca', ac: 1 }, diner: { ceil: 'flat', skirt: '#a8281f', ac: 1 },
+  pizza: { ceil: 'flat', skirt: '#2b2b2b', ac: 1 }, bar: { ceil: 'open', skirt: '#1a1310', duct: '#2a2624' },
+  club: { ceil: 'open', skirt: '#0a0a0c', duct: '#151418' }, clothes: { ceil: 'cove', skirt: '#e2ddd4', ac: 1 },
+  electronics: { ceil: 'grid', skirt: '#3a3d42', ac: 2 }, barber: { ceil: 'flat', skirt: '#14213d', cornice: '#f2f2f2', ac: 1 },
+  laundry: { ceil: 'grid', skirt: '#4f7f9c', ac: 1 }, gym: { ceil: 'open', skirt: '#1b1b1d', duct: '#5a5e64', ac: 0 },
+  bank: { ceil: 'cove', skirt: '#3a2e26', cornice: '#efe9dc', ac: 2 }, tattoo: { ceil: 'open', skirt: '#111111', duct: '#202022' },
+  arcade: { ceil: 'open', skirt: '#0e0b16', duct: '#17131f' }, surf: { ceil: 'open', skirt: '#6b4a33', duct: '#e8eef0' },
+  office: { ceil: 'grid', skirt: '#3a3d42', ac: 2 }, apartment: { ceil: 'flat', skirt: '#6b5a48', cornice: '#f4efe6', ac: 1 },
+  hotel: { ceil: 'cove', skirt: '#3a2a1e', cornice: '#f6efe2', ac: 1 }, vacant: { ceil: 'grid', skirt: '#6a6a6a', ac: 0 },
+};
+// soft darkening where the walls meet the floor and the ceiling and up the back corners: light bouncing round a room
+// reaches its edges least
+function roomAO(k, u, kf = 0.3, kc = 0.2, kv = 0.2) {
+  const A = k.L.ao, W2 = u.uw / 2, back = u.ud - 0.12, aL = -W2 + 0.12, aR = W2 - 0.12, f = 0.3;
+  const P = (a, d, y) => k.W(a, d, y);
+  const yf = 0.022, yc = HC - 0.003, e = 0.003, bw = 0.5, cw = 0.6, wh = 0.38, th = 0.55, vw = 0.5;
+  A.quad(P(aL, back - bw, yf), P(aR, back - bw, yf), P(aR, back, yf), P(aL, back, yf), 0, 0, kf, kf);
+  A.quad(P(aL + bw, f, yf), P(aL + bw, back, yf), P(aL, back, yf), P(aL, f, yf), 0, 0, kf, kf);
+  A.quad(P(aR - bw, back, yf), P(aR - bw, f, yf), P(aR, f, yf), P(aR, back, yf), 0, 0, kf, kf);
+  A.quad(P(aL, back - e, 0), P(aR, back - e, 0), P(aR, back - e, wh), P(aL, back - e, wh), kf, kf, 0, 0);
+  A.quad(P(aL + e, f, 0), P(aL + e, back, 0), P(aL + e, back, wh), P(aL + e, f, wh), kf, kf, 0, 0);
+  A.quad(P(aR - e, back, 0), P(aR - e, f, 0), P(aR - e, f, wh), P(aR - e, back, wh), kf, kf, 0, 0);
+  A.quad(P(aL, back - e, HC - th), P(aR, back - e, HC - th), P(aR, back - e, HC), P(aL, back - e, HC), 0, 0, kc, kc);
+  A.quad(P(aL + e, f, HC - th), P(aL + e, back, HC - th), P(aL + e, back, HC), P(aL + e, f, HC), 0, 0, kc, kc);
+  A.quad(P(aR - e, back, HC - th), P(aR - e, f, HC - th), P(aR - e, f, HC), P(aR - e, back, HC), 0, 0, kc, kc);
+  A.quad(P(aL, back - cw, yc), P(aR, back - cw, yc), P(aR, back, yc), P(aL, back, yc), 0, 0, kc, kc);
+  A.quad(P(aL + cw, f, yc), P(aL + cw, back, yc), P(aL, back, yc), P(aL, f, yc), 0, 0, kc, kc);
+  A.quad(P(aR - cw, back, yc), P(aR - cw, f, yc), P(aR, f, yc), P(aR, back, yc), 0, 0, kc, kc);
+  A.quad(P(aL, f + cw, yc), P(aR, f + cw, yc), P(aR, f, yc), P(aL, f, yc), 0, 0, kc * 0.7, kc * 0.7);
+  A.quad(P(aL, back - e, 0), P(aL + vw, back - e, 0), P(aL + vw, back - e, HC), P(aL, back - e, HC), kv, 0, 0, kv);
+  A.quad(P(aR - vw, back - e, 0), P(aR, back - e, 0), P(aR, back - e, HC), P(aR - vw, back - e, HC), 0, kv, kv, 0);
+  A.quad(P(aL + e, back - vw, 0), P(aL + e, back, 0), P(aL + e, back, HC), P(aL + e, back - vw, HC), 0, kv, kv, 0);
+  A.quad(P(aR - e, back, 0), P(aR - e, back - vw, 0), P(aR - e, back - vw, HC), P(aR - e, back, HC), kv, 0, 0, kv);
+}
+// floor, walls, ceiling, skirting, cornice, the ceiling's own make-up
+function roomShell(k, u, st, sh) {
+  const W2 = u.uw / 2, D = u.ud, back = D - 0.12;
+  const wp = st.wall[1] || 18;
+  k.box(-W2, W2, 0.25, D, -0.03, 0.02, st.floor[0], { pat: st.floor[1], sc: st.floor[2], noAO: true }); // 2 cm above the block slab: no z-fighting with the lot paving under the shop
+  k.box(-W2, W2, 0.25, D, HC, HC + 0.05, st.ceil, { pat: sh.ceil === 'grid' ? 15 : sh.ceil === 'open' ? 0 : 18, noAO: true });
+  k.box(-W2, W2, back, D, 0, HC, st.wall[0], { pat: wp, noAO: true });
+  k.box(-W2, -W2 + 0.12, 0.25, D, 0, HC, st.wall[0], { pat: wp, noAO: true });
+  k.box(W2 - 0.12, W2, 0.25, D, 0, HC, st.wall[0], { pat: wp, noAO: true });
+  const sk = sh.skirt || '#2a2a2c', skh = 0.1, t = 0.016;
+  k.box(-W2 + 0.12, W2 - 0.12, back - t, back, 0, skh, sk, { noAO: true });
+  k.box(-W2 + 0.12, -W2 + 0.12 + t, 0.3, back - t, 0, skh, sk, { noAO: true });
+  k.box(W2 - 0.12 - t, W2 - 0.12, 0.3, back - t, 0, skh, sk, { noAO: true });
+  if (sh.cornice) {
+    for (const [o, y0] of [[0.05, HC - 0.09], [0.025, HC - 0.15]]) {
+      k.box(-W2 + 0.12, W2 - 0.12, back - o, back, y0, HC, sh.cornice, { noAO: true });
+      k.box(-W2 + 0.12, -W2 + 0.12 + o, 0.3, back - o, y0, HC, sh.cornice, { noAO: true });
+      k.box(W2 - 0.12 - o, W2 - 0.12, 0.3, back - o, y0, HC, sh.cornice, { noAO: true });
+    }
+  }
+  if (sh.ceil === 'cove') {
+    // a dropped band round the edge; LED tape on its top lights the recess
+    const bw = 0.55, y0 = HC - 0.32, y1 = HC - 0.13, c = st.ceil;
+    const bands = [[-W2 + 0.12, W2 - 0.12, back - bw, back], [-W2 + 0.12, -W2 + 0.12 + bw, 0.3, back - bw], [W2 - 0.12 - bw, W2 - 0.12, 0.3, back - bw], [-W2 + 0.12 + bw, W2 - 0.12 - bw, 0.3, 0.3 + bw]];
+    for (const [a0, a1, d0, d1] of bands) k.box(a0, a1, d0, d1, y0, y1, c, { pat: 18, noAO: true });
+    for (const [a0, a1, d0, d1] of bands) k.box(a0, a1, d0, d1, y1 - 0.004, y1 + 0.004, c, { noAO: true, k: 1.0 });
+    const ia0 = -W2 + 0.12 + bw, ia1 = W2 - 0.12 - bw, id0 = 0.3 + bw, id1 = back - bw, lc = '#ffe3b8', g = 0.045;
+    k.box(ia0, ia1, id1 - g, id1 - g + 0.012, y1, y1 + 0.02, lc, { layer: 'glow', k: 1.3 });
+    k.box(ia0, ia1, id0 + g - 0.012, id0 + g, y1, y1 + 0.02, lc, { layer: 'glow', k: 1.3 });
+    k.box(ia0 + g - 0.012, ia0 + g, id0, id1, y1, y1 + 0.02, lc, { layer: 'glow', k: 1.3 });
+    k.box(ia1 - g, ia1 - g + 0.012, id0, id1, y1, y1 + 0.02, lc, { layer: 'glow', k: 1.3 });
+  }
+  if (sh.ceil === 'open') openCeiling(k, u, st, sh);
+}
+// exposed ceiling: a spiral duct down the room on hangers, its grilles, a sprinkler main, a cable tray
+function openCeiling(k, u, st, sh) {
+  const W2 = u.uw / 2, back = u.ud - 0.12, dc = sh.duct || '#4a4c50';
+  const a = (u.doorA > 0 ? -1 : 1) * Math.min(W2 - 1.0, W2 * 0.5), y = HC - 0.5, r = 0.24;
+  k.ductA = a; k.ceilTake(a - r - 0.1, a + r + 0.1, 0.4, back - 0.3);
+  k.tube([a, 0.5, y], [a, back - 0.4, y], r, dc, { seg: 14, caps: true });
+  for (let d = 0.9; d < back - 0.6; d += 1.2) k.tube([a, d, y], [a, d + 0.03, y], r + 0.012, dc, { seg: 14, k: 0.85 });    // seams
+  for (let d = 1.4; d < back - 0.8; d += 2.4) {
+    k.box(a - r - 0.01, a - r, d - 0.02, d + 0.02, y, HC, '#6a6d72');                                                 // hanger straps
+    k.box(a + r, a + r + 0.01, d - 0.02, d + 0.02, y, HC, '#6a6d72');
+  }
+  for (let d = 2.2; d < back - 1.0; d += 3.2) {                                                                       // supply grilles on its side
+    const s = a > 0 ? -1 : 1;
+    k.box(a + s * (r - 0.02), a + s * (r + 0.015), d - 0.25, d + 0.25, y - 0.09, y + 0.05, '#2a2b2e');
+    for (let q = -0.2; q <= 0.21; q += 0.05) k.box(a + s * (r + 0.015), a + s * (r + 0.02), d + q - 0.006, d + q + 0.006, y - 0.08, y + 0.04, '#8a8d92');
+  }
+  const pa = -a * 0.6, py = HC - 0.22;
+  k.tube([pa, 0.6, py], [pa, back - 0.3, py], 0.03, '#b23026', { seg: 6 });                                         // sprinkler main
+  for (let d = 1.6; d < back - 0.8; d += 2.6) { k.tube([pa, d, py], [pa, d, py - 0.12], 0.012, '#b23026', { seg: 5 }); k.cyl(pa, d, 0.025, py - 0.15, py - 0.12, '#c9a46a', { seg: 8, bot: true, noAO: true }); }
+  const ta = a > 0 ? -W2 + 0.6 : W2 - 0.6;
+  k.box(ta - 0.16, ta + 0.16, 0.6, back - 0.3, HC - 0.32, HC - 0.3, '#5a5d62');                                       // cable tray
+  for (const s of [-1, 1]) k.box(ta + s * 0.16, ta + s * 0.165, 0.6, back - 0.3, HC - 0.32, HC - 0.26, '#5a5d62');
+  for (let q = -0.1; q <= 0.11; q += 0.05) k.tube([ta + q, 0.6, HC - 0.28], [ta + q, back - 0.3, HC - 0.28], 0.012, k.pick(['#1d1d1f', '#2a2b2e', '#3a3d42', '#b0b4ba']), { seg: 4 });
+}
+// a four-way ceiling cassette air conditioner (every Korean shop has one): white panel, a louvred outlet on each side
+// of the intake grille, a status light
+function aircon(k, a, d) {
+  const y = HC - 0.035;
+  k.box(a - 0.46, a + 0.46, d - 0.46, d + 0.46, y, HC, '#f1f1ef', { noAO: true });
+  for (const [a0, a1, d0, d1] of [[-0.34, 0.34, 0.29, 0.37], [-0.34, 0.34, -0.37, -0.29], [0.29, 0.37, -0.34, 0.34], [-0.37, -0.29, -0.34, 0.34]]) {
+    k.box(a + a0, a + a1, d + d0, d + d1, y - 0.004, y, '#2a2c30');
+    k.box(a + a0 + 0.01, a + a1 - 0.01, d + d0 + 0.012, d + d1 - 0.012, y - 0.018, y - 0.008, '#e8e8e6');             // the vane
+  }
+  k.box(a - 0.25, a + 0.25, d - 0.25, d + 0.25, y - 0.008, y, '#e2e2de');
+  for (let q = -0.2; q <= 0.21; q += 0.04) k.box(a + q - 0.004, a + q + 0.004, d - 0.24, d + 0.24, y - 0.011, y - 0.008, '#bdbdb8');
+  k.box(a + 0.38, a + 0.42, d + 0.38, d + 0.4, y - 0.006, y, '#5fd38a', { layer: 'glow', k: 1.2 });
+}
+function smokeDetector(k, a, d) {
+  k.cyl(a, d, 0.065, HC - 0.04, HC, '#f4f4f2', { seg: 12, bot: true, noAO: true });
+  k.cyl(a, d, 0.04, HC - 0.048, HC - 0.04, '#e8e8e4', { seg: 10, bot: true, noAO: true });
+  k.cyl(a + 0.03, d, 0.005, HC - 0.05, HC - 0.047, '#ff3d2e', { layer: 'glow', seg: 5, bot: true });
+}
+function sprinkler(k, a, d) {
+  k.cyl(a, d, 0.03, HC - 0.012, HC, '#e9ecef', { seg: 10, bot: true, noAO: true });
+  k.cyl(a, d, 0.006, HC - 0.055, HC - 0.012, '#c9a46a', { seg: 5, noAO: true });
+  k.cyl(a, d, 0.02, HC - 0.062, HC - 0.055, '#c9a46a', { seg: 8, bot: true, noAO: true });
+}
+function cctvDome(k, a, d) {
+  k.cyl(a, d, 0.1, HC - 0.04, HC, '#f2f2f0', { seg: 14, bot: true, noAO: true });
+  k.lathe(a, d, [[0.0, HC - 0.15], [0.05, HC - 0.143], [0.075, HC - 0.11], [0.085, HC - 0.07], [0.086, HC - 0.04]], '#141416', { seg: 14, top: false });
+}
+// the green running-man sign over an exit, in its white housing; along = a or d (the sign's face direction is n)
+function exitSign(k, a, d, y, n) {
+  const w = 0.4, h = 0.2, t = 0.06;
+  if (n[1] !== 0) k.box(a - w / 2 - 0.02, a + w / 2 + 0.02, d - (n[1] > 0 ? 0 : t), d + (n[1] > 0 ? t : 0), y - h / 2 - 0.02, y + h / 2 + 0.02, '#f2f2f0', { noAO: true });
+  else k.box(a - (n[0] > 0 ? 0 : t), a + (n[0] > 0 ? t : 0), d - w / 2 - 0.02, d + w / 2 + 0.02, y - h / 2 - 0.02, y + h / 2 + 0.02, '#f2f2f0', { noAO: true });
+  k.decal('exit', 0, a + n[0] * (t + 0.003), d + n[1] * (t + 0.003), y, w, h, n, [0, 0, 1], { layer: 'glowTex', k: 1.05 });
+  k.light(a + n[0] * 0.3, d + n[1] * 0.3, y, '#5fd38a', 0.25, 1.6, 0);
+}
+// a red extinguisher standing on the floor (s: the wall side it stands against: 'left', 'right', 'back'), its sign
+// on the wall above
+function extinguisher(k, a, d, wall) {
+  k.lathe(a, d, [[0.0, 0.0], [0.072, 0.0], [0.078, 0.02], [0.078, 0.41], [0.068, 0.46], [0.035, 0.49], [0.022, 0.5]], '#c8221c', { seg: 12, ao: [0.08, 0.05, 0.45] });
+  k.cyl(a, d, 0.018, 0.5, 0.55, '#2a2b2e', { seg: 6 });
+  const fx = wall === 'back' ? [0, -1, 0] : wall === 'left' ? [1, 0, 0] : [-1, 0, 0];
+  const lever = [-fx[1], fx[0], 0];
+  k.tube([a, d, 0.555], [a + lever[0] * 0.09, d + lever[1] * 0.09, 0.565], 0.008, '#1d1d1f', { seg: 4 });
+  k.tube([a - fx[0] * 0.02, d - fx[1] * 0.02, 0.53], [a - fx[0] * 0.07 + lever[0] * 0.05, d - fx[1] * 0.07 + lever[1] * 0.05, 0.26], 0.011, '#1d1d1f', { seg: 5 });
+  k.decal('white', 0, a + fx[0] * 0.079, d + fx[1] * 0.079, 0.25, 0.09, 0.12, fx, [0, 0, 1], { tint: '#f4f0e0' });
+  if (wall === 'back') k.onWall('back', a, 1.55, 0.2, 0.25, 'fire');
+  else k.onWall(wall, d, 1.55, 0.2, 0.25, 'fire');
+}
+// a light switch / socket plate on a side wall
+function wallPlate(k, s, d, y, n = 2) {
+  const aw = s * (k.u.uw / 2 - 0.12);
+  k.box(aw, aw - s * 0.012, d - 0.04 - (n - 1) * 0.035, d + 0.04 + (n - 1) * 0.035, y - 0.06, y + 0.06, '#f4f4f2', { noAO: true });
+  for (let i = 0; i < n; i++) { const dd = d + (i - (n - 1) / 2) * 0.07; k.box(aw - s * 0.012, aw - s * 0.018, dd - 0.022, dd + 0.022, y - 0.035, y + 0.035, '#e8e8e4', { noAO: true }); }
+}
+// the OPEN neon in the window, facing the street (its black backing faces the room), and the opening hours on the glass
+function openSign(k, a, y, hoursI) {
+  k.box(a - 0.3, a + 0.3, 0.205, 0.22, y - 0.14, y + 0.14, '#0b0b0d', { noAO: true });
+  k.decal('open', 0, a, 0.2, y, 0.56, 0.245, [0, -1, 0], [0, 0, 1], { layer: 'glowTex', k: 1.25 });
+  k.tube([a - 0.2, 0.21, y + 0.14], [a - 0.2, 0.21, 3.4], 0.002, '#9a9a9a', { seg: 3 });
+  k.tube([a + 0.2, 0.21, y + 0.14], [a + 0.2, 0.21, 3.4], 0.002, '#9a9a9a', { seg: 3 });
+  k.light(a, 0.6, y, '#ff3d5a', 0.6, 2.2, 0);
+  if (hoursI >= 0) k.decal('hours', hoursI, a + (a > k.u.doorA ? -0.55 : 0.55), 0.124, 1.45, 0.24, 0.336, [0, -1, 0], [0, 0, 1]);
+}
+// the fittings every room gets once the furniture is in: air-con, sprinklers, smoke detectors, a dome camera, the
+// exit sign over the door, an extinguisher in a free corner, light switches, a door mat, signs in the window
+function fittings(k, u, sh) {
+  const W2 = u.uw / 2, D = u.ud, back = D - 0.12, kind = u.kind, dA = u.doorA;
+  const lobby = !!KINDS[kind].lobby, shop = !lobby && kind !== 'vacant';
+  // ceiling: air-con cassettes, sprinkler heads on a 3 m grid, smoke detectors
+  if (sh.ceil !== 'open') {
+    const n = sh.ac ?? 1;
+    for (let i = 0; i < n; i++) {
+      const a = n === 1 ? (dA > 0 ? -W2 * 0.35 : W2 * 0.35) : (i ? 1 : -1) * W2 * 0.42, d = n === 1 ? D * 0.42 : D * (i ? 0.62 : 0.34);
+      if (!k.ceilBusy(a, d, 0.55)) aircon(k, a, d);
+    }
+    for (let a = -W2 + 1.5; a < W2 - 0.8; a += 3.0) for (let d = 1.5; d < back - 0.6; d += 3.0) if (!k.ceilBusy(a + 0.31, d + 0.29, 0.1)) sprinkler(k, a + 0.31, d + 0.29);
+  }
+  for (const f of [0.3, 0.72]) if (!k.ceilBusy(-W2 * 0.1, D * f, 0.12)) smokeDetector(k, -W2 * 0.1 + 0.4, D * f);
+  if (kind !== 'club' && kind !== 'vacant') cctvDome(k, dA > 0 ? -W2 + 0.45 : W2 - 0.45, back - 0.45);
+  // exit sign over the door, on the header's inside face
+  exitSign(k, dA, 0.3, 3.75, [0, 1, 0]);
+  // extinguisher: a clear spot by a side wall near the front, else by the back wall
+  const tries = [];
+  for (const s of dA > 0 ? [-1, 1] : [1, -1]) for (const d of [0.75, 1.25, back - 0.5, back - 1.2, D * 0.5]) tries.push([s, d]);
+  for (const [s, d] of tries) {
+    const a = s * (W2 - 0.24);
+    if (Math.abs(a - dA) < 1.6 && d < 1.6) continue;
+    if (k.free(a - 0.14, a + 0.14, d - 0.14, d + 0.14) && k.wallFree(s > 0 ? 'right' : 'left', d, 0.25)) { extinguisher(k, a, d, s > 0 ? 'right' : 'left'); k.take(a - 0.15, a + 0.15, d - 0.15, d + 0.15); break; }
+  }
+  // light switches beside the door
+  const ss = dA > 0 ? 1 : -1;
+  if (k.wallFree(ss > 0 ? 'right' : 'left', 0.7, 0.15)) wallPlate(k, ss, 0.7, 1.25, 3);
+  // door mat
+  k.box(dA - 0.85, dA + 0.85, 0.32, 1.22, 0.02, 0.034, lobby ? '#3a2a22' : '#2b2c2e', { pat: 4, sc: 0.25, noAO: true });
+  k.rugs.push([dA - 0.85, dA + 0.85, 0.32, 1.22]);
+  // the window: OPEN neon and hours beside the door
+  if (shop && KINDS[kind].staff) {
+    const side = dA > 0 ? -1 : 1, a = dA + side * 1.75;
+    if (Math.abs(a) < W2 - 0.6) openSign(k, a, 2.15, kind === 'store' ? 0 : 1);
+  }
+}
 // ---------- styles (floor colour, pattern, scale | wall colour, pattern) ----------
 const STY = {
-  store: { floor: ['#d8d6cf', 1, 0.6], wall: ['#ece9e1', 0], ceil: '#f2f2ee' },
+  store: { floor: ['#dcdad3', 11, 0.6], wall: ['#ece9e1', 0], ceil: '#f2f2ee' },
   liquor: { floor: ['#5e4a3a', 2, 1], wall: ['#6b2f2f', 9], ceil: '#e8e2d6' },
-  pharmacy: { floor: ['#e9eef0', 1, 0.6], wall: ['#f4f7f8', 0], ceil: '#ffffff' },
+  pharmacy: { floor: ['#eceff1', 11, 0.6], wall: ['#f4f7f8', 0], ceil: '#ffffff' },
   cafe: { floor: ['#8a6a4a', 2, 1], wall: ['#d7c3a5', 6], ceil: '#2b2b2b' },
-  restaurant: { floor: ['#6e4f3a', 2, 1.2], wall: ['#7a2f2a', 9], ceil: '#efe6d8' },
+  restaurant: { floor: ['#6e4f3a', 14, 1.0], wall: ['#7a2f2a', 9], ceil: '#efe6d8' },
   diner: { floor: ['#f2f2ee', 1, 0.45], wall: ['#f4e3c4', 7], ceil: '#f6f2ea' },
-  pizza: { floor: ['#c9c4b8', 1, 0.5], wall: ['#f3efe4', 7], ceil: '#f2ede2' },
+  pizza: { floor: ['#d6cfc0', 13, 1], wall: ['#f3efe4', 7], ceil: '#f2ede2' },
   bar: { floor: ['#7a5236', 2, 1], wall: ['#9a5a44', 6], ceil: '#1c1a19' },
   club: { floor: ['#18161c', 8, 1], wall: ['#141218', 0], ceil: '#0b0a0e' },
-  clothes: { floor: ['#c9a27c', 2, 1.1], wall: ['#f3eee8', 0], ceil: '#ffffff' },
+  clothes: { floor: ['#c9a27c', 14, 1.1], wall: ['#f3eee8', 0], ceil: '#ffffff' },
   electronics: { floor: ['#cfd3d8', 8, 1], wall: ['#e9ecef', 0], ceil: '#f5f6f7' },
   barber: { floor: ['#e8e8e8', 1, 0.4], wall: ['#2e3d4f', 9], ceil: '#f2f2f2' },
-  laundry: { floor: ['#cfd8dc', 1, 0.5], wall: ['#9ad1e8', 7], ceil: '#f2f6f8' },
-  gym: { floor: ['#2a2b2e', 8, 1], wall: ['#8a8f96', 0], ceil: '#4a4d52' },
+  laundry: { floor: ['#d3dadd', 21, 1], wall: ['#9ad1e8', 7], ceil: '#f2f6f8' },
+  gym: { floor: ['#2a2b2e', 20, 1], wall: ['#8a8f96', 0], ceil: '#4a4d52' },
   bank: { floor: ['#d9d4c8', 3, 1.5], wall: ['#e8e2d4', 9], ceil: '#faf8f2' },
-  tattoo: { floor: ['#cfcfcf', 1, 0.5], wall: ['#4a3a3c', 6], ceil: '#18181a' },
+  tattoo: { floor: ['#d4d4d2', 13, 1], wall: ['#4a3a3c', 6], ceil: '#18181a' },
   arcade: { floor: ['#1c1530', 4, 0.6], wall: ['#141020', 0], ceil: '#0e0b16' },
-  surf: { floor: ['#b8936a', 2, 1], wall: ['#e9f6f5', 0], ceil: '#ffffff' },
-  office: { floor: ['#dcd8cf', 3, 1.6], wall: ['#e9e6df', 0], ceil: '#f7f6f2' },
-  apartment: { floor: ['#b9a58c', 1, 0.7], wall: ['#efe7da', 9], ceil: '#f7f3ea' },
-  hotel: { floor: ['#e6dccb', 3, 1.4], wall: ['#f2e2d0', 9], ceil: '#fff8ee' },
+  surf: { floor: ['#b8936a', 2, 1], wall: ['#e9f6f5', 22], ceil: '#ffffff' },
+  office: { floor: ['#d9d4ca', 12, 1], wall: ['#e9e6df', 0], ceil: '#f7f6f2' },
+  apartment: { floor: ['#cfc6b6', 12, 1], wall: ['#efe7da', 9], ceil: '#f7f3ea' },
+  hotel: { floor: ['#e6dccb', 3, 1.4], wall: ['#f2e2d0', 19], ceil: '#fff8ee' },
   vacant: { floor: ['#9c9a95', 8, 1], wall: ['#d8d5cf', 0], ceil: '#e2e0dc' },
 };
 
@@ -282,22 +711,60 @@ const STY = {
 // and which kinds get small round downlights instead of square panels
 const LUM = { store: 1.15, pharmacy: 1.2, liquor: 0.85, cafe: 0.75, restaurant: 0.8, diner: 1.0, pizza: 0.95, clothes: 1.1, electronics: 1.1, barber: 1.0, laundry: 1.0, gym: 0.9, bank: 0.9, surf: 1.0, office: 1.0, apartment: 0.7, hotel: 0.45, tattoo: 0.8, bar: 0.5, vacant: 0 };
 const CANS = new Set(['cafe', 'restaurant', 'hotel', 'apartment', 'bank', 'bar']);
+// the ceiling lights: lay-in 'panel's in the grid ceilings, recessed 'can' downlights in plaster, 'linear' LED bars on
+// cables under an open ceiling, a 'track' of spots, surface 'spot' cylinders on rods
+const FIXTURE = { store: 'panel', pharmacy: 'panel', electronics: 'panel', laundry: 'panel', office: 'panel', vacant: 'panel',
+  liquor: 'can', restaurant: 'can', diner: 'can', pizza: 'can', clothes: 'can', barber: 'can', bank: 'can', hotel: 'can', apartment: 'can',
+  cafe: 'track', bar: 'spot', gym: 'linear', tattoo: 'linear', surf: 'linear' };
+function ceilingLight(k, fix, a, d, col) {
+  if (fix === 'panel') {
+    // on the ceiling grid (world 0.6 m): the long side across two tiles
+    const [x, z] = k.P(a, d), F = k.u.F, alongX = Math.abs(F.rx) > 0.5;
+    const sx = alongX ? Math.round(x / 0.6) * 0.6 : (Math.floor(x / 0.6) + 0.5) * 0.6;
+    const sz = alongX ? (Math.floor(z / 0.6) + 0.5) * 0.6 : Math.round(z / 0.6) * 0.6;
+    [a, d] = k.local(sx, sz);
+    k.box(a - 0.6, a + 0.6, d - 0.3, d + 0.3, HC - 0.012, HC, '#d6d8da', { noAO: true });
+    k.decal('panel', 0, a, d, HC - 0.0125, 1.18, 0.58, [0, 0, -1], [0, 1, 0], { layer: 'glowTex', tint: col, k: 1.1 });
+    k.ceilTake(a - 0.62, a + 0.62, d - 0.32, d + 0.32);
+  } else if (fix === 'can') {
+    k.cyl(a, d, 0.125, HC - 0.01, HC, '#ecebe6', { seg: 16, bot: true, noAO: true });
+    k.cyl(a, d, 0.092, HC - 0.016, HC - 0.01, col, { layer: 'glow', seg: 16, bot: true });
+    k.ceilTake(a - 0.14, a + 0.14, d - 0.14, d + 0.14);
+  } else if (fix === 'spot') {
+    k.box(a - 0.008, a + 0.008, d - 0.008, d + 0.008, HC - 0.52, HC, '#1a1a1a');
+    k.cyl(a, d, 0.07, HC - 0.7, HC - 0.52, '#1d1d1f', { seg: 12 });
+    k.cyl(a, d, 0.055, HC - 0.705, HC - 0.7, col, { layer: 'glow', seg: 12, bot: true });
+    k.ceilTake(a - 0.1, a + 0.1, d - 0.1, d + 0.1);
+  } else if (fix === 'linear') {
+    if (k.ductA !== undefined && Math.abs(a - k.ductA) < 0.7) a = k.ductA + (a < k.ductA ? -0.75 : 0.75);
+    const y = HC - 0.85;
+    for (const q of [-0.6, 0.6]) k.tube([a, d + q, y + 0.06], [a, d + q, HC], 0.0025, '#8a8d92', { seg: 3 });
+    k.box(a - 0.035, a + 0.035, d - 0.8, d + 0.8, y, y + 0.06, '#26272a');
+    k.box(a - 0.026, a + 0.026, d - 0.78, d + 0.78, y - 0.004, y, col, { layer: 'glow', k: 1.12 });
+    k.ceilTake(a - 0.1, a + 0.1, d - 0.85, d + 0.85);
+  } else if (fix === 'track') {
+    k.box(a - 0.9, a + 0.9, d - 0.018, d + 0.018, HC - 0.035, HC, '#1d1d1f');
+    for (const q of [-0.6, 0, 0.6]) {
+      const tilt = q === 0 ? 0 : Math.sign(q) * 0.05;
+      k.tube([a + q, d, HC - 0.035], [a + q, d, HC - 0.1], 0.01, '#1d1d1f', { seg: 5 });
+      k.tube([a + q - tilt * 0.4, d - 0.05, HC - 0.1], [a + q + tilt, d + 0.07, HC - 0.22], 0.042, '#1d1d1f', { seg: 10, caps: true });
+      k.tube([a + q + tilt * 1.02, d + 0.072, HC - 0.222], [a + q + tilt * 1.06, d + 0.076, HC - 0.226], 0.032, col, { seg: 10, caps: true, layer: 'glow' });
+    }
+    k.ceilTake(a - 0.95, a + 0.95, d - 0.1, d + 0.12);
+  }
+}
 const DARK = new Set(['club', 'bar', 'arcade']);
 
 // ---------- interior generator ----------
-function buildInterior(u) {
-  const k = new Kit(u);
+function buildInterior(u, art) {
+  const k = new Kit(u, art);
   const W2 = u.uw / 2, D = u.ud, kind = u.kind;
   const st = STY[kind] || STY.store;
   const ext = '#2a2c30';
   u.spots = [];
-  // floor, ceiling, walls
-  k.box(-W2, W2, 0.25, D, -0.03, 0.02, st.floor[0], { pat: st.floor[1], sc: st.floor[2] }); // 2 cm above the block slab: no z-fighting with the lot paving under the shop
-  k.box(-W2, W2, 0.25, D, HC, HC + 0.05, st.ceil);
-  k.box(-W2, W2, D - 0.12, D, 0, HC, st.wall[0], { pat: st.wall[1] });
-  k.box(-W2, -W2 + 0.12, 0.25, D, 0, HC, st.wall[0], { pat: st.wall[1] });
-  k.box(W2 - 0.12, W2, 0.25, D, 0, HC, st.wall[0], { pat: st.wall[1] });
-  k.box(-W2 + 0.12, W2 - 0.12, D - 0.14, D - 0.12, 0, 0.12, '#2a2a2c'); // skirting
+  // floor, ceiling, walls, skirting, cornice, the ceiling's make-up
+  const sh = SHELL[kind] || SHELL.store;
+  roomShell(k, u, st, sh);
   // storefront: kick plates, mullions, header, glass, door frame
   const dA = u.doorA, dg0 = dA - 0.95, dg1 = dA + 0.95;
   for (const [a0, a1] of [[-W2, dg0], [dg1, W2]]) {
@@ -315,23 +782,20 @@ function buildInterior(u) {
   // and cafes. Each fitting (or group of fittings in a big room) is a real light in the unit's shader.
   const dark = kind === 'club' || kind === 'arcade';
   const lightCol = kind === 'bar' ? '#ffc890' : kind === 'store' || kind === 'pharmacy' || kind === 'laundry' || kind === 'electronics' || kind === 'gym' ? '#f2f8ff' : '#fff1d6';
-  const lum = LUM[kind] ?? 1, cans = CANS.has(kind);
+  const lum = LUM[kind] ?? 1, fix = FIXTURE[kind] || 'panel', big = fix === 'panel' || fix === 'linear';
   if (!dark && lum > 0) {
-    const as = [], ds = [], sa = cans ? 2.4 : 3.2, sd = cans ? 2.6 : 3.4;
-    for (let a = -W2 + (cans ? 1.6 : 2.2); a < W2 - (cans ? 1.2 : 1.5); a += sa) as.push(a);
-    for (let d = cans ? 2.0 : 2.4; d < D - 1.2; d += sd) ds.push(d);
+    const as = [], ds = [], sa = big ? 3.2 : 2.4, sd = big ? 3.4 : 2.6;
+    for (let a = -W2 + (big ? 2.2 : 1.6); a < W2 - (big ? 1.5 : 1.2); a += sa) as.push(a);
+    for (let d = big ? 2.4 : 2.0; d < D - 1.2; d += sd) ds.push(d);
     if (!as.length) as.push(0);
-    for (const a of as) for (const d of ds) {
-      if (cans) k.cyl(a, d, 0.11, HC - 0.012, HC - 0.004, lightCol, { layer: 'glow', seg: 12, bot: true });
-      else k.box(a - 0.6, a + 0.6, d - 0.3, d + 0.3, HC - 0.03, HC - 0.005, lightCol, { layer: 'glow', k: 1.15 });
-    }
+    for (const a of as) for (const d of ds) ceilingLight(k, fix, a, d, lightCol);
     let ga = 1, gd = 1;
     while (Math.ceil(as.length / ga) * Math.ceil(ds.length / gd) > 8) { if (gd <= ga) gd++; else ga++; }
     const per = 0.6 * sa * sd * lum;
     for (let i = 0; i < as.length; i += ga) for (let j = 0; j < ds.length; j += gd) {
       const g1 = as.slice(i, i + ga), g2 = ds.slice(j, j + gd);
       const am = g1.reduce((s, v) => s + v, 0) / g1.length, dm = g2.reduce((s, v) => s + v, 0) / g2.length;
-      k.light(am, dm, HC - 0.12, lightCol, per * g1.length * g2.length, 7 + 2 * Math.max(g1.length, g2.length), 1);
+      k.light(am, dm, fix === 'linear' ? HC - 0.9 : fix === 'spot' ? HC - 0.75 : HC - 0.12, lightCol, per * g1.length * g2.length, 7 + 2 * Math.max(g1.length, g2.length), 1);
     }
   }
   const back = D - 0.12;
@@ -749,6 +1213,8 @@ function buildInterior(u) {
       break;
     }
   }
+  fittings(k, u, sh);
+  roomAO(k, u);
   return k;
 }
 
@@ -760,20 +1226,69 @@ const newLU = () => ({
   uLP: { value: Array.from({ length: NL }, () => new THREE.Vector4()) },
   uLC: { value: Array.from({ length: NL }, () => new THREE.Vector4()) },
   uAmb: { value: new THREE.Vector3(0.03, 0.028, 0.025) },
-  uFront: { value: new THREE.Vector4(0, 0, -1e4, 0) },   // inward direction (x, z) and its offset: depth into the shop
+  uFront: { value: new THREE.Vector4(0, 0, -1e4, 0) },   // inward direction (x, z), its offset (depth into the shop), half width
+  uSide: { value: new THREE.Vector4(1, 0, 0, 0) },       // the storefront direction (x, z), its offset, the door's position along it
 });
+
+// The sun reaches a room only through its glass front. The city's shadow map can't tell: three.js draws shadow
+// casters back faces only, so inside a building's shell every point reads as lit (the sun streaked across shop
+// floors and walls in odd diagonal bands). Per vertex: where the ray towards the sun crosses the storefront plane
+// (a along the front, y above the floor; both are linear in the position, so they interpolate exactly), and the
+// sun's shadow is looked up at that crossing instead (a building across the street, an awning). Per pixel: lit
+// only if that crossing is in the glass (not the kick plates, the header, a mullion or the door's frame).
+const SUN_PARS_V = 'uniform vec4 uFront; uniform vec4 uSide; uniform vec3 uLightDir; varying vec4 vSunHit; vec3 gSunShift = vec3(0.0);';
+const SUN_V = (wp) => `{
+  vec3 Ls = normalize(uLightDir);
+  float li = dot(Ls.xz, uFront.xy);
+  float dP = dot(${wp}.xz, uFront.xy) - uFront.z;
+  float tS = max(dP, 0.0) / max(-li, 0.06);
+  vSunHit = vec4(dot(${wp}.xz, uSide.xy) - uSide.z + dot(Ls.xz, uSide.xy) * tS, ${wp}.y - ${CURB_H.toFixed(3)} + Ls.y * tS, li, dP);
+  gSunShift = Ls * tS;
+}`;
+const SUN_SHADOW_V = `#ifdef USE_SHADOWMAP
+  vec4 wpKeepS = worldPosition; worldPosition.xyz += gSunShift;
+#endif
+#include <shadowmap_vertex>
+#ifdef USE_SHADOWMAP
+  worldPosition = wpKeepS;
+#endif`;
+const SUN_F = `uniform vec4 uSide; varying vec4 vSunHit;
+float sunMullion(float a, float s0, float s1, float pen) {
+  float L = s1 - s0;
+  if (L < 0.05 || a < s0 - 0.1 || a > s1 + 0.1) return 0.0;
+  float st = max(1.4, L / max(1.0, floor(L / 2.2 + 0.5)));
+  float n = clamp(floor((a - s0) / st + 0.5), 0.0, floor((L + 0.01) / st));
+  return 1.0 - smoothstep(0.05 - pen, 0.05 + pen, abs(a - s0 - n * st));
+}
+float sunGlass() {
+  float dP = vSunHit.w;
+  if (dP < 0.12) return 1.0;
+  if (vSunHit.z > -0.02) return 0.0;
+  float a = vSunHit.x, y = vSunHit.y, W2 = uFront.w, dA = uSide.w;
+  float pen = 0.012 + dP * 0.0045;
+  float m = smoothstep(-W2 - pen, -W2 + pen, a) * (1.0 - smoothstep(W2 - pen, W2 + pen, a));
+  float door = 1.0 - step(0.95, abs(a - dA));
+  float y0 = door > 0.5 ? 0.0 : 0.42, y1 = door > 0.5 ? 3.05 : 3.4;
+  m *= smoothstep(y0 - pen, y0 + pen, y) * (1.0 - smoothstep(y1 - pen, y1 + pen, y));
+  m *= smoothstep(0.03 - pen, 0.03 + pen, abs(abs(a - dA) - 0.98));
+  m *= 1.0 - max(sunMullion(a, -W2, dA - 0.95, pen), sunMullion(a, dA + 0.95, W2, pen));
+  return m * 0.8;
+}`;
+
 
 function surfaceMaterial(LU) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.02, envMapIntensity: 0.35 });
   return atmoMat(m, 'unitSurfL', (sh) => {
-    sh.uniforms.uLP = LU.uLP; sh.uniforms.uLC = LU.uLC; sh.uniforms.uAmb = LU.uAmb; sh.uniforms.uFront = LU.uFront;
+    sh.uniforms.uLP = LU.uLP; sh.uniforms.uLC = LU.uLC; sh.uniforms.uAmb = LU.uAmb; sh.uniforms.uFront = LU.uFront; sh.uniforms.uSide = LU.uSide;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aPat; varying vec2 vPat; varying vec3 vWPu; varying vec3 vNu;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPat = aPat; vWPu = (modelMatrix * vec4(position, 1.0)).xyz; vNu = normal;');
+      .replace('#include <common>', '#include <common>\nattribute vec2 aPat; varying vec2 vPat; varying vec3 vWPu; varying vec3 vNu;\n' + SUN_PARS_V)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPat = aPat; vWPu = (modelMatrix * vec4(position, 1.0)).xyz; vNu = normal;\n' + SUN_V('vWPu'))
+      .replace('#include <shadowmap_vertex>', SUN_SHADOW_V);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec2 vPat; varying vec3 vWPu; varying vec3 vNu; uniform float uNight; ${LIGHT_PARS}
-        ${GLSL_NOISE}`)
+        ${GLSL_NOISE}
+        ${SUN_F}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float patRough = -1.0;
         if (vPat.x > 0.5) {
@@ -825,12 +1340,91 @@ function surfaceMaterial(LU) {
             float rail = 1.0 - smoothstep(0.0, 0.03, abs(hgt - 1.05));
             float panel = 1.0 - smoothstep(0.0, 0.02, min(fract(uv.x / 0.9), 1.0 - fract(uv.x / 0.9))) ;
             c = mix(c, c * 0.55, low); c = mix(c, c * 0.45, panel * low * 0.6); c = mix(c, vec3(0.9, 0.86, 0.78), rail * 0.7);
-          } else { // glossy lacquer / glass tiles
+          } else if (id < 10.5) { // glossy lacquer / glass tiles
             patRough = 0.1;
+          } else if (id < 11.5) { // large porcelain tiles: thin grout, every tile a hair different
+            vec2 q = uv / sc; vec2 f = fract(q); vec2 i = floor(q);
+            float aa = clamp(1.0 - max(fwidth(q.x), fwidth(q.y)) * 4.0, 0.0, 1.0);
+            float g = 1.0 - smoothstep(0.0, 0.004 / sc, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
+            c *= 0.95 + 0.07 * hash12(i) + 0.06 * (fbm3(uv * 1.6 + i * 3.1) - 0.5);
+            c = mix(c, c * 0.78 + 0.05, g * aa); patRough = 0.2;
+          } else if (id < 12.5) { // terrazzo: stone chips in the cement
+            vec2 q = uv * 26.0 / sc;
+            float aa = clamp(1.0 - max(fwidth(q.x), fwidth(q.y)) * 1.5, 0.0, 1.0);
+            float chip = smoothstep(0.66, 0.7, vnoise(q) * 0.75 + hash12(floor(q * 0.5)) * 0.25);
+            vec3 chipC = mix(vec3(0.3, 0.29, 0.27), vec3(0.93, 0.9, 0.84), hash12(floor(q * 0.8) + 3.7));
+            chipC = mix(chipC, vec3(0.62, 0.36, 0.3), step(0.85, hash12(floor(q * 0.8) + 9.1)));
+            c = mix(c * (0.95 + 0.07 * vnoise(uv * 2.5)), chipC, chip * 0.65 * aa); patRough = 0.28;
+          } else if (id < 13.5) { // small hexagon tiles
+            vec2 q = uv / (0.085 * sc);
+            vec2 r = vec2(1.0, 1.7320508), h = r * 0.5;
+            vec2 a1 = mod(q, r) - h, b1 = mod(q - h, r) - h;
+            vec2 gv = dot(a1, a1) < dot(b1, b1) ? a1 : b1;
+            vec2 ag = abs(gv); float e = max(dot(ag, normalize(r)), ag.x);
+            float aa = clamp(1.0 - max(fwidth(q.x), fwidth(q.y)) * 2.5, 0.0, 1.0);
+            c *= 0.92 + 0.12 * hash12(floor((q - gv) * 2.0));
+            c = mix(c, vec3(0.7) * clamp(dot(c, vec3(0.33)) * 2.5, 0.25, 1.1), smoothstep(0.43, 0.47, e) * 0.75 * aa); patRough = 0.28;
+          } else if (id < 14.5) { // parquet: squares of three planks, each square turned a quarter
+            vec2 q = uv / (0.45 * sc); vec2 cell = floor(q); vec2 f = fract(q);
+            bool turn = mod(cell.x + cell.y, 2.0) > 0.5;
+            vec2 pf = turn ? f.yx : f;
+            float pl = floor(pf.y * 3.0);
+            float aa = clamp(1.0 - max(fwidth(q.x), fwidth(q.y)) * 6.0, 0.0, 1.0);
+            float tone = hash12(cell * 3.1 + pl * 1.7);
+            float grain = (vnoise(vec2(pf.x * 7.0, pf.y * 55.0) + cell * 7.0) - 0.5) * 0.2;
+            float ps = min(fract(pf.y * 3.0), 1.0 - fract(pf.y * 3.0)) / 3.0;
+            float seam = 1.0 - smoothstep(0.0, 0.01, min(min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)), ps));
+            c *= 0.82 + 0.28 * tone + grain * aa; c *= 1.0 - seam * 0.45 * aa; patRough = 0.45;
+          } else if (id < 15.5) { // suspended ceiling: mineral-fibre tiles in a white metal grid
+            vec2 q = uv / (0.6 * sc); vec2 f = fract(q);
+            float aa = clamp(1.0 - max(fwidth(q.x), fwidth(q.y)) * 5.0, 0.0, 1.0);
+            float e = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * 0.6 * sc;
+            float bar = 1.0 - smoothstep(0.011, 0.014, e);
+            float rim = smoothstep(0.014, 0.035, e);
+            float fis = (vnoise(uv * 70.0) - 0.5) * 0.14 + (hash12(floor(uv * 260.0)) - 0.5) * 0.08;
+            c = c * (1.0 + fis * aa) * mix(1.0, mix(0.86, 1.0, rim), aa);
+            c = mix(c, c * 1.06 + 0.02, bar * aa); patRough = 0.95;
+          } else if (id < 16.5) { // woven upholstery
+            vec2 q = uv * 240.0;
+            float aa = clamp(1.0 - max(fwidth(q.x), fwidth(q.y)) * 0.4, 0.0, 1.0);
+            float w = sin(q.x) * sin(q.y) * 0.5 + 0.5;
+            c *= 0.88 + 0.16 * mix(0.5, w, aa) + 0.08 * (vnoise(uv * 13.0) - 0.5); patRough = 0.95;
+          } else if (id < 17.5) { // leather: fine pebbled grain, a soft sheen
+            float n = vnoise(uv * 150.0) * 0.5 + vnoise(uv * 37.0) * 0.5;
+            float aa = clamp(1.0 - max(fwidth(uv.x), fwidth(uv.y)) * 60.0, 0.0, 1.0);
+            c *= 0.88 + 0.22 * mix(0.5, n, aa); patRough = 0.4;
+          } else if (id < 18.5) { // painted plaster: a little uneven
+            c *= 0.955 + 0.06 * fbm3(uv * 1.2) + 0.025 * vnoise(uv * 21.0); patRough = 0.86;
+          } else if (id < 19.5) { // striped wallpaper with a faint damask
+            float sq = uv.x / (0.16 * sc); float s = fract(sq);
+            float aa = clamp(1.0 - fwidth(sq) * 3.0, 0.0, 1.0);
+            float band = smoothstep(0.0, 0.03, s) * (1.0 - smoothstep(0.47, 0.5, s));
+            float dam = vnoise(vec2(uv.x * 26.0, uv.y * 15.0));
+            c *= mix(1.0, 0.88 + 0.16 * band, aa) * (0.97 + 0.05 * dam * aa); patRough = 0.8;
+          } else if (id < 20.5) { // rubber flooring with coloured flecks
+            vec2 q = uv * 110.0; float h = hash12(floor(q));
+            float aa = clamp(1.0 - max(fwidth(q.x), fwidth(q.y)) * 0.6, 0.0, 1.0);
+            vec3 fl = mix(vec3(0.55), vec3(0.18, 0.4, 0.75), step(0.5, hash12(floor(q) + 1.3)));
+            c = mix(c, fl, step(0.92, h) * 0.55 * aa); c *= 0.9 + 0.12 * vnoise(uv * 7.0); patRough = 0.82;
+          } else if (id < 21.5) { // vinyl tiles: 30 cm squares, each mottled and turned
+            vec2 q = uv / (0.3 * sc); vec2 f = fract(q); vec2 i = floor(q);
+            float aa = clamp(1.0 - max(fwidth(q.x), fwidth(q.y)) * 4.0, 0.0, 1.0);
+            vec2 sp = hash12(i) > 0.5 ? f : f.yx;
+            float mot = fbm3(sp * vec2(2.5, 8.0) + i * 5.0);
+            float g = 1.0 - smoothstep(0.0, 0.012, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
+            c *= 0.88 + 0.2 * mix(0.5, mot, aa) + 0.05 * (hash12(i + 2.0) - 0.5); c = mix(c, c * 0.82, g * aa); patRough = 0.3;
+          } else { // vertical wood boards (wall cladding, counter fronts)
+            float sq = uv.x / (0.12 * sc);
+            float aa = clamp(1.0 - fwidth(sq) * 4.0, 0.0, 1.0);
+            float b = floor(sq), f = fract(sq);
+            float grain = (vnoise(vec2(sq * 3.0, uv.y * 9.0 + b * 7.0)) - 0.5) * 0.2;
+            float seam = 1.0 - smoothstep(0.0, 0.05, min(f, 1.0 - f));
+            c *= 0.84 + 0.24 * hash12(vec2(b, 4.2)) + grain * aa; c *= 1.0 - seam * 0.4 * aa; patRough = 0.6;
           }
           diffuseColor.rgb = c;
         }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (patRough >= 0.0) roughnessFactor = patRough;')
+      .replace('#include <lights_fragment_begin>', 'gDirShade = sunGlass();\n#include <lights_fragment_begin>')
       // indoors: sky light is mostly blocked; the shop's own lamps and their bounce off its walls light the room
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uAmb;')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
@@ -841,16 +1435,50 @@ function surfaceMaterial(LU) {
         }\n` + LIGHT_LOOP);
   });
 }
+// printed / painted pictures (posters, menus, labels, frames' pictures): the atlas, cut out by its alpha, lit by the
+// unit's lamps like its walls
+function decalMaterial(LU, tex) {
+  const m = new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.55, metalness: 0.0, alphaTest: 0.5, envMapIntensity: 0.3 });
+  return atmoMat(m, 'unitDecalL', (sh) => {
+    sh.uniforms.uLP = LU.uLP; sh.uniforms.uLC = LU.uLC; sh.uniforms.uAmb = LU.uAmb; sh.uniforms.uFront = LU.uFront; sh.uniforms.uSide = LU.uSide;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPd;\n' + SUN_PARS_V)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPd = (modelMatrix * vec4(position, 1.0)).xyz;\n' + SUN_V('vWPd'))
+      .replace('#include <shadowmap_vertex>', SUN_SHADOW_V);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPd;\n' + LIGHT_PARS + SUN_F)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uAmb;')
+      .replace('#include <lights_fragment_begin>', 'gDirShade = sunGlass();\n#include <lights_fragment_begin>')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        {
+          float skyF = mix(0.55, 0.07, smoothstep(0.4, 7.0, dot(vWPd.xz, uFront.xy) - uFront.z));
+          reflectedLight.indirectDiffuse *= skyF; reflectedLight.indirectSpecular *= skyF;
+        }\n` + LIGHT_LOOP);
+  });
+}
+// contact shadows / corner darkening: multiplies the colour already in the frame by (1 - a)
+function aoMaterial() {
+  return new THREE.ShaderMaterial({
+    vertexShader: 'attribute float aA; varying float vA; void main(){ vA = aA; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying float vA; void main(){ float a = clamp(vA, 0.0, 1.0); a = a * a * (3.0 - 2.0 * a); gl_FragColor = vec4(vec3(1.0 - a), 1.0); }',
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor,
+    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+  });
+}
 // polished metal (mirrors, elevator doors, machines): the unit's lamps give it highlights
 function metalMaterial(LU) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1.0, roughness: 0.08 });
   return atmoMat(m, 'unitMetalL', (sh) => {
-    sh.uniforms.uLP = LU.uLP; sh.uniforms.uLC = LU.uLC; sh.uniforms.uAmb = LU.uAmb; sh.uniforms.uFront = LU.uFront;
+    sh.uniforms.uLP = LU.uLP; sh.uniforms.uLC = LU.uLC; sh.uniforms.uAmb = LU.uAmb; sh.uniforms.uFront = LU.uFront; sh.uniforms.uSide = LU.uSide;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPm;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPm = (modelMatrix * vec4(position, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPm;\n' + SUN_PARS_V)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPm = (modelMatrix * vec4(position, 1.0)).xyz;\n' + SUN_V('vWPm'))
+      .replace('#include <shadowmap_vertex>', SUN_SHADOW_V);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPm;\n' + LIGHT_PARS)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPm;\n' + LIGHT_PARS + SUN_F)
+      .replace('#include <lights_fragment_begin>', 'gDirShade = sunGlass();\n#include <lights_fragment_begin>')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         {
           float skyF = mix(0.6, 0.1, smoothstep(0.4, 7.0, dot(vWPm.xz, uFront.xy) - uFront.z));
@@ -979,12 +1607,15 @@ export class Units {
       u.doorOpen = 0;
     }
     // shared materials
+    this.art = new InteriorArt();
     this.surf = surfaceMaterial(newLU());
     this.matPool = [];   // per-unit materials (each its own lamp uniforms), reused so their shader programs stay alive
     this.clock = 0;
     this.glowMat = atmoMat(new THREE.MeshBasicMaterial({ vertexColors: true }), 'unitGlow');
     this.glassMat = atmoMat(new THREE.MeshStandardMaterial({ color: 0xbfd9e6, transparent: true, opacity: 0.16, roughness: 0.04, metalness: 0.25, depthWrite: false }), 'unitGlass');
     this.metalMat = atmoMat(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1.0, roughness: 0.08 }), 'unitMetal');
+    this.glowTexMat = atmoMat(new THREE.MeshBasicMaterial({ map: this.art.tex, vertexColors: true, alphaTest: 0.5 }), 'unitGlowTex');
+    this.aoMat = aoMaterial();
     this.layers = {};
     for (const [name, mat] of [['solid', this.surf], ['glow', this.glowMat], ['glass', this.glassMat], ['metal', this.metalMat]]) {
       const m = new THREE.Mesh(new THREE.BufferGeometry(), mat);
@@ -1075,6 +1706,22 @@ export class Units {
     }
   }
 
+  toGeoT(pk) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pk.p, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(pk.n, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(pk.c, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(pk.uv, 2));
+    g.setIndex(new THREE.BufferAttribute(pk.i, 1));
+    return g;
+  }
+  toGeoA(pk) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pk.p, 3));
+    g.setAttribute('aA', new THREE.BufferAttribute(pk.a, 1));
+    g.setIndex(new THREE.BufferAttribute(pk.i, 1));
+    return g;
+  }
   toGeo(pk) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pk.p, 3));
@@ -1086,21 +1733,22 @@ export class Units {
   }
 
   build(u) {
-    const k = buildInterior(u);
-    if (!u.mp) u.mp = this.matPool.pop() || (() => { const LU = newLU(); return { LU, solid: surfaceMaterial(LU), metal: metalMaterial(LU) }; })();
+    const k = buildInterior(u, this.art);
+    if (!u.mp) u.mp = this.matPool.pop() || (() => { const LU = newLU(); return { LU, solid: surfaceMaterial(LU), metal: metalMaterial(LU), decal: decalMaterial(LU, this.art.tex) }; })();
     packLights(u, k, u.mp.LU);
-    u.mp.LU.uFront.value.set(u.F.ix, u.F.iz, u.F.ox * u.F.ix + u.F.oz * u.F.iz, 0);
+    u.mp.LU.uFront.value.set(u.F.ix, u.F.iz, u.F.ox * u.F.ix + u.F.oz * u.F.iz, u.uw / 2);
+    u.mp.LU.uSide.value.set(u.F.rx, u.F.rz, u.F.ox * u.F.rx + u.F.oz * u.F.rz, u.doorA);
     u.geo = {};
     u.meshes = [];
-    const mats = { solid: u.mp.solid, glow: this.glowMat, glass: this.glassMat, metal: u.mp.metal };
-    for (const name of ['solid', 'glow', 'glass', 'metal']) {
+    const mats = { solid: u.mp.solid, glow: this.glowMat, glass: this.glassMat, metal: u.mp.metal, decal: u.mp.decal, glowTex: this.glowTexMat, ao: this.aoMat };
+    for (const name of ['solid', 'glow', 'glass', 'metal', 'decal', 'glowTex', 'ao']) {
       const pk = k.L[name].pack();
-      u.geo[name] = pk;
       if (!pk.p.length) continue;
-      const m = new THREE.Mesh(this.toGeo(pk), mats[name]);
+      const m = new THREE.Mesh(name === 'ao' ? this.toGeoA(pk) : pk.uv ? this.toGeoT(pk) : this.toGeo(pk), mats[name]);
       m.matrixAutoUpdate = false;
-      m.receiveShadow = name === 'solid';
+      m.receiveShadow = name === 'solid' || name === 'decal';
       if (name === 'glass') m.renderOrder = 6;
+      if (name === 'ao') m.renderOrder = 5;
       this.scene.add(m);
       u.meshes.push(m);
     }

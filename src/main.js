@@ -126,6 +126,7 @@ const focus = new THREE.Vector3();
 let frameErrors = 0;
 // cutscene camera: glide to the shot and hold it
 const _cutV = new THREE.Vector3(), _sunV = new THREE.Vector3(), _probeC = new THREE.Vector3();
+const _lensHit = {};
 function updateCutCam(dt) {
   const c = G.cutCam, cam = G.camera;
   _cutV.set(c.pos[0], c.pos[1], c.pos[2]);
@@ -240,11 +241,22 @@ function frameInner() {
   gu.uShTint.value.setRGB(0.97 - nt * 0.07, 1.0 - nt * 0.04, 1.03 + nt * 0.11);
   gu.uHiTint.value.setRGB(1.06 + nt * 0.06, 1.0 - nt * 0.02, 0.92);
   gu.uWater.value = G.cam.underwater ? 1 : 0;
-  // raindrops on the lens while it rains (not indoors, underwater or in the cockpit view)
+  // raindrops on the lens while it rains: most in a car's chase view (the camera rides out in the rain), a few on
+  // foot, all but none in first person (your eyes blink them away), more when looking up into it, fewer at speed
+  // (blown off); none in the cockpit view (the windshield has its own), indoors, underwater or under a roof / awning
   {
-    const P = G.player, I = G.interiors;
+    const P = G.player, I = G.interiors, cam = G.cam;
     const indoor = I && I.cur && !P.vehicle && I.inside(I.cur, P.pos.x, P.pos.z);
-    const want = !G.cam.underwater && !G.cam.cockpit && !indoor ? Math.min(1, (G.atmos.w.rain || 0) * 1.2) : 0;
+    if (!(G.lensCoverT > 0)) {
+      G.lensCoverT = 0.2;
+      const cp = G.camera.position;
+      G.lensCovered = !!G.world.statics.raycast(cp.x, cp.y, cp.z, 0, 1, 0, 40, _lensHit);
+    } else G.lensCoverT -= raw;
+    const v = P.vehicle;
+    let k = v ? (cam.cockpit ? 0 : 0.85) : cam.fpFoot ? 0.06 : 0.35;
+    k *= 1 + Math.max(0, -cam.pitch) * 1.6;
+    if (v && v.speed > 22) k *= Math.max(0.35, 1 - (v.speed - 22) / 30);
+    const want = !cam.underwater && !indoor && !G.lensCovered ? Math.min(1, (G.atmos.w.rain || 0) * 1.2 * k) : 0;
     gu.uLensRain.value += (want - gu.uLensRain.value) * Math.min(1, raw * 0.6);
   }
   // sun shafts: strongest with a low sun in front of the camera, none at night, under cloud or underwater

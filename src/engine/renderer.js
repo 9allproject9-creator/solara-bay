@@ -202,40 +202,54 @@ const GradeShader = {
     uniform sampler2D tRays;
     varying vec2 vUv;
     float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-    // raindrops on the lens: a grid of cells, each with a drop that beads up, slides a little and dries; inside a
-    // drop the picture is flipped and magnified like a tiny lens. Returns the uv offset (xy) and the drop rim (z).
-    vec3 lensDrops(vec2 uv, float sc, float t, float seed){
+    // raindrops on the lens: a grid of cells, a few of which hold a bead that forms, creeps down and dries. A bead is
+    // a tiny convex lens right on the glass: it shows the scene just behind it, a little magnified and soft (the lens
+    // is focused far past it), with a glint at the top and a bright crescent along the bottom where it gathers light.
+    // Beads keep to the edges of the frame - the middle, where you look, stays clear. (They used to flip and enlarge
+    // a far patch of the picture: at night on a lit wet road that patch was the black sky, so the screen filled with
+    // dark circles.) Returns the uv offset (xy), the glint (z) and the coverage (w).
+    vec4 lensDrops(vec2 uv, float sc, float t, float seed){
       vec2 q = uv * vec2(uAspect, 1.0) * sc;
       vec2 id = floor(q), f = fract(q) - 0.5;
+      vec2 cc = (id + 0.5) / (sc * vec2(uAspect, 1.0)) - 0.5;
+      float edge = smoothstep(0.17, 0.5, length(cc));
       float r0 = h12(id + seed);
-      if (r0 > 0.26) return vec3(0.0);
-      float ph = fract(t * (0.05 + 0.06 * h12(id + seed + 3.0)) + r0 * 7.0);
-      vec2 c = (vec2(h12(id + seed + 1.0), h12(id + seed + 2.0)) - 0.5) * 0.55;
-      c.y += 0.18 - ph * 0.3;
-      float r = (0.1 + 0.16 * h12(id + seed + 4.0)) * smoothstep(0.0, 0.06, ph) * (1.0 - smoothstep(0.55, 0.85, ph));
-      vec2 d = f - c; d.y *= 0.9;
+      if (r0 > 0.22 * edge) return vec4(0.0);
+      float ph = fract(t * (0.035 + 0.05 * h12(id + seed + 3.0)) + r0 * 7.0);
+      vec2 c = (vec2(h12(id + seed + 1.0), h12(id + seed + 2.0)) - 0.5) * 0.5;
+      c.y += 0.12 - ph * 0.22;
+      float r = (0.08 + 0.12 * h12(id + seed + 4.0)) * smoothstep(0.0, 0.08, ph) * (1.0 - smoothstep(0.62, 0.9, ph));
+      vec2 d = f - c; d.y *= 0.92;
       float L = length(d);
-      if (L > r || r < 0.01) return vec3(0.0);
-      vec2 off = -d * 2.2 / (sc * vec2(uAspect, 1.0));
-      return vec3(off, smoothstep(r * 0.55, r, L));
+      if (r < 0.012 || L > r) return vec4(0.0);
+      float k = L / r;
+      vec2 dn = d / r;
+      vec2 off = -dn * (0.25 + 0.75 * k * k) * r * 1.3 / (sc * vec2(uAspect, 1.0));
+      float glint = smoothstep(0.34, 0.0, length(dn - vec2(-0.32, 0.4)));
+      float crescent = smoothstep(0.55, 0.92, k) * smoothstep(0.05, -0.75, dn.y);
+      return vec4(off, glint * 0.75 + crescent * 0.35, 1.0 - smoothstep(0.8, 1.0, k));
     }
     void main(){
       vec2 dir = vUv - 0.5;
       float d2 = dot(dir, dir);
       vec2 uv = vUv;
       if (uWater > 0.0) uv += vec2(sin(vUv.y * 40.0 + uTime * 3.0), cos(vUv.x * 30.0 + uTime * 2.4)) * 0.004 * uWater;
-      float dropRim = 0.0; bool inDrop = false;
-      if (uLensRain > 0.01) {
-        vec3 dA = lensDrops(vUv, 7.0, uTime, 0.0);
-        vec3 dB = lensDrops(vUv, 11.0, uTime * 1.3, 17.0);
-        vec3 dd = dA.z > 0.0 || dA.x != 0.0 ? dA : dB;
-        uv += dd.xy * uLensRain; dropRim = dd.z * uLensRain; inDrop = dd.x != 0.0 || dd.y != 0.0;
-      }
       vec3 c = texture2D(tDiffuse, uv).rgb;
-      c *= 1.0 - dropRim * 0.12;
-      if (uCA > 0.0 && !inDrop) {
+      if (uCA > 0.0) {
         c.r = texture2D(tDiffuse, uv - dir * uCA * (0.4 + d2 * 4.0)).r;
         c.b = texture2D(tDiffuse, uv + dir * uCA * (0.4 + d2 * 4.0)).b;
+      }
+      if (uLensRain > 0.01) {
+        vec4 dA = lensDrops(vUv, 7.0, uTime, 0.0);
+        vec4 dd = dA.w > 0.0 ? dA : lensDrops(vUv, 13.0, uTime * 1.3, 17.0);
+        if (dd.w > 0.0) {
+          vec2 du = uv + dd.xy, bo = vec2(0.001, 0.001 * uAspect);
+          vec3 s = (texture2D(tDiffuse, du + bo).rgb + texture2D(tDiffuse, du - bo).rgb
+            + texture2D(tDiffuse, du + vec2(bo.x, -bo.y)).rgb + texture2D(tDiffuse, du - vec2(bo.x, -bo.y)).rgb) * 0.25;
+          float sl = min(dot(s, vec3(0.3333)), 2.0);
+          s = s * 1.04 + dd.z * (s * 0.7 + 0.025 + sl * 0.2);
+          c = mix(c, s, dd.w * uLensRain);
+        }
       }
       // speed blur: at high speed the edges of the frame streak toward the centre (the middle stays sharp);
       // the fringe-free blur replaces the chromatic split there, so the two don't fight

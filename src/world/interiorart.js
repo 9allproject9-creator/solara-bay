@@ -814,6 +814,191 @@ function drawRecord(g, x, y, w, h, i) { // album covers (bar / cafe walls)
   g.font = `900 ${Math.round(h * 0.13)}px ${DISP}`; g.fillText(['NIGHT DRIVE', 'SUNSET', 'CORAL', 'WAVES', 'BLUE NOTE', 'NEON'][i % 6], x + 6, y + 6);
 }
 
+// ---------- boards (the surf shop builds each board's plate from the same outline, so the art fits it) ----------
+// surfboards: shape 0 shortboard, 1 longboard, 2 fish, 3 funboard; base = the deck colour, a / b = the art's colours
+export const SURF = [
+  { shape: 1, base: '#fbf3e0', a: '#d9534f', b: '#2d7ac9' },
+  { shape: 0, base: '#f6f3ec', a: '#0e7c86', b: '#ffb347' },
+  { shape: 2, base: '#3dd6c4', a: '#ffffff', b: '#ff7a3d' },
+  { shape: 0, base: '#ffffff', a: '#ff57a8', b: '#1f2a44' },
+  { shape: 3, base: '#ffd23f', a: '#1f2a44', b: '#ffffff' },
+  { shape: 1, base: '#2d7ac9', a: '#ffffff', b: '#ffd23f' },
+  { shape: 0, base: '#ff7a3d', a: '#ffffff', b: '#1f2a44' },
+  { shape: 2, base: '#f2ead8', a: '#3a6a2a', b: '#c98a1a' },
+];
+// a board's outline as [x, y]: x -1..1 across, y -1 (tail) .. 1 (nose); denser near the ends
+export function boardOutline(shape, n = 22) {
+  const S = (x) => Math.max(0, Math.sin(x)), C = (x) => Math.max(0, Math.cos(x)), H = Math.PI / 2;   // clamped: a cos a hair past 90 degrees would make a NaN
+  const hw = (t) => {
+    if (shape === 1) return (t < 0.5 ? 0.5 + 0.5 * S((t / 0.5) * H) ** 0.6 : C(((t - 0.5) / 0.5) * H) ** 0.42) * (t < 0.05 ? Math.sqrt(1 - ((0.05 - t) / 0.05) ** 2) : 1);
+    if (shape === 2) return t < 0.42 ? 0.6 + 0.4 * S((t / 0.42) * H) ** 0.7 : C(((t - 0.42) / 0.58) * H) ** 0.85;
+    if (shape === 3) return (t < 0.48 ? 0.42 + 0.58 * S((t / 0.48) * H) ** 0.65 : C(((t - 0.48) / 0.52) * H) ** 0.7) * (t < 0.04 ? Math.sqrt(1 - ((0.04 - t) / 0.04) ** 2) : 1);
+    return t < 0.45 ? 0.34 + 0.66 * S((t / 0.45) * H) ** 0.7 : C(((t - 0.45) / 0.55) * H) ** 1.1;
+  };
+  const T = (i) => 0.5 - 0.5 * Math.cos((Math.PI * i) / n), out = [];
+  for (let i = 0; i <= n; i++) { const t = T(i); out.push([Math.max(0, hw(t)), 2 * t - 1]); }
+  for (let i = n - 1; i >= 1; i--) { const t = T(i); out.push([-Math.max(0, hw(t)), 2 * t - 1]); }
+  const w0 = hw(0);
+  if (w0 > 0.001) { out.push([-w0, -1]); if (shape === 2) out.push([0, -0.84]); }
+  return out;
+}
+// a skateboard deck: straight sides and round ends; e = the width over the length (the ends' share of y)
+export function deckOutline(e = 0.26, n = 8) {
+  const out = [];
+  for (let i = 0; i <= n; i++) { const t = (i / n) * Math.PI; out.push([Math.cos(t), 1 - e + e * Math.sin(t)]); }
+  for (let i = 0; i <= n; i++) { const t = Math.PI + (i / n) * Math.PI; out.push([Math.cos(t), -1 + e + e * Math.sin(t)]); }
+  return out;
+}
+function outlinePath(g, pts, cx, cy, sx, sy) {
+  g.beginPath(); pts.forEach((p, k) => { const px = cx + p[0] * sx, py = cy - p[1] * sy; if (k) g.lineTo(px, py); else g.moveTo(px, py); }); g.closePath();
+}
+function drawSurf(g, x, y, w, h, i) {
+  const B = SURF[i % SURF.length], cx = x + w / 2, cy = y + h / 2, sx = w / 2 - 0.5, sy = h / 2 - 0.5;
+  g.save();
+  outlinePath(g, boardOutline(B.shape, 48), cx, cy, sx, sy);
+  g.fillStyle = B.base; g.fill(); g.clip();
+  const Y = (v) => cy - v * sy;   // board y (-1 tail .. 1 nose) -> canvas
+  switch (i % 8) {
+    case 0: // racing stripes down the middle and a round badge near the nose
+      for (const s of [-1, 1]) { g.fillStyle = B.a; g.fillRect(cx + s * 7 - 3, y, 6, h); g.fillStyle = B.b; g.fillRect(cx + s * 11 - 1, y, 2, h); }
+      g.fillStyle = B.b; g.beginPath(); g.arc(cx, Y(0.55), 9, 0, 7); g.fill(); g.fillStyle = B.base; g.beginPath(); g.arc(cx, Y(0.55), 5, 0, 7); g.fill();
+      break;
+    case 1: // a colour fade over the tail, a slim pinline
+      g.fillStyle = grad(g, 0, Y(-1), 0, Y(-0.2), [B.b, 'rgba(255,179,71,0)']); g.fillRect(x, Y(-0.2), w, Y(-1) - Y(-0.2));
+      g.strokeStyle = B.a; g.lineWidth = 1.5; outlinePath(g, boardOutline(B.shape, 48), cx, cy, sx - 5, sy - 6); g.stroke();
+      g.fillStyle = B.a; g.beginPath(); g.moveTo(cx, Y(0.32)); g.lineTo(cx + 9, Y(0.18)); g.lineTo(cx, Y(0.04)); g.lineTo(cx - 9, Y(0.18)); g.fill();
+      break;
+    case 2: // white rails, an orange flower near the nose
+      g.strokeStyle = B.a; g.lineWidth = 9; outlinePath(g, boardOutline(B.shape, 48), cx, cy, sx, sy); g.stroke();
+      g.fillStyle = B.b; for (let k = 0; k < 6; k++) { const t = (k / 6) * Math.PI * 2; g.beginPath(); g.ellipse(cx + Math.cos(t) * 6, Y(0.45) + Math.sin(t) * 6, 6, 3.5, t, 0, 7); g.fill(); }
+      g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(cx, Y(0.45), 3.5, 0, 7); g.fill();
+      break;
+    case 3: { // sprayed nose and tail
+      for (const [v, r] of [[1, 0.5], [-1, 0.35]]) { const rg = g.createRadialGradient(cx, Y(v), 2, cx, Y(v), h * r); rg.addColorStop(0, B.a); rg.addColorStop(1, 'rgba(255,87,168,0)'); g.fillStyle = rg; g.fillRect(x, y, w, h); }
+      g.fillStyle = B.b; g.font = `900 ${Math.round(w * 0.3)}px ${DISP}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.save(); g.translate(cx, Y(0.05)); g.rotate(-Math.PI / 2); g.fillText('SOLARA', 0, 0); g.restore();
+      break;
+    }
+    case 4: // bands across the nose
+      for (let k = 0; k < 3; k++) { g.fillStyle = k % 2 ? B.b : B.a; g.fillRect(x, Y(0.62 - k * 0.07), w, Y(0.55) - Y(0.62)); }
+      g.fillStyle = B.a; g.fillRect(x, Y(-0.7), w, 3);
+      break;
+    case 5: { // a sun over a wave line
+      g.fillStyle = B.b; g.beginPath(); g.arc(cx, Y(0.2), w * 0.28, 0, 7); g.fill();
+      g.strokeStyle = B.a; g.lineWidth = 3; g.beginPath();
+      for (let k = 0; k <= 20; k++) { const px = x + (k / 20) * w, py = Y(0.02) + Math.sin(k * 0.9) * 3; if (k) g.lineTo(px, py); else g.moveTo(px, py); }
+      g.stroke();
+      g.strokeStyle = B.a; g.lineWidth = 2; outlinePath(g, boardOutline(B.shape, 48), cx, cy, sx - 4, sy - 4); g.stroke();
+      break;
+    }
+    case 6: // a centre stripe with an outline
+      g.fillStyle = B.b; g.fillRect(cx - 9, y, 18, h); g.fillStyle = B.a; g.fillRect(cx - 6, y, 12, h);
+      break;
+    default: { // palm leaves and a gold dot
+      g.fillStyle = B.a;
+      for (let k = 0; k < 5; k++) { const t = -Math.PI / 2 + (k - 2) * 0.55; g.beginPath(); g.ellipse(cx + Math.cos(t) * 11, Y(0.4) + Math.sin(t) * 11, 12, 3.2, t, 0, 7); g.fill(); }
+      g.fillRect(cx - 1.2, Y(0.4), 2.4, Y(0.05) - Y(0.4));
+      g.fillStyle = B.b; g.beginPath(); g.arc(cx, Y(-0.55), 5, 0, 7); g.fill();
+    }
+  }
+  g.fillStyle = 'rgba(70,45,25,0.55)'; g.fillRect(cx - 0.6, y, 1.2, h);                      // stringer
+  g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(cx - w * 0.3, y, w * 0.08, h);           // gloss
+  g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.16)'; outlinePath(g, boardOutline(B.shape, 48), cx, cy, sx, sy); g.stroke();
+  g.restore();
+}
+function drawDeck(g, x, y, w, h, i) {
+  const cx = x + w / 2, cy = y + h / 2, sx = w / 2 - 0.5, sy = h / 2 - 0.5, pts = deckOutline(w / h, 16);
+  g.save(); outlinePath(g, pts, cx, cy, sx, sy); g.clip();
+  switch (i % 6) {
+    case 0: g.fillStyle = '#1d1d1f'; g.fillRect(x, y, w, h); g.fillStyle = '#e8302f'; g.beginPath(); g.arc(cx, cy - h * 0.18, w * 0.36, 0, 7); g.fill();
+      g.fillStyle = '#ffffff'; g.font = `900 ${Math.round(w * 0.42)}px ${DISP}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.save(); g.translate(cx, cy + h * 0.12); g.rotate(-Math.PI / 2); g.fillText('SOLARA', 0, 0); g.restore(); break;
+    case 1: g.fillStyle = grad(g, 0, y, 0, y + h, ['#ffb347', '#ff5e7e', '#6b3fa0']); g.fillRect(x, y, w, h);
+      g.fillStyle = '#1a1020'; g.fillRect(cx - 1.5, cy - h * 0.05, 3, h * 0.4);
+      for (let k = 0; k < 5; k++) { const t = -Math.PI / 2 + (k - 2) * 0.6; g.beginPath(); g.ellipse(cx + Math.cos(t) * 12, cy - h * 0.05 + Math.sin(t) * 12, 13, 3.5, t, 0, 7); g.fill(); } break;
+    case 2: { const q = w / 5; for (let r = 0; r < 12; r++) for (let c = 0; c < 5; c++) { g.fillStyle = (r + c) % 2 ? '#111' : '#f2f2f2'; g.fillRect(x + c * q, y + r * q, q, q); }
+      g.fillStyle = '#d02f2f'; g.fillRect(x, cy + h * 0.05, w, h); break; }
+    case 3: g.fillStyle = '#d9b98a'; g.fillRect(x, y, w, h); g.strokeStyle = 'rgba(120,80,40,0.25)'; g.lineWidth = 1;
+      for (let k = 0; k < 9; k++) { g.beginPath(); g.moveTo(x + 3 + k * 6, y); g.bezierCurveTo(x + 6 + k * 6, y + h * 0.4, x + k * 6, y + h * 0.6, x + 4 + k * 6, y + h); g.stroke(); }
+      g.fillStyle = '#0e7c86'; g.beginPath(); g.moveTo(x, cy + 20); for (let k = 0; k <= 10; k++) g.lineTo(x + (k / 10) * w, cy + 8 + Math.sin(k * 1.3) * 6); g.lineTo(x + w, cy + 30); g.lineTo(x, cy + 30); g.fill(); break;
+    case 4: g.fillStyle = '#1f5fae'; g.fillRect(x, y, w, h); for (let k = 4; k > 0; k--) { g.fillStyle = k % 2 ? '#ffd23f' : '#ffffff'; g.beginPath(); g.arc(cx, cy, k * 6, 0, 7); g.fill(); } break;
+    default: g.fillStyle = '#ff7eb6'; g.fillRect(x, y, w, h); g.fillStyle = '#ffe02f';
+      g.beginPath(); g.moveTo(cx + 8, cy - 40); g.lineTo(cx - 10, cy + 4); g.lineTo(cx + 1, cy + 4); g.lineTo(cx - 8, cy + 42); g.lineTo(cx + 11, cy - 6); g.lineTo(cx, cy - 6); g.closePath(); g.fill();
+  }
+  g.fillStyle = 'rgba(0,0,0,0.55)';   // truck bolts
+  for (const s of [-1, 1]) for (const [bx, by] of [[-5, 0], [5, 0], [-5, 9], [5, 9]]) g.fillRect(cx + bx - 1, cy + s * (h * 0.31 + by) - 1, 2, 2);
+  g.restore();
+}
+// blacklight carpet: neon squiggles, planets and stars on navy, wrapping round so tiles join
+function drawCarpet(g, x, y, w, h) {
+  const rnd = mulberry32(4242);
+  g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+  g.fillStyle = '#0d0a24'; g.fillRect(x, y, w, h);
+  const cols = ['#ff3dd8', '#3dd6ff', '#ffe02f', '#57ff8a', '#ff7a3d', '#9a6bff'];
+  const items = [];
+  for (let k = 0; k < 34; k++) items.push({ t: Math.floor(rnd() * 4), px: rnd() * w, py: rnd() * h, c: cols[Math.floor(rnd() * cols.length)], r: 5 + rnd() * 9, a: rnd() * 6.3 });
+  for (const it of items) for (const ox of [-w, 0, w]) for (const oy of [-h, 0, h]) {
+    const px = x + it.px + ox, py = y + it.py + oy;
+    if (px < x - 30 || px > x + w + 30 || py < y - 30 || py > y + h + 30) continue;
+    g.strokeStyle = it.c; g.fillStyle = it.c; g.lineWidth = 2.5;
+    if (it.t === 0) { g.beginPath(); for (let q = 0; q <= 12; q++) { const sx = px + Math.cos(it.a) * (q - 6) * 2.6 - Math.sin(it.a) * Math.sin(q * 1.1) * 4, sy = py + Math.sin(it.a) * (q - 6) * 2.6 + Math.cos(it.a) * Math.sin(q * 1.1) * 4; if (q) g.lineTo(sx, sy); else g.moveTo(sx, sy); } g.stroke(); }
+    else if (it.t === 1) { g.beginPath(); g.arc(px, py, it.r * 0.6, 0, 7); g.fill(); g.beginPath(); g.ellipse(px, py, it.r * 1.1, it.r * 0.32, it.a, 0, 7); g.stroke(); }
+    else if (it.t === 2) { g.beginPath(); for (let q = 0; q < 8; q++) { const rr2 = q % 2 ? it.r * 0.3 : it.r * 0.8, t = it.a + (q / 8) * Math.PI * 2; if (q) g.lineTo(px + Math.cos(t) * rr2, py + Math.sin(t) * rr2); else g.moveTo(px + Math.cos(t) * rr2, py + Math.sin(t) * rr2); } g.closePath(); g.fill(); }
+    else { g.beginPath(); for (let q = 0; q < 3; q++) { const t = it.a + (q / 3) * Math.PI * 2; if (q) g.lineTo(px + Math.cos(t) * it.r * 0.7, py + Math.sin(t) * it.r * 0.7); else g.moveTo(px + Math.cos(t) * it.r * 0.7, py + Math.sin(t) * it.r * 0.7); } g.closePath(); g.stroke(); }
+  }
+  g.restore();
+}
+function drawScore(g, x, y, w, h, i) {
+  g.fillStyle = '#050505'; g.fillRect(x, y, w, h);
+  g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = '#ffb02e'; g.font = `700 ${Math.round(h * 0.26)}px ${DISP}`;
+  g.fillText(i % 2 ? 'TIME' : 'SCORE', x + 6, y + h * 0.24);
+  g.textAlign = 'right'; g.fillStyle = '#ff3d2e'; g.shadowColor = '#ff3d2e'; g.shadowBlur = 8;
+  g.font = `900 ${Math.round(h * 0.78)}px ${DISP}`; g.fillText(i % 2 ? '45' : '128', x + w - 6, y + h * 0.58); g.shadowBlur = 0;
+}
+function drawArrow(g, x, y, w, h) {
+  g.fillStyle = '#16102a'; g.fillRect(x, y, w, h);
+  g.fillStyle = grad(g, x, y, x, y + h, ['#ff57e6', '#3dd6ff']);
+  g.beginPath(); g.moveTo(x + w / 2, y + h * 0.12); g.lineTo(x + w * 0.86, y + h * 0.5); g.lineTo(x + w * 0.64, y + h * 0.5); g.lineTo(x + w * 0.64, y + h * 0.88);
+  g.lineTo(x + w * 0.36, y + h * 0.88); g.lineTo(x + w * 0.36, y + h * 0.5); g.lineTo(x + w * 0.14, y + h * 0.5); g.closePath(); g.fill();
+  g.strokeStyle = '#ffffff'; g.lineWidth = 2.5; g.stroke();
+}
+function drawDirectory(g, x, y, w, h) {
+  g.fillStyle = grad(g, x, y, x, y + h, ['#16181c', '#0b0c0e']); g.fillRect(x, y, w, h);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#d9b25f';
+  g.font = `${Math.round(h * 0.075)}px ${KO}`; g.fillText('층별 안내', x + w / 2, y + h * 0.075);
+  g.font = `600 ${Math.round(h * 0.03)}px ${KO_TXT}`; g.fillText('FLOOR GUIDE', x + w / 2, y + h * 0.13);
+  g.fillRect(x + w * 0.1, y + h * 0.16, w * 0.8, 1.5);
+  const rows = [['12F', '베이 트러스트 본사'], ['10F', '솔라라 미디어'], ['9F', '코스탈 법률사무소'], ['7F', '하버 디자인 랩'], ['5F', '선라이즈 치과'], ['3F', '블루웨이브 아카데미'], ['2F', '공유 오피스 라운지'], ['1F', '로비 · 안내']];
+  rows.forEach(([f, n], k) => {
+    const ry = y + h * (0.22 + k * 0.095);
+    g.textAlign = 'left'; g.fillStyle = '#d9b25f'; g.font = `700 ${Math.round(h * 0.045)}px ${DISP}`; g.fillText(f, x + w * 0.09, ry);
+    g.fillStyle = '#f2f2f2'; fit(g, n, x + w * 0.28, ry, Math.round(h * 0.042), w * 0.66, KO_TXT, '600 ');
+    g.fillStyle = 'rgba(217,178,95,0.25)'; g.fillRect(x + w * 0.09, ry + h * 0.045, w * 0.82, 1);
+  });
+}
+function drawParcel(g, x, y, w, h) {
+  g.fillStyle = '#0f4c8a'; g.fillRect(x, y, w, h);
+  g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `${Math.round(h * 0.17)}px ${KO}`; g.fillText('무인 택배함', x + w / 2, y + h * 0.2);
+  for (const [k, t] of [[0, '택배 찾기'], [1, '택배 보내기']]) {
+    g.fillStyle = k ? '#2d7ac9' : '#ffd23f'; rr(g, x + w * 0.1, y + h * (0.38 + k * 0.3), w * 0.8, h * 0.22, 4); g.fill();
+    g.fillStyle = k ? '#ffffff' : '#1d1d1f'; g.font = `700 ${Math.round(h * 0.12)}px ${KO_TXT}`; g.fillText(t, x + w / 2, y + h * (0.49 + k * 0.3));
+  }
+}
+function drawPrize(g, x, y, w, h) {
+  g.fillStyle = '#120a1e'; g.fillRect(x, y, w, h);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.shadowColor = '#ff3dd8'; g.shadowBlur = 12; g.fillStyle = '#ff7ae6'; g.font = `${Math.round(h * 0.5)}px ${KO}`; g.fillText('경품 교환소', x + w * 0.5, y + h * 0.42);
+  g.shadowColor = '#3dd6ff'; g.fillStyle = '#9aeaff'; g.font = `900 ${Math.round(h * 0.2)}px ${DISP}`; g.fillText('★ PRIZES ★', x + w * 0.5, y + h * 0.82);
+  g.shadowBlur = 0;
+}
+function drawClawTop(g, x, y, w, h) {
+  g.fillStyle = grad(g, x, y, x + w, y, ['#ff3d8a', '#ffb02e']); g.fillRect(x, y, w, h);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffffff'; g.shadowColor = '#7a0f3a'; g.shadowBlur = 4;
+  g.font = `${Math.round(h * 0.62)}px ${KO}`; g.fillText('인형뽑기', x + w / 2, y + h / 2 + 1); g.shadowBlur = 0;
+  g.fillStyle = '#fff6a0'; for (let k = 0; k < 10; k++) { g.beginPath(); g.arc(x + 6 + k * (w - 12) / 9, y + 4, 2, 0, 7); g.fill(); g.beginPath(); g.arc(x + 6 + k * (w - 12) / 9, y + h - 4, 2, 0, 7); g.fill(); }
+}
+
 // ---------- the atlas ----------
 export class InteriorArt {
   constructor() {
@@ -884,6 +1069,15 @@ export class InteriorArt {
       ['hydrant', 160, 224, 1, drawHydrant],
       ['disc', 64, 64, 1, drawDisc],
       ['notice', 112, 158, 6, drawNotice],
+      ['surfArt', 64, 256, SURF.length, drawSurf],
+      ['deck', 58, 224, 6, drawDeck],
+      ['carpet', 256, 256, 1, drawCarpet],
+      ['score', 128, 48, 2, drawScore],
+      ['arrow', 64, 64, 1, drawArrow],
+      ['directory', 192, 288, 1, drawDirectory],
+      ['parcel', 112, 80, 1, drawParcel],
+      ['prize', 256, 80, 1, drawPrize],
+      ['clawTop', 160, 48, 1, drawClawTop],
     ];
     const items = [];
     for (const [name, w, h, n, fn] of S) { this.cells.set(name, []); for (let i = 0; i < n; i++) items.push({ name, w, h, i, fn }); }

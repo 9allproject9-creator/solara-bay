@@ -395,6 +395,7 @@ export function staffDoor(k, wall, pos, leaf = '#c9ccd0') {
   const sp = P(0, 0.039);
   k.decal('staff', 0, sp[0], sp[1], 1.62, 0.34, 0.106, n);
   k.wallTake(wall, pos - hw - 0.1, pos + hw + 0.1);
+  k.hasStaffDoor = true;
   if (wall === 'back') k.take(pos - hw, pos + hw, back - 1.0, back);
   else if (wall === 'right') k.take(W2 - 1.1, W2, pos - hw, pos + hw);
   else k.take(-W2, -W2 + 1.1, pos - hw, pos + hw);

@@ -28,6 +28,39 @@ window.startFree = async () => {
 };
 window.restoreLoop = () => { const G = window.__G; G.__fixedDt = 0; G.renderer.r.setAnimationLoop(() => window.__frame()); };
 
+// camLab: free-camera shots of the city (architecture checks), through photo mode with its limits lifted.
+// shots: [{ label, pos: [x, y, z], look: [x, y, z], hour, rain, fov, player: [x, z] (default under the camera) }]
+window.camLab = async (shots, name, cols = 3, W = 480, H = 300) => {
+  const G = window.__G, r = G.renderer.r, P = G.player, ph = G.photo;
+  r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
+  const rows = Math.ceil(shots.length / cols);
+  const c = document.createElement('canvas'); c.width = cols * W; c.height = rows * H;
+  const g = c.getContext('2d');
+  const W0 = r.domElement.width, H0 = r.domElement.height;
+  for (let k = 0; k < shots.length; k++) {
+    const s = shots[k];
+    if (ph.on) ph.exit();
+    if (P.vehicle && P.exitVehicle) P.exitVehicle(true);
+    G.atmos.setHour(s.hour !== undefined ? s.hour : 12); G.atmos.timeFrozen = true;
+    if (G.atmos.setWeather) G.atmos.setWeather(s.rain ? 'rain' : 'clear', true);
+    const pp = s.player || [s.pos[0], s.pos[2]];
+    P.pos.x = pp[0]; P.pos.z = pp[1]; if (P.vel) P.vel.set(0, 0, 0);
+    for (let i = 0; i < 40; i++) window.__frame();   // the world streams in round the player
+    ph.enter();
+    const dx = s.look[0] - s.pos[0], dy = s.look[1] - s.pos[1], dz = s.look[2] - s.pos[2];
+    ph.pos.set(s.pos[0], s.pos[1], s.pos[2]); ph.anchor.set(s.pos[0], s.pos[1], s.pos[2]);
+    ph.yaw = Math.atan2(-dx, -dz); ph.pitch = Math.atan2(dy, Math.hypot(dx, dz)); ph.roll = 0; ph.fov = s.fov || 60;
+    for (let i = 0; i < 40; i++) window.__frame();
+    g.drawImage(r.domElement, 0, 0, W0, H0, (k % cols) * W, Math.floor(k / cols) * H, W, H);
+    g.fillStyle = '#000a'; g.fillRect((k % cols) * W, Math.floor(k / cols) * H, W, 22);
+    g.fillStyle = '#fff'; g.font = 'bold 14px sans-serif'; g.fillText(s.label, (k % cols) * W + 8, Math.floor(k / cols) * H + 16);
+  }
+  if (ph.on) ph.exit();
+  G.atmos.timeFrozen = false;
+  await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.85) });
+  return name;
+};
+
 // poses: [label, Pm, prep(h, P), steps, view ('side'|'front'|'back'|'diag'), dist, who (actor, default player)]
 window.poseLab = async (poses, name, cols = 4, W = 400, H = 380) => {
   const G = window.__G, R = G.renderer, r = R.r, cam = G.camera;

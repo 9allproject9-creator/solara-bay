@@ -117,7 +117,7 @@ export class StaticWorld {
         if (c) {
           for (let k = 0; k < c.length; k++) {
             const o = c[k];
-            if (o._s === s || o.dead || o === ignore || o.noRay || (boxesOnly && o.kind !== 'box')) continue;
+            if (o._s === s || o.dead || o === ignore || o.noRay || (boxesOnly && o.kind !== 'box' && !o.building)) continue;
             o._s = s;
             if (o.kind === 'box') {
               // slab test

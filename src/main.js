@@ -241,6 +241,12 @@ function frameInner() {
   gu.uShTint.value.setRGB(0.97 - nt * 0.07, 1.0 - nt * 0.04, 1.03 + nt * 0.11);
   gu.uHiTint.value.setRGB(1.06 + nt * 0.06, 1.0 - nt * 0.02, 0.92);
   gu.uWater.value = G.cam.underwater ? 1 : 0;
+  // small building details (balconies, awnings, fire escapes, window units) only near the camera: far away they'd be
+  // a few shimmering pixels for many thousands of triangles
+  {
+    const cp = G.camera.position, nd = G.world.bdata && G.world.bdata.nearDetails;
+    if (nd) for (const m of nd) { const s = m.geometry.boundingSphere; m.visible = s.center.distanceTo(cp) < s.radius + 430; }
+  }
   // raindrops on the lens while it rains: most in a car's chase view (the camera rides out in the rain), a few on
   // foot, all but none in first person (your eyes blink them away), more when looking up into it, fewer at speed
   // (blown off); none in the cockpit view (the windshield has its own), indoors, underwater or under a roof / awning

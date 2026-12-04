@@ -82,7 +82,7 @@ class Kit {
   cyl(a, d, r, y0, y1, color, opt = {}) {
     const [x, z] = this.P(a, d);
     const c = typeof color === 'string' ? rgb(color) : color;
-    this.L[opt.layer || 'solid'].cyl(x, z, r, CURB_H + y0, CURB_H + y1, c, opt.seg || 12, 0, 1, !!opt.bot);
+    this.L[opt.layer || 'solid'].cyl(x, z, r, CURB_H + y0, CURB_H + y1, c, opt.seg || 12, opt.pat || 0, opt.sc || 1, !!opt.bot);
     if (opt.col) this.cols.push({ kind: 'cyl', x, z, r, minY: -1, maxY: CURB_H + y1 });
   }
   pick(arr) { return arr[Math.floor(this.rnd() * arr.length)]; }
@@ -192,6 +192,63 @@ function screenOn(k, a0, a1, d0, d1, y0, y1, color, bezel = '#111') {
   k.box(a0, a1, d0 - 0.006, d0 - 0.002, y0, y1, color, { layer: 'glow', k: 1.1 });
   k.light((a0 + a1) / 2, d0 - 0.45, (y0 + y1) / 2, color, 1.3 * (a1 - a0) * (y1 - y0), 3.5, 0);
 }
+// shelves along a side wall (s = +1 right wall, -1 left wall)
+function sideShelf(k, s, d0, d1, h, colors = PRODUCT, depth = 0.4) {
+  const aw = s * (k.u.uw / 2 - 0.12);
+  k.box(aw, aw - s * depth, d0, d1, 0, 0.12, '#3a3c40', { col: true });
+  k.box(aw, aw - s * 0.04, d0, d1, 0, h, '#bfc2c6');
+  for (let y = 0.35; y < h - 0.2; y += 0.42) {
+    k.box(aw, aw - s * depth, d0, d1, y - 0.025, y, '#d0d2d4');
+    for (let d = d0 + 0.05; d < d1 - 0.2; d += k.r(0.14, 0.3)) {
+      const w = k.r(0.1, 0.22), hh = k.r(0.1, 0.32);
+      k.box(aw - s * 0.06, aw - s * (depth - 0.05), d, d + w, y, y + hh, k.pick(colors));
+    }
+  }
+}
+// a chrome rail on a side wall with clothes hanging from it
+function wallRail(k, s, d0, d1) {
+  const aw = s * (k.u.uw / 2 - 0.12);
+  k.box(aw - s * 0.3, aw - s * 0.33, d0, d1, 1.68, 1.71, '#d9dde3', { layer: 'metal' });
+  for (const d of [d0, d1]) k.box(aw, aw - s * 0.33, d - 0.015, d + 0.015, 1.66, 1.7, '#d9dde3', { layer: 'metal' });
+  for (let d = d0 + 0.08; d < d1 - 0.06; d += 0.11) garment(k, d, aw - s * 0.31, 'd', k.pick(GARMENT));
+}
+// sofa: plinth, seat cushion, back, arms; faceD +1 = the sitter faces +d, -1 = faces -d
+function sofa(k, a, d, w, faceD, col) {
+  k.box(a - w / 2, a + w / 2, d - 0.42, d + 0.42, 0, 0.1, '#2a2420', { col: true });
+  k.box(a - w / 2, a + w / 2, d - 0.42, d + 0.42, 0.1, 0.4, col);
+  k.box(a - w / 2 + 0.14, a + w / 2 - 0.14, d - 0.38, d + 0.38, 0.4, 0.5, col, { k: 1.08 });
+  k.box(a - w / 2, a + w / 2, d - faceD * 0.42, d - faceD * 0.24, 0.4, 0.92, col, { k: 0.88 });
+  for (const s of [-1, 1]) k.box(a + s * (w / 2 - 0.14), a + s * (w / 2), d - 0.42, d + 0.42, 0.4, 0.66, col, { k: 0.94 });
+}
+// a column: gilt base and capital, marble shaft
+function column(k, a, d, r, shaft = '#ece6da', trim = '#c9a46a') {
+  k.cyl(a, d, r + 0.08, 0, 0.2, trim, { seg: 16 });
+  k.cyl(a, d, r, 0.2, HC - 0.28, shaft, { seg: 16, pat: 3, sc: 0.5, col: true });
+  k.cyl(a, d, r + 0.06, HC - 0.28, HC - 0.2, trim, { seg: 16 });
+  k.cyl(a, d, r + 0.12, HC - 0.2, HC, shaft, { seg: 16 });
+}
+// a vase of flowers
+function flowers(k, a, d, y, s = 1) {
+  k.cyl(a, d, 0.13 * s, y, y + 0.3 * s, '#e8e2d6', { seg: 12 });
+  for (let i = 0; i < 9; i++) { const t = k.r(0, 6.28), rr = k.r(0.03, 0.2) * s, h0 = y + (0.28 + k.r(0, 0.12)) * s; k.cyl(a + Math.cos(t) * rr, d + Math.sin(t) * rr, 0.035 * s, h0, h0 + 0.16 * s, '#3c7a42', { seg: 5 }); }
+  for (let i = 0; i < 16; i++) { const t = k.r(0, 6.28), rr = k.r(0, 0.24) * s, h0 = y + (0.4 + k.r(0, 0.2)) * s; k.cyl(a + Math.cos(t) * rr, d + Math.sin(t) * rr, 0.05 * s, h0, h0 + 0.07 * s, k.pick(['#f4a6b8', '#ffffff', '#d23b5c', '#ffd36b', '#c49bff', '#ff8c6b']), { seg: 6 }); }
+}
+// a framed picture on a side wall: a coastal landscape in three bands (sky, sea, sand) or a sunset
+function artSide(k, s, d, y, w, h) {
+  const aw = s * (k.u.uw / 2 - 0.12);
+  const pal = k.pick([['#8fc3e0', '#2a6f8a', '#e6c98f'], ['#f2a96b', '#c4587a', '#3a2f5a'], ['#cfe3ea', '#5d9a7a', '#2f4a3a'], ['#ffd9a0', '#ff8c6b', '#2a6f8a']]);
+  k.box(aw, aw - s * 0.05, d - w / 2 - 0.07, d + w / 2 + 0.07, y - 0.07, y + h + 0.07, '#b8924f');
+  for (let i = 0; i < 3; i++) k.box(aw - s * 0.05, aw - s * 0.06, d - w / 2, d + w / 2, y + h * (1 - (i + 1) / 3), y + h * (1 - i / 3), pal[i]);
+}
+// a garment on a hanger; along = 'a' when the rail runs along a (the garment is thin in a), 'd' otherwise
+function garment(k, x, d, along, col) {
+  const L = k.pick([0.62, 0.66, 0.7, 0.95, 0.82]), w = L > 0.9 ? 0.21 : 0.24, y0 = 1.46 - L;
+  const B = (t0, t1, w0, w1, ya, yb, c, o) => along === 'a' ? k.box(x + t0, x + t1, d + w0, d + w1, ya, yb, c, o) : k.box(d + w0, d + w1, x + t0, x + t1, ya, yb, c, o);
+  B(-0.004, 0.004, -0.01, 0.01, 1.5, 1.6, '#2a2b2e');                 // hook
+  B(-0.015, 0.015, -w + 0.05, w - 0.05, 1.42, 1.5, col, { k: 0.9 });   // shoulders
+  B(-0.015, 0.015, -w, w, y0, 1.42, col);                              // body
+  if (L < 0.9) B(-0.017, 0.017, -w, w, y0, y0 + 0.05, col, { k: 0.8 }); // hem
+}
 function rug(k, a0, a1, d0, d1, col) { k.box(a0, a1, d0, d1, 0.02, 0.045, col, { pat: 4, sc: 0.5 }); }
 
 // ---------- styles (floor colour, pattern, scale | wall colour, pattern) ----------
@@ -205,7 +262,7 @@ const STY = {
   pizza: { floor: ['#c9c4b8', 1, 0.5], wall: ['#f3efe4', 7], ceil: '#f2ede2' },
   bar: { floor: ['#7a5236', 2, 1], wall: ['#9a5a44', 6], ceil: '#1c1a19' },
   club: { floor: ['#18161c', 8, 1], wall: ['#141218', 0], ceil: '#0b0a0e' },
-  clothes: { floor: ['#e3ddd3', 3, 1.2], wall: ['#f3eee8', 0], ceil: '#ffffff' },
+  clothes: { floor: ['#c9a27c', 2, 1.1], wall: ['#f3eee8', 0], ceil: '#ffffff' },
   electronics: { floor: ['#cfd3d8', 8, 1], wall: ['#e9ecef', 0], ceil: '#f5f6f7' },
   barber: { floor: ['#e8e8e8', 1, 0.4], wall: ['#2e3d4f', 9], ceil: '#f2f2f2' },
   laundry: { floor: ['#cfd8dc', 1, 0.5], wall: ['#9ad1e8', 7], ceil: '#f2f6f8' },
@@ -449,10 +506,24 @@ function buildInterior(u) {
       for (let a = -W2 + 1.8; a < W2 - 1.6; a += 3.2) for (let d = 2.4; d < back - 2.8; d += 2.6) {
         k.box(a - 1.2, a + 1.2, d - 0.03, d + 0.03, 1.6, 1.65, '#c9ccd0');
         k.box(a - 1.2, a - 1.15, d - 0.03, d + 0.03, 0, 1.6, '#c9ccd0'); k.box(a + 1.15, a + 1.2, d - 0.03, d + 0.03, 0, 1.6, '#c9ccd0');
-        for (let x = a - 1.05; x < a + 1.05; x += 0.13) k.box(x, x + 0.05, d - 0.26, d + 0.26, R(0.75, 0.95), 1.58, k.pick(GARMENT));
+        for (let x = a - 1.02; x < a + 1.05; x += 0.11) garment(k, x, d, 'a', k.pick(GARMENT));
         k.cols.push({ kind: 'box', ...(() => { const r = unitAABB(u, a - 1.2, a + 1.2, d - 0.3, d + 0.3); return { minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3] }; })(), minY: -1, maxY: CURB_H + 1.7 });
       }
       k.box(-W2 + 0.13, -W2 + 0.15, 2.0, 5.0, 0.3, 2.8, '#ffffff', { layer: 'metal' });
+      k.box(-W2 + 0.12, W2 - 0.12, back - 0.02, back, 0, HC, k.pick(['#9fb39a', '#c87a5a', '#2e4a5e', '#d9b8a0'])); // feature wall
+      if (W2 >= 6.5) {
+        // two fitting rooms in the back corner, curtains half drawn
+        const f0 = W2 - 3.0;
+        for (const a of [f0, f0 + 1.45, W2 - 0.12]) k.box(a - 0.03, a + 0.03, back - 1.6, back, 0, 2.3, '#f3eee8');
+        for (const a0 of [f0, f0 + 1.45]) {
+          k.box(a0 + 0.05, a0 + 1.4, back - 1.62, back - 1.58, 2.25, 2.28, '#c9ccd0', { layer: 'metal' });
+          for (let a = a0 + 0.08; a < a0 + 0.8; a += 0.09) k.box(a, a + 0.08, back - 1.64, back - 1.56, 0.12, 2.24, '#5a2a3a', { k: ((a * 11) | 0) % 2 ? 0.85 : 1 });
+          k.box(a0 + 0.15, a0 + 1.3, back - 0.15, back - 0.13, 0.4, 2.0, '#ffffff', { layer: 'metal' });
+        }
+        k.cols.push({ kind: 'box', ...(() => { const r = unitAABB(u, f0 - 0.05, W2 - 0.1, back - 1.65, back); return { minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3] }; })(), minY: -1, maxY: CURB_H + 2.3 });
+      } else wallRail(k, 1, back - 2.6, back - 0.4);
+      wallRail(k, -1, 5.2, back - 0.6);
+      plant(k, W2 - 0.7, 1.5, 1.1);
       counter(k, 1.0, 3.6, back - 2.2, back - 1.4, '#f2ede6', '#d8cfc2');
       register(k, 2.8, back - 1.8);
       u.counter = { a: 2.3, d: back - 1.8 }; u.staff = { a: 2.3, d: back - 0.8 };
@@ -464,12 +535,25 @@ function buildInterior(u) {
       break;
     }
     case 'electronics': {
+      k.box(-W2 + 0.12, W2 - 0.12, back - 0.02, back, 0.5, 3.4, '#23262c');                                     // charcoal feature wall
+      k.box(-W2 + 0.12, W2 - 0.12, back - 0.05, back - 0.02, 3.42, 3.5, '#6bc2ff', { layer: 'glow', k: 1.3 });   // light line over it
+      sideShelf(k, -1, 1.6, back - 1.2, 2.3, ['#ffffff', '#1d1d1f', '#d9dde3', '#2d7ac9', '#e05a5a', '#f2f2f2'], 0.4);
       // TV wall
       for (let a = -W2 + 0.4; a < W2 - 1.6; a += 1.7) for (const y of [1.1, 2.2]) screenOn(k, a, a + 1.5, back - 0.2, back - 0.13, y, y + 0.85, k.pick(['#3a7bd5', '#e05a5a', '#2fbf71', '#f2a93b', '#9b59b6', '#1abc9c']));
-      for (let a = -W2 + 1.8; a < W2 - 1.6; a += 3.0) for (let d = 2.2; d < back - 2.4; d += 2.4) {
-        k.box(a - 1.0, a + 1.0, d - 0.5, d + 0.5, 0, 0.95, '#f4f5f6', { col: true });
-        for (let q = -0.7; q <= 0.7; q += 0.7) { k.box(a + q - 0.2, a + q + 0.2, d - 0.1, d + 0.1, 0.95, 0.97, '#222'); k.box(a + q - 0.19, a + q + 0.19, d + 0.09, d + 0.1, 0.97, 1.22, '#6bc2ff', { layer: 'glow', k: 0.9 }); }
-        k.light(a, d - 0.3, 1.4, '#6bc2ff', 2, 2.8, 0);
+      for (let a = -W2 + 2.4; a < W2 - 1.6; a += 3.0) for (let d = 2.2; d < back - 2.4; d += 2.4) {
+        k.box(a - 0.92, a + 0.92, d - 0.42, d + 0.42, 0, 0.88, '#ecebe8', { col: true });
+        k.box(a - 1.0, a + 1.0, d - 0.5, d + 0.5, 0.88, 0.93, '#c8a27a', { pat: 2, sc: 0.5 });        // oak top
+        for (const q of [-0.32, 0.32]) {                                                              // laptops
+          k.box(a + q - 0.2, a + q + 0.2, d - 0.12, d + 0.12, 0.93, 0.95, '#2a2b2e');
+          k.box(a + q - 0.2, a + q + 0.2, d + 0.12, d + 0.135, 0.94, 1.2, '#2a2b2e');
+          k.box(a + q - 0.185, a + q + 0.185, d + 0.11, d + 0.12, 0.955, 1.185, k.pick(['#9fd4ff', '#ffd1a8', '#b8f0c8', '#e0c8ff']), { layer: 'glow', k: 0.85 });
+        }
+        for (const e of [-0.8, 0.8]) for (const dd of [-0.26, 0.0, 0.26]) {                         // phones and tablets
+          const tab = (dd === 0), hw = tab ? 0.09 : 0.04, hd = tab ? 0.12 : 0.08;
+          k.box(a + e - hw, a + e + hw, d + dd - hd, d + dd + hd, 0.93, 0.942, '#141416');
+          k.box(a + e - hw + 0.008, a + e + hw - 0.008, d + dd - hd + 0.008, d + dd + hd - 0.008, 0.942, 0.95, k.pick(['#6bc2ff', '#ff7aa8', '#ffd36b', '#8be0b0', '#c49bff']), { layer: 'glow', k: 0.75 });
+        }
+        k.light(a, d - 0.3, 1.4, '#9fd4ff', 2, 2.8, 0);
       }
       counter(k, W2 - 3.0, W2 - 0.6, 1.4, 2.1, '#2b2f35', '#e9ecef');
       register(k, W2 - 1.4, 1.75);
@@ -554,13 +638,26 @@ function buildInterior(u) {
     case 'arcade': {
       for (let d = 2.0; d < back - 1.0; d += 2.4) for (let a = -W2 + 1.0; a < W2 - 1.0; a += 1.1) {
         if (Math.abs(a - dA) < 1.2 && d < 3) continue;
-        k.box(a - 0.38, a + 0.38, d - 0.35, d + 0.35, 0, 1.75, '#1b1328', { col: true });
-        const scr = k.pick(['#ff57e6', '#3dd6ff', '#ffe02f', '#57ff8a', '#ff7a3d']);
-        k.box(a - 0.3, a + 0.3, d - 0.37, d - 0.35, 1.05, 1.55, scr, { layer: 'glow', k: 1.2 });
+        const body = k.pick(['#1b1328', '#121a2e', '#2a0f1e', '#101a14']), art = k.pick(['#ff57e6', '#3dd6ff', '#ffe02f', '#ff7a3d', '#57ff8a']);
+        const scr = k.pick(['#5a8cff', '#ff6ad5', '#6dffd6', '#ffd36b', '#ff7a3d']);
+        k.box(a - 0.36, a + 0.36, d - 0.3, d + 0.35, 0, 1.78, body, { col: true });                   // cabinet body
+        for (const s of [-1, 1]) {                                                                     // side art stripes
+          k.box(a + s * 0.36, a + s * 0.37, d - 0.28, d + 0.3, 0.3, 0.42, art, { k: 0.9 });
+          k.box(a + s * 0.36, a + s * 0.37, d - 0.28, d + 0.3, 1.25, 1.31, art, { k: 0.9 });
+        }
+        k.box(a - 0.36, a + 0.36, d - 0.56, d - 0.3, 0.86, 0.98, body, { k: 1.2 });                   // control deck
+        k.box(a - 0.34, a + 0.34, d - 0.55, d - 0.31, 0.98, 0.985, '#2b2b33');
+        k.cyl(a - 0.17, d - 0.44, 0.012, 0.985, 1.07, '#cfcfd4', { seg: 6 });                          // joystick
+        k.cyl(a - 0.17, d - 0.44, 0.03, 1.07, 1.11, '#e0302f', { seg: 8 });
+        for (let j = 0; j < 3; j++) k.cyl(a + 0.04 + j * 0.09, d - 0.42 - (j % 2) * 0.04, 0.022, 0.985, 1.0, ['#ff3d3d', '#ffe02f', '#3dd6ff'][j], { layer: 'glow', seg: 8 });
+        k.box(a - 0.32, a + 0.32, d - 0.32, d - 0.3, 1.02, 1.56, '#08080c');                            // bezel
+        k.box(a - 0.27, a + 0.27, d - 0.335, d - 0.32, 1.07, 1.51, scr, { layer: 'glow', k: 1.05 });     // screen
+        k.box(a - 0.36, a + 0.36, d - 0.33, d - 0.3, 1.6, 1.78, art, { layer: 'glow', k: 0.9 });        // marquee
         k.light(a, d - 0.9, 1.3, scr, 1.6, 3, 0);
-        k.box(a - 0.38, a + 0.38, d - 0.37, d - 0.35, 1.62, 1.75, '#ff57e6', { layer: 'glow', k: 0.8 });
       }
       for (let a = -W2 + 1; a < W2 - 1; a += 2.4) { const nc = k.pick(['#ff57e6', '#3dd6ff']); k.box(a - 0.04, a + 0.04, 1.0, back - 1.0, HC - 0.06, HC - 0.03, nc, { layer: 'glow', k: 1.5 }); k.light(a, D * 0.5, HC - 0.3, nc, 4, 6.5, 0.4); }
+      // neon strip round the walls at skirting height
+      for (const s of [-1, 1]) k.box(s * (W2 - 0.12), s * (W2 - 0.15), 0.6, back - 0.1, 0.1, 0.14, s > 0 ? '#3dd6ff' : '#ff57e6', { layer: 'glow', k: 1.2 });
       u.counter = null; u.staff = { a: W2 - 1.2, d: 1.2 };
       u.spots.push({ a: -W2 + 1.0, d: 2.0 - 0.75, h: 0, pose: 'type' });
       break;
@@ -583,6 +680,7 @@ function buildInterior(u) {
       // reception desk / concierge
       const ra = dA === 0 ? -W2 + 2.6 : 0;
       counter(k, ra - 1.6, ra + 1.6, D * 0.45, D * 0.45 + 0.8, lux ? '#5a3c28' : '#e8e8e8', lux ? '#c9a46a' : '#3a3d44', 1.1);
+      k.box(ra - 1.55, ra + 1.55, D * 0.45 - 0.02, D * 0.45, 0.82, 0.88, lux ? '#ffcf7a' : '#9fd4ff', { layer: 'glow', k: 0.9 }); // light band on the desk front
       k.box(ra - 0.3, ra + 0.3, D * 0.45 + 0.1, D * 0.45 + 0.12, 1.12, 1.4, '#7ad3ff', { layer: 'glow' });
       u.counter = { a: ra, d: D * 0.45 + 0.4 }; u.staff = { a: ra, d: D * 0.45 + 1.4 };
       // elevator bank on the back wall
@@ -597,14 +695,16 @@ function buildInterior(u) {
       }
       u.elevator = { a: dA === 0 ? 2.0 : 0, d: back - 1.0 };
       // seating, plants, art
-      const sa = dA === 0 ? W2 - 2.2 : -W2 + 2.2;
-      k.box(sa - 1.0, sa + 1.0, 2.2, 3.0, 0, 0.45, lux ? '#7a1f2c' : '#3a3d42', { col: true });
-      k.box(sa - 1.0, sa + 1.0, 2.9, 3.05, 0.45, 0.95, lux ? '#7a1f2c' : '#3a3d42');
-      table(k, sa, 1.5, 1.0, 0.6, '#2b2b2b', 0.42);
+      const sa = dA > 0 ? -W2 + 2.2 : W2 - 2.2;   // the lounge on the side away from the door
+      const sc = lux ? k.pick(['#2e4a3e', '#7a1f2c', '#3a3f6a']) : kind === 'office' ? '#3a3d42' : '#8a6a4a';
+      sofa(k, sa, 2.6, 2.0, -1, sc);
+      if (lux) { sofa(k, sa - 0.62, 0.95, 0.9, 1, sc); sofa(k, sa + 0.62, 0.95, 0.9, 1, sc); }
+      table(k, sa, 1.75, 1.0, 0.55, lux ? '#3a2a1e' : '#2b2b2b', 0.42);
+      if (lux) flowers(k, sa, 1.75, 0.42, 0.7);
       u.spots.push({ a: sa, d: 2.55, h: Math.PI, sit: true });
       if (kind === 'apartment') { const la = sa + (sa > 0 ? -1.35 : 1.35); k.cyl(la, 2.75, 0.14, 0, 0.03, '#2a2b2e', { seg: 10 }); k.cyl(la, 2.75, 0.015, 0.03, 1.5, '#2a2b2e', { seg: 6 }); k.cyl(la, 2.75, 0.2, 1.45, 1.75, '#fff1d6', { layer: 'glow', seg: 12, bot: true }); k.light(la, 2.75, 1.6, '#ffd9a0', 4, 4, 0); }
       plant(k, -W2 + 0.7, back - 0.8, 1.4); plant(k, W2 - 0.7, back - 0.8, 1.4);
-      if (kind === 'apartment') for (let a = -W2 + 0.6; a < -W2 + 3.4; a += 0.4) for (let y = 1.0; y < 2.0; y += 0.3) k.box(a, a + 0.36, 0.3, 0.42, y, y + 0.26, '#c9a46a'); // mailboxes
+      if (kind === 'apartment') { const m0 = dA < 0 ? W2 - 3.4 : -W2 + 0.6; for (let a = m0; a < m0 + 2.8; a += 0.4) for (let y = 1.0; y < 2.0; y += 0.3) k.box(a, a + 0.36, 0.3, 0.42, y, y + 0.26, '#c9a46a'); } // mailboxes, away from the door
       if (lux) {
         const cy = HC - 0.95, cd = D * 0.5 - 0.6;
         k.box(-0.012, 0.012, cd - 0.012, cd + 0.012, cy + 0.55, HC, '#8a6a3a');
@@ -615,9 +715,26 @@ function buildInterior(u) {
         k.cyl(0, cd, 0.16, cy - 0.25, cy + 0.55, '#ffe9b0', { layer: 'glow', seg: 10, bot: true });
         k.light(0, cd, cy, '#ffe2b0', 24, 10, 0.15);
         for (const s of [-1, 1]) for (const f of [0.32, 0.68]) sconce(k, s, D * f, 2.4, '#ffd9a0', 3);
+        for (const s of [-1, 1]) artSide(k, s, D * 0.5, 1.45, 1.3, 0.9);
+        if (W2 >= 6) for (const s of [-1, 1]) for (const f of [0.3, 0.68]) column(k, s * W2 * 0.55, D * f, 0.28);
         rug(k, -2.4, 2.4, 1.2, D * 0.45 - 0.5, '#7a1f2c');
+        if (ra === 0) { k.cyl(0, D * 0.25, 0.55, 0.0, 0.72, '#3a2a1e', { seg: 18, col: true }); k.cyl(0, D * 0.25, 0.6, 0.72, 0.76, '#e8e2d6', { seg: 18, pat: 3, sc: 0.4 }); flowers(k, 0, D * 0.25, 0.76, 1.1); }
       }
       else rug(k, -1.5, 1.5, 0.4, 2.0, '#3a3d42');
+      if (kind === 'office') {
+        // security gates before the lifts and a wall of oak slats
+        const ga = u.elevator.a, gd = D * 0.72;
+        for (let i = 0; i < 4; i++) {
+          const a = ga - 1.35 + i * 0.9;
+          k.box(a - 0.1, a + 0.1, gd - 0.45, gd + 0.45, 0, 1.0, '#c9ccd0', { layer: 'metal', col: true });
+          k.box(a - 0.09, a + 0.09, gd - 0.47, gd - 0.45, 0.78, 0.92, '#5fd38a', { layer: 'glow', k: 1.1 });
+          if (i < 3) k.box(a + 0.1, a + 0.36, gd - 0.015, gd + 0.015, 0.45, 1.15, '#ffffff', { layer: 'glass' });
+        }
+        const s = sa > 0 ? -1 : 1, aw = s * (W2 - 0.12);
+        for (let d = 1.2; d < back - 1.2; d += 0.11) k.box(aw, aw - s * 0.07, d, d + 0.045, 0.25, 3.6, '#b98a5a', { pat: 2, sc: 0.4 });
+        k.box(aw - s * 0.06, aw - s * 0.08, 1.2, back - 1.2, 3.62, 3.66, '#fff1d6', { layer: 'glow', k: 1.0 });
+        k.light(s * (W2 - 0.6), D * 0.5, 3.4, '#ffe2b0', 5, 5, 0.6);
+      }
       k.box(-2.0, 2.0, back - 0.15, back - 0.13, 3.0, 3.9, lux ? '#c9a46a' : '#2d7ac9', { k: 0.8 });
       break;
     }
@@ -728,9 +845,16 @@ function metalMaterial(LU) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1.0, roughness: 0.08 });
   return atmoMat(m, 'unitMetalL', (sh) => {
     sh.uniforms.uLP = LU.uLP; sh.uniforms.uLC = LU.uLC; sh.uniforms.uAmb = LU.uAmb; sh.uniforms.uFront = LU.uFront;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPm;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPm = (modelMatrix * vec4(position, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + LIGHT_PARS)
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + LIGHT_LOOP);
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPm;\n' + LIGHT_PARS)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        {
+          float skyF = mix(0.6, 0.1, smoothstep(0.4, 7.0, dot(vWPm.xz, uFront.xy) - uFront.z));
+          reflectedLight.indirectSpecular = reflectedLight.indirectSpecular * skyF + material.specularColor * uAmb * 2.5;
+        }\n` + LIGHT_LOOP);
   });
 }
 

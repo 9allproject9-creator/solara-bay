@@ -597,6 +597,14 @@ export class Props {
           const a = (t / 10) * Math.PI * 2;
           treeAt(b.cx + Math.cos(a) * 19, b.cz + Math.sin(a) * 19, 'palm');
         }
+        // Luna's plaza: benches round the Moon Fountain (world/fountain.js), facing it
+        if (b.district === 'luna') for (let t = 0; t < 8; t++) {
+          const a = (t / 8) * Math.PI * 2 + Math.PI / 8;
+          const x = b.cx + Math.cos(a) * 15.4, z = b.cz + Math.sin(a) * 15.4;
+          benches.add(mat4(x, CURB_H, z, -a - Math.PI / 2));
+          this.benchSpots.push({ x, z, h: -a - Math.PI / 2, taken: null });
+          this.world.add({ kind: 'cyl', x, z, r: 0.6, minY: -1, maxY: 1 });
+        }
       }
     }
 

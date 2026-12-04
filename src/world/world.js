@@ -11,6 +11,7 @@ import { Interiors } from './interiors.js';
 import { Units } from './units.js';
 import { Landmarks } from './landmarks.js';
 import { Harbor } from './harbor.js';
+import { MoonFountain } from './fountain.js';
 import { StreetDetail } from './streetdetail.js';
 import { atmoMat } from '../engine/shaderlib.js';
 import {
@@ -34,6 +35,10 @@ export class World {
       ['상점 인테리어를 꾸미는 중', () => { this.interiors = new Interiors(this.scene, this.blocks, this.statics); this.units = new Units(this.scene, this.bdata.units, this.statics); buildShopStrip(this.bdata.shopFacades, this.bdata.units, this.bdata.signs); }],
       ['주택가와 랜드마크를 짓는 중', () => { this.landmarks = new Landmarks(this.scene, this.blocks, this.statics, this.bdata); this.props.addTrees(this.landmarks.yardTrees); }],
       ['항구와 마리나, 스카이 타워를 짓는 중', () => { this.harbor = new Harbor(this.scene, this.blocks, this.statics, this.bdata); }],
+      ['루나 광장에 달 분수를 만드는 중', () => {
+        const lp = this.blocks.find((b) => b.district === 'luna' && b.type === BT.PLAZA);
+        if (lp) this.fountain = new MoonFountain(this.scene, this.statics, lp.cx, lp.cz);
+      }],
       ['버스 정류장과 거리 소품을 놓는 중', () => { this.street = new StreetDetail(this.scene, this.blocks, this.statics, this.bdata); }],
       ['점프대를 설치하는 중', () => { this.buildRamps(); this.buildPOI(); }],
     ];
@@ -132,6 +137,7 @@ export class World {
     if (this.props) this.props.update(dt);
     if (this.landmarks) this.landmarks.update(dt);
     if (this.harbor) this.harbor.update(dt);
+    if (this.fountain) this.fountain.update(dt);
     if (this.street) this.street.update(dt);
   }
 }

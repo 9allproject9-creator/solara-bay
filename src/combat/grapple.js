@@ -126,7 +126,7 @@ export function stepGrab(a, dt) {
         const want = g.slamD * smoothstep(0.04, GRAB.slamHit, g.t), step = want - g.slamGone;
         if (step > 1e-4) { a.moveSafe(Math.sin(a.heading) * step, Math.cos(a.heading) * step); g.slamGone = want; }
       }
-      if (!g.hit && g.t >= GRAB.slamHit) { g.hit = true; slamLands(a, g.v, g.car); }
+      if (!g.hit && g.t >= GRAB.slamHit) { g.hit = true; slamLands(a, g.v, g.car, g.glass); }
       if (a.grab === g && g.t >= GRAB.slam) { if (g.v) { g.ph = 'hold'; g.t = 0; } else endGrab(a); }
       break;
     }
@@ -195,20 +195,21 @@ export function grabStrike(a, kind) {
   if (G.audio && G.audio.vocal && Math.random() < 0.5) G.audio.vocal('effort', a.human.gender === 'f', a.pos.x, a.pos.y + 1.6, a.pos.z);
   return true;
 }
-// a wall or a car right behind them (the way the holder faces) within reach of a slam: { t, car } or null
+// a wall or a car right behind them (the way the holder faces) within reach of a slam: { t, car, obj } or null (obj:
+// the wall's collider - a shop window's says glass)
 function wallBehind(a, v) {
   const fx = Math.sin(a.heading), fz = Math.cos(a.heading), p = v.pos, R = 1.5;
-  let t = 9, car = null;
-  for (const hy of [0.6, 1.2]) if (G.world.statics.raycast(p.x, p.y + hy, p.z, fx, 0, fz, R, _hit)) t = Math.min(t, _hit.t);
+  let t = 9, car = null, obj = null;
+  for (const hy of [1.2, 0.6]) if (G.world.statics.raycast(p.x, p.y + hy, p.z, fx, 0, fz, R, _hit) && _hit.t < t) { t = _hit.t; obj = _hit.obj; }
   for (const c of G.vehicles || []) {
     if (c.destroyed || c.removed || !c.halfL || Math.abs(c.x - p.x) > 7 || Math.abs(c.z - p.z) > 7) continue;
     const cx = Math.sin(c.heading), cz = Math.cos(c.heading);
     for (let s = 0.05; s < Math.min(t, R); s += 0.08) {
       const dx = p.x + fx * s - c.x, dz = p.z + fz * s - c.z;
-      if (Math.abs(dx * cz - dz * cx) < c.halfW && Math.abs(dx * cx + dz * cz) < c.halfL) { t = s; car = c; break; }
+      if (Math.abs(dx * cz - dz * cx) < c.halfW && Math.abs(dx * cx + dz * cz) < c.halfL) { t = s; car = c; obj = null; break; }
     }
   }
-  return t <= R ? { t, car } : null;
+  return t <= R ? { t, car, obj } : null;
 }
 // (for the prompt: Space would slam them, not shove them)
 export function canSlam(a) { return !!(a.grab && a.grab.ph === 'hold' && a.grab.v && wallBehind(a, a.grab.v)); }
@@ -217,7 +218,7 @@ export function grabShove(a) {
   if (!g || g.ph !== 'hold' || !g.v) return false;
   const w = wallBehind(a, g.v);
   g.t = 0; g.hit = false;
-  if (w) { g.ph = 'slam'; g.slamD = Math.max(0, w.t - (g.v.radius || 0.3) - 0.03); g.slamGone = 0; g.car = w.car; }
+  if (w) { g.ph = 'slam'; g.slamD = Math.max(0, w.t - (g.v.radius || 0.3) - 0.03); g.slamGone = 0; g.car = w.car; g.glass = !!(w.obj && w.obj.glass); }
   else g.ph = 'shove';
   return true;
 }
@@ -309,10 +310,18 @@ function shoveLands(a, v) {
 }
 
 // slammed back into the wall / the car: the back and the head hit it, the grip stays on (another blow or a second
-// slam to follow); the second slam, or one when they're hurt, and they go down at its foot
-function slamLands(a, v, car) {
+// slam to follow); the second slam, or one when they're hurt, and they go down at its foot. What they hit answers:
+// a car rocks on its springs (a small dent; a parked one's alarm goes off), a shop window cracks round the spot
+function slamLands(a, v, car, glass) {
   if (!v || v.heldBy !== a) return;
   const g = a.grab, fx = Math.sin(a.heading), fz = Math.cos(a.heading);
+  const back = (v.radius || 0.3) + 0.02, hx = v.pos.x + fx * back, hz = v.pos.z + fz * back;
+  if (car && car.struck) car.struck(hx, hz, 1);
+  else if (glass && G.fx && G.fx.crack) {
+    // (the pane sits a little inside the window's collider: the crack goes on the glass, where the back met it)
+    const r = G.world.statics.raycast(v.pos.x, v.pos.y + 1.15, v.pos.z, fx, 0, fz, 1.2, _hit);
+    if (r) { G.fx.crack(_hit.x + fx * 0.12, _hit.y, _hit.z + fz * 0.12, -fx, -fz, 1.05 + Math.random() * 0.25); if (G.audio) G.audio.impact(0.7, _hit.x, _hit.y, _hit.z, 'glass'); }
+  }
   v.damage((a.isPlayer ? 16 : 9) * (a.isPlayer && G.cheats.superJump ? 3 : 1), a, fx, fz);
   if (v.human) v.human.hitReact(0, 1.15);
   g.hits++; g.slams++;

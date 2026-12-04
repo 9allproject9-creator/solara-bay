@@ -289,6 +289,24 @@ export class AudioSys {
     this.tone(o, t, 0.4, 'triangle', rand(250, 420), rand(140, 200), 0.25 * s);
     this.tone(o, t, 0.25, 'square', rand(520, 700), 300, 0.06 * s);
   }
+  // a parked car's alarm: runs of rising whoops and a two-tone, for dur seconds (returns a function that cuts it off)
+  carAlarm(x, z, dur = 8) {
+    if (!this.ready) return null;
+    const ctx = this.ctx, t = ctx.currentTime, end = t + dur;
+    const osc = ctx.createOscillator(); osc.type = 'square';
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400;
+    const g = ctx.createGain();
+    osc.connect(lp); lp.connect(g); g.connect(this.out(x, 1, z, false));
+    let tt = t;
+    while (tt < end) {
+      for (let k = 0; k < 8 && tt < end; k++) { osc.frequency.setValueAtTime(620, tt); osc.frequency.exponentialRampToValueAtTime(1550, tt + 0.23); tt += 0.25; }
+      for (let k = 0; k < 6 && tt < end; k++) { osc.frequency.setValueAtTime(k % 2 ? 990 : 760, tt); tt += 0.3; }
+    }
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.085, t + 0.03);
+    g.gain.setValueAtTime(0.085, end - 0.06); g.gain.linearRampToValueAtTime(0.0001, end);
+    osc.start(t); osc.stop(end + 0.05);
+    return () => { try { const n = ctx.currentTime; g.gain.cancelScheduledValues(n); g.gain.setTargetAtTime(0.0001, n, 0.03); osc.stop(n + 0.2); } catch (e) { /* (already over) */ } };
+  }
   horn(x, z, isPlayer) {
     if (!this.ready) return;
     const t = this.ctx.currentTime;

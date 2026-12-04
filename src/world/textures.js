@@ -187,6 +187,47 @@ export function makeDecalTexture() {
   return tex(c, false);
 }
 
+// cracked glass (a body slammed into a shop window): a crushed white spot, jagged cracks running out of it that fork
+// now and then, and broken rings joining them; pale on transparent, laid over the glass
+export function makeCrackTexture() {
+  const S = 256, [c, g] = canvas(S, S), rnd = mulberry32(17), cx = S / 2, cy = S / 2;
+  g.clearRect(0, 0, S, S);
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  const line = (pts, w, al) => {
+    g.strokeStyle = `rgba(236,244,252,${al})`; g.lineWidth = w;
+    g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]); g.stroke();
+  };
+  const n = 14, rays = [];
+  for (let i = 0; i < n; i++) {
+    let a = (i / n) * Math.PI * 2 + (rnd() - 0.5) * 0.3, r = 5 + rnd() * 5;
+    const pts = [[cx + Math.cos(a) * r, cy + Math.sin(a) * r]], len = S * (0.26 + rnd() * 0.22);
+    while (r < len) { r += 6 + rnd() * 10; a += (rnd() - 0.5) * 0.26; pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); }
+    rays.push(pts);
+    line(pts, 2.4, 0.8); line(pts, 1, 1);
+    // a fork off part of the way out
+    if (rnd() < 0.6) {
+      const k = 2 + Math.floor(rnd() * (pts.length - 3)), f = [pts[k]];
+      let fa = a + (rnd() < 0.5 ? -1 : 1) * (0.35 + rnd() * 0.3), fr = 0;
+      const fl = 12 + rnd() * 30;
+      while (fr < fl) { fr += 6 + rnd() * 6; fa += (rnd() - 0.5) * 0.3; const p = f[f.length - 1]; f.push([p[0] + Math.cos(fa) * 8, p[1] + Math.sin(fa) * 8]); }
+      line(f, 1.4, 0.7);
+    }
+  }
+  // the rings: a jagged bit of line from one crack to the next at a few distances out
+  const at = (pts, r) => { let best = pts[0], bd = 1e9; for (const p of pts) { const d = Math.abs(Math.hypot(p[0] - cx, p[1] - cy) - r); if (d < bd) { bd = d; best = p; } } return best; };
+  for (const fr of [0.07, 0.13, 0.21, 0.3]) for (let i = 0; i < n; i++) {
+    if (rnd() < 0.3) continue;
+    const r = S * fr * (0.9 + rnd() * 0.2), A = at(rays[i], r), B = at(rays[(i + 1) % n], r);
+    const mx = (A[0] + B[0]) / 2 + (rnd() - 0.5) * 6, my = (A[1] + B[1]) / 2 + (rnd() - 0.5) * 6;
+    line([A, [mx, my], B], 1.3, 0.75);
+  }
+  // the crushed spot in the middle
+  const gr = g.createRadialGradient(cx, cy, 0, cx, cy, 18);
+  gr.addColorStop(0, 'rgba(242,248,255,0.95)'); gr.addColorStop(0.5, 'rgba(232,242,252,0.55)'); gr.addColorStop(1, 'rgba(232,242,252,0)');
+  g.fillStyle = gr; g.fillRect(cx - 18, cy - 18, 36, 36);
+  return tex(c, false);
+}
+
 export function makeFrondTexture() {
   const W = 512, H = 128;
   const [c, g] = canvas(W, H);

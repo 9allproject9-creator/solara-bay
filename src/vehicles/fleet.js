@@ -228,7 +228,7 @@ function apertureMat(base, ap, key, dim, kind) {
 
 const _ce = new THREE.Euler(), _cv = new THREE.Vector3();
 function carPoint(v, lx, ly, lz) {
-  _ce.set(v.pitch + v.visPitch, v.heading, -v.visRoll, 'YXZ');
+  _ce.set(v.pitch + v.visPitch + v.rockP, v.heading, -v.visRoll - v.rockR, 'YXZ');
   _cv.set(lx, ly, lz).applyEuler(_ce);
   return _cv.set(_cv.x + v.x, _cv.y + v.y - v.bounce, _cv.z + v.z);
 }
@@ -273,7 +273,7 @@ class DriverPool {
       if (!v) continue;
       const st = v.seat;
       o.h.root.position.copy(carPoint(v, st.x, st.y - 0.5, st.z));
-      o.h.root.rotation.set(v.pitch + v.visPitch, v.heading, -v.visRoll);
+      o.h.root.rotation.set(v.pitch + v.visPitch + v.rockP, v.heading, -v.visRoll - v.rockR);
       o.h.root.visible = true;
       o.h.animate(dt, { speed: 0, grounded: true, sit: true, steer: clamp((v.steer || 0) * 2.2, -1, 1) });
     }
@@ -521,6 +521,7 @@ export class Fleet {
     const n = Math.max(1, Math.ceil(dt / (1 / 110)));
     const h = dt / n;
     const statics = G.world.statics;
+    for (let i = 0; i < vs.length; i++) vs[i].stepRock(dt);
     for (let s = 0; s < n; s++) {
       for (let i = 0; i < vs.length; i++) {
         const v = vs[i];
@@ -617,7 +618,7 @@ export class Fleet {
       for (let i = 0; i < list.length; i++) {
         const v = list[i];
         const y = v.y - v.bounce - (v.sinking > 0 ? Math.min(1.6, v.sinking * 0.6) : 0);
-        _e.set(v.pitch + v.visPitch, v.heading, -v.visRoll + (v.destroyed ? 0.05 : 0));
+        _e.set(v.pitch + v.visPitch + v.rockP, v.heading, -v.visRoll - v.rockR + (v.destroyed ? 0.05 : 0));
         _q.setFromEuler(_e);
         _p.set(v.x, y, v.z);
         _m.compose(_p, _q, _s);
@@ -694,7 +695,7 @@ export class Fleet {
         const front = v.destroyed || v.lightsBrokenF ? 0 : v.lightsOn ? 9 : 0.6;
         const rear = v.destroyed || v.lightsBrokenR ? 0 : (v.braking ? 3.6 + 5.4 * night : v.lightsOn ? 3.2 : 0.4);
         // (signal from the traffic AI: +1 left, -1 right, 2 hazards)
-        const signal = v.destroyed ? 0 : (v.ai && v.ai.signal) || 0;
+        const signal = v.destroyed ? 0 : (v.ai && v.ai.signal) || (v.alarmT > 0 ? 2 : 0);
         t.lightAttr.setXYZ(i, front, rear, signal);
         if (t.barAttr) t.barAttr.setXY(i, v.siren ? 1 : 0, 0);
         if (near) {

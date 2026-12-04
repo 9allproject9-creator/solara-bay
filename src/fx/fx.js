@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { G } from '../core/state.js';
 import { ATMO, GLSL_FOG_FN, atmoMat } from '../engine/shaderlib.js';
-import { makeParticleAtlas, makeDecalTexture, makeBlobTexture, makeBloodTexture } from '../world/textures.js';
+import { makeParticleAtlas, makeDecalTexture, makeBlobTexture, makeBloodTexture, makeCrackTexture } from '../world/textures.js';
 import { groundHeight } from '../world/layout.js';
 import { rand } from '../core/math.js';
 
@@ -158,6 +158,10 @@ export class FX {
     this.holes = new Ring(scene, holeGeo, dm(), 160);
     this.scorch = new Ring(scene, scorchGeo, dm(), 30);
     this.holes.mesh.renderOrder = 4; this.scorch.mesh.renderOrder = 4;
+    // cracked glass where a body was slammed into a window (lit, so it only catches what light there is)
+    this.cracks = new Ring(scene, new THREE.PlaneGeometry(1, 1), atmoMat(new THREE.MeshStandardMaterial({ map: makeCrackTexture(), transparent: true, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -4, color: 0xffffff, emissive: 0x9fb4c4, emissiveIntensity: 0.06, roughness: 0.25, metalness: 0 }), 'crack'), 16);
+    this.cracks.mesh.renderOrder = 7;
     // tracers (crossed quads along +Z, length 1)
     const tg = new THREE.BufferGeometry();
     tg.setAttribute('position', new THREE.Float32BufferAttribute([
@@ -282,6 +286,14 @@ export class FX {
     _q.multiply(r);
     _m.compose(_v.set(x + _n.x * 0.02, y + _n.y * 0.02, z + _n.z * 0.02), _q, _s.set(size, size, size));
     (scorch ? this.scorch : this.holes).put(_m);
+  }
+  // cracks in a pane of glass at (x, y, z) facing (nx, nz)
+  crack(x, y, z, nx, nz, size = 1) {
+    _n.set(nx, 0, nz).normalize();
+    _q.setFromUnitVectors(_z, _n);
+    _q.multiply(new THREE.Quaternion().setFromAxisAngle(_z, Math.random() * 6.28));
+    _m.compose(_v.set(x + _n.x * 0.012, y, z + _n.z * 0.012), _q, _s.set(size, size, size));
+    this.cracks.put(_m);
   }
   skid(v, lx, x, z, heading, slip) {
     const key = v.id * 2 + (lx > 0 ? 1 : 0);

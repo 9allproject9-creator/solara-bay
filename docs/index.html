@@ -4478,6 +4478,69 @@ function makeDecalTexture() {
   }
   return tex(c, false);
 }
+function makeCrackTexture() {
+  const S = 256, [c, g] = canvas(S, S), rnd = mulberry32(17), cx = S / 2, cy = S / 2;
+  g.clearRect(0, 0, S, S);
+  g.lineCap = "round";
+  g.lineJoin = "round";
+  const line = (pts, w, al) => {
+    g.strokeStyle = `rgba(236,244,252,${al})`;
+    g.lineWidth = w;
+    g.beginPath();
+    g.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+    g.stroke();
+  };
+  const n = 14, rays = [];
+  for (let i = 0; i < n; i++) {
+    let a = i / n * Math.PI * 2 + (rnd() - 0.5) * 0.3, r = 5 + rnd() * 5;
+    const pts = [[cx + Math.cos(a) * r, cy + Math.sin(a) * r]], len = S * (0.26 + rnd() * 0.22);
+    while (r < len) {
+      r += 6 + rnd() * 10;
+      a += (rnd() - 0.5) * 0.26;
+      pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+    }
+    rays.push(pts);
+    line(pts, 2.4, 0.8);
+    line(pts, 1, 1);
+    if (rnd() < 0.6) {
+      const k = 2 + Math.floor(rnd() * (pts.length - 3)), f = [pts[k]];
+      let fa = a + (rnd() < 0.5 ? -1 : 1) * (0.35 + rnd() * 0.3), fr = 0;
+      const fl = 12 + rnd() * 30;
+      while (fr < fl) {
+        fr += 6 + rnd() * 6;
+        fa += (rnd() - 0.5) * 0.3;
+        const p = f[f.length - 1];
+        f.push([p[0] + Math.cos(fa) * 8, p[1] + Math.sin(fa) * 8]);
+      }
+      line(f, 1.4, 0.7);
+    }
+  }
+  const at = (pts, r) => {
+    let best = pts[0], bd = 1e9;
+    for (const p of pts) {
+      const d = Math.abs(Math.hypot(p[0] - cx, p[1] - cy) - r);
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best;
+  };
+  for (const fr of [0.07, 0.13, 0.21, 0.3]) for (let i = 0; i < n; i++) {
+    if (rnd() < 0.3) continue;
+    const r = S * fr * (0.9 + rnd() * 0.2), A = at(rays[i], r), B = at(rays[(i + 1) % n], r);
+    const mx = (A[0] + B[0]) / 2 + (rnd() - 0.5) * 6, my = (A[1] + B[1]) / 2 + (rnd() - 0.5) * 6;
+    line([A, [mx, my], B], 1.3, 0.75);
+  }
+  const gr = g.createRadialGradient(cx, cy, 0, cx, cy, 18);
+  gr.addColorStop(0, "rgba(242,248,255,0.95)");
+  gr.addColorStop(0.5, "rgba(232,242,252,0.55)");
+  gr.addColorStop(1, "rgba(232,242,252,0)");
+  g.fillStyle = gr;
+  g.fillRect(cx - 18, cy - 18, 36, 36);
+  return tex(c, false);
+}
 function makeFrondTexture() {
   const W3 = 512, H = 128;
   const [c, g] = canvas(W3, H);
@@ -9615,7 +9678,7 @@ function stepGrab(a, dt) {
       }
       if (!g.hit && g.t >= GRAB.slamHit) {
         g.hit = true;
-        slamLands(a, g.v, g.car);
+        slamLands(a, g.v, g.car, g.glass);
       }
       if (a.grab === g && g.t >= GRAB.slam) {
         if (g.v) {
@@ -9715,8 +9778,11 @@ function grabStrike(a, kind) {
 }
 function wallBehind(a, v) {
   const fx = Math.sin(a.heading), fz = Math.cos(a.heading), p = v.pos, R2 = 1.5;
-  let t = 9, car2 = null;
-  for (const hy of [0.6, 1.2]) if (G.world.statics.raycast(p.x, p.y + hy, p.z, fx, 0, fz, R2, _hit)) t = Math.min(t, _hit.t);
+  let t = 9, car2 = null, obj = null;
+  for (const hy of [1.2, 0.6]) if (G.world.statics.raycast(p.x, p.y + hy, p.z, fx, 0, fz, R2, _hit) && _hit.t < t) {
+    t = _hit.t;
+    obj = _hit.obj;
+  }
   for (const c of G.vehicles || []) {
     if (c.destroyed || c.removed || !c.halfL || Math.abs(c.x - p.x) > 7 || Math.abs(c.z - p.z) > 7) continue;
     const cx = Math.sin(c.heading), cz = Math.cos(c.heading);
@@ -9725,11 +9791,12 @@ function wallBehind(a, v) {
       if (Math.abs(dx * cz - dz * cx) < c.halfW && Math.abs(dx * cx + dz * cz) < c.halfL) {
         t = s;
         car2 = c;
+        obj = null;
         break;
       }
     }
   }
-  return t <= R2 ? { t, car: car2 } : null;
+  return t <= R2 ? { t, car: car2, obj } : null;
 }
 function canSlam(a) {
   return !!(a.grab && a.grab.ph === "hold" && a.grab.v && wallBehind(a, a.grab.v));
@@ -9745,6 +9812,7 @@ function grabShove(a) {
     g.slamD = Math.max(0, w.t - (g.v.radius || 0.3) - 0.03);
     g.slamGone = 0;
     g.car = w.car;
+    g.glass = !!(w.obj && w.obj.glass);
   } else g.ph = "shove";
   return true;
 }
@@ -9839,9 +9907,18 @@ function shoveLands(a, v) {
   }
   if (a.isPlayer && G.police) G.police.crime(v.isCop ? "hitcop" : "assault", v.pos.x, v.pos.z);
 }
-function slamLands(a, v, car2) {
+function slamLands(a, v, car2, glass) {
   if (!v || v.heldBy !== a) return;
   const g = a.grab, fx = Math.sin(a.heading), fz = Math.cos(a.heading);
+  const back = (v.radius || 0.3) + 0.02, hx = v.pos.x + fx * back, hz = v.pos.z + fz * back;
+  if (car2 && car2.struck) car2.struck(hx, hz, 1);
+  else if (glass && G.fx && G.fx.crack) {
+    const r = G.world.statics.raycast(v.pos.x, v.pos.y + 1.15, v.pos.z, fx, 0, fz, 1.2, _hit);
+    if (r) {
+      G.fx.crack(_hit.x + fx * 0.12, _hit.y, _hit.z + fz * 0.12, -fx, -fz, 1.05 + Math.random() * 0.25);
+      if (G.audio) G.audio.impact(0.7, _hit.x, _hit.y, _hit.z, "glass");
+    }
+  }
   v.damage((a.isPlayer ? 16 : 9) * (a.isPlayer && G.cheats.superJump ? 3 : 1), a, fx, fz);
   if (v.human) v.human.hitReact(0, 1.15);
   g.hits++;
@@ -19380,6 +19457,12 @@ var Vehicle = class {
     this.visPitch = 0;
     this.visRoll = 0;
     this.bounce = 0;
+    this.rockR = 0;
+    this.rockRV = 0;
+    this.rockP = 0;
+    this.rockPV = 0;
+    this.alarmT = 0;
+    this.alarmStop = null;
     this.wheelSpin = 0;
     this.rpm = 900;
     this.gear = 1;
@@ -19734,6 +19817,38 @@ var Vehicle = class {
         }
         if (G.audio && G.audio.impact) G.audio.impact(Math.min(1, dv / 16), cx, this.y + 0.8, cz, "glass");
       }
+    }
+  }
+  // knocked from outside at (x, z) - a body slammed into it (s ~1): the body rocks on its springs away from the hit,
+  // a small dent where it landed, and a parked car's alarm goes off (hazards flashing)
+  struck(x, z, s = 1) {
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading), dx = x - this.x, dz = z - this.z;
+    const lx = dx * fz - dz * fx, lz = dx * fx + dz * fz;
+    if (Math.abs(lx) / this.halfW >= Math.abs(lz) / this.halfL) this.rockRV -= Math.sign(lx) * 0.45 * s;
+    else this.rockPV -= Math.sign(lz) * 0.3 * s;
+    this.addDamage(3.5 + 1.2 * s, x, z, null);
+    if (!this.driver && !this.ai && !this.destroyed && !this.isHeli && !(this.alarmT > 0)) {
+      this.alarmT = 7 + Math.random() * 3;
+      if (G.audio && G.audio.carAlarm) this.alarmStop = G.audio.carAlarm(this.x, this.z, this.alarmT);
+    }
+  }
+  // (every frame, parked ones too: the rocking dies away; the alarm stops when it runs out or someone drives off)
+  stepRock(dt) {
+    if (this.rockR || this.rockRV || this.rockP || this.rockPV) {
+      const h = Math.min(dt, 1 / 30);
+      this.rockRV += (-81 * this.rockR - 4.5 * this.rockRV) * h;
+      this.rockR += this.rockRV * h;
+      this.rockPV += (-110 * this.rockP - 6 * this.rockPV) * h;
+      this.rockP += this.rockPV * h;
+      if (Math.abs(this.rockR) + Math.abs(this.rockRV) + Math.abs(this.rockP) + Math.abs(this.rockPV) < 2e-4) this.rockR = this.rockRV = this.rockP = this.rockPV = 0;
+    }
+    if (this.alarmT > 0) {
+      this.alarmT -= dt;
+      if (this.driver || this.destroyed) {
+        this.alarmT = 0;
+        if (this.alarmStop) this.alarmStop();
+      }
+      if (this.alarmT <= 0) this.alarmStop = null;
     }
   }
   repairBody() {
@@ -21415,7 +21530,7 @@ function apertureMat(base, ap, key, dim, kind) {
 var _ce = new THREE24.Euler();
 var _cv = new THREE24.Vector3();
 function carPoint(v, lx, ly, lz) {
-  _ce.set(v.pitch + v.visPitch, v.heading, -v.visRoll, "YXZ");
+  _ce.set(v.pitch + v.visPitch + v.rockP, v.heading, -v.visRoll - v.rockR, "YXZ");
   _cv.set(lx, ly, lz).applyEuler(_ce);
   return _cv.set(_cv.x + v.x, _cv.y + v.y - v.bounce, _cv.z + v.z);
 }
@@ -21470,7 +21585,7 @@ var DriverPool = class {
       if (!v) continue;
       const st = v.seat;
       o.h.root.position.copy(carPoint(v, st.x, st.y - 0.5, st.z));
-      o.h.root.rotation.set(v.pitch + v.visPitch, v.heading, -v.visRoll);
+      o.h.root.rotation.set(v.pitch + v.visPitch + v.rockP, v.heading, -v.visRoll - v.rockR);
       o.h.root.visible = true;
       o.h.animate(dt, { speed: 0, grounded: true, sit: true, steer: clamp((v.steer || 0) * 2.2, -1, 1) });
     }
@@ -21762,6 +21877,7 @@ var Fleet = class {
     const n = Math.max(1, Math.ceil(dt / (1 / 110)));
     const h = dt / n;
     const statics = G.world.statics;
+    for (let i = 0; i < vs.length; i++) vs[i].stepRock(dt);
     for (let s = 0; s < n; s++) {
       for (let i = 0; i < vs.length; i++) {
         const v = vs[i];
@@ -21859,7 +21975,7 @@ var Fleet = class {
       for (let i = 0; i < list.length; i++) {
         const v = list[i];
         const y = v.y - v.bounce - (v.sinking > 0 ? Math.min(1.6, v.sinking * 0.6) : 0);
-        _e3.set(v.pitch + v.visPitch, v.heading, -v.visRoll + (v.destroyed ? 0.05 : 0));
+        _e3.set(v.pitch + v.visPitch + v.rockP, v.heading, -v.visRoll - v.rockR + (v.destroyed ? 0.05 : 0));
         _q6.setFromEuler(_e3);
         _p4.set(v.x, y, v.z);
         _m5.compose(_p4, _q6, _s3);
@@ -21936,7 +22052,7 @@ var Fleet = class {
         v.lightsOn = lightsOnBase && !v.destroyed && (v.driver || v.ai);
         const front = v.destroyed || v.lightsBrokenF ? 0 : v.lightsOn ? 9 : 0.6;
         const rear = v.destroyed || v.lightsBrokenR ? 0 : v.braking ? 3.6 + 5.4 * night : v.lightsOn ? 3.2 : 0.4;
-        const signal = v.destroyed ? 0 : v.ai && v.ai.signal || 0;
+        const signal = v.destroyed ? 0 : v.ai && v.ai.signal || (v.alarmT > 0 ? 2 : 0);
         t.lightAttr.setXYZ(i, front, rear, signal);
         if (t.barAttr) t.barAttr.setXY(i, v.siren ? 1 : 0, 0);
         if (near) {
@@ -24457,6 +24573,19 @@ var FX = class {
     this.scorch = new Ring(scene, scorchGeo, dm(), 30);
     this.holes.mesh.renderOrder = 4;
     this.scorch.mesh.renderOrder = 4;
+    this.cracks = new Ring(scene, new THREE29.PlaneGeometry(1, 1), atmoMat(new THREE29.MeshStandardMaterial({
+      map: makeCrackTexture(),
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      color: 16777215,
+      emissive: 10466500,
+      emissiveIntensity: 0.06,
+      roughness: 0.25,
+      metalness: 0
+    }), "crack"), 16);
+    this.cracks.mesh.renderOrder = 7;
     const tg = new THREE29.BufferGeometry();
     tg.setAttribute("position", new THREE29.Float32BufferAttribute([
       -0.5,
@@ -24609,6 +24738,14 @@ var FX = class {
     _q7.multiply(r);
     _m6.compose(_v8.set(x + _n.x * 0.02, y + _n.y * 0.02, z + _n.z * 0.02), _q7, _s4.set(size, size, size));
     (scorch ? this.scorch : this.holes).put(_m6);
+  }
+  // cracks in a pane of glass at (x, y, z) facing (nx, nz)
+  crack(x, y, z, nx, nz, size = 1) {
+    _n.set(nx, 0, nz).normalize();
+    _q7.setFromUnitVectors(_z, _n);
+    _q7.multiply(new THREE29.Quaternion().setFromAxisAngle(_z, Math.random() * 6.28));
+    _m6.compose(_v8.set(x + _n.x * 0.012, y, z + _n.z * 0.012), _q7, _s4.set(size, size, size));
+    this.cracks.put(_m6);
   }
   skid(v, lx, x, z, heading, slip) {
     const key = v.id * 2 + (lx > 0 ? 1 : 0);
@@ -29750,6 +29887,47 @@ var AudioSys = class {
     this.noiseBurst(o, t, 0.35 * (0.5 + s), "lowpass", 1500, 150, 0.7, 1.1 * s);
     this.tone(o, t, 0.4, "triangle", rand(250, 420), rand(140, 200), 0.25 * s);
     this.tone(o, t, 0.25, "square", rand(520, 700), 300, 0.06 * s);
+  }
+  // a parked car's alarm: runs of rising whoops and a two-tone, for dur seconds (returns a function that cuts it off)
+  carAlarm(x, z, dur = 8) {
+    if (!this.ready) return null;
+    const ctx = this.ctx, t = ctx.currentTime, end = t + dur;
+    const osc = ctx.createOscillator();
+    osc.type = "square";
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 2400;
+    const g = ctx.createGain();
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(this.out(x, 1, z, false));
+    let tt = t;
+    while (tt < end) {
+      for (let k = 0; k < 8 && tt < end; k++) {
+        osc.frequency.setValueAtTime(620, tt);
+        osc.frequency.exponentialRampToValueAtTime(1550, tt + 0.23);
+        tt += 0.25;
+      }
+      for (let k = 0; k < 6 && tt < end; k++) {
+        osc.frequency.setValueAtTime(k % 2 ? 990 : 760, tt);
+        tt += 0.3;
+      }
+    }
+    g.gain.setValueAtTime(1e-4, t);
+    g.gain.linearRampToValueAtTime(0.085, t + 0.03);
+    g.gain.setValueAtTime(0.085, end - 0.06);
+    g.gain.linearRampToValueAtTime(1e-4, end);
+    osc.start(t);
+    osc.stop(end + 0.05);
+    return () => {
+      try {
+        const n = ctx.currentTime;
+        g.gain.cancelScheduledValues(n);
+        g.gain.setTargetAtTime(1e-4, n, 0.03);
+        osc.stop(n + 0.2);
+      } catch (e) {
+      }
+    };
   }
   horn(x, z, isPlayer) {
     if (!this.ready) return;

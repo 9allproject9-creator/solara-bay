@@ -43,6 +43,8 @@ export class Vehicle {
     this.airborne = false;
     this.airTime = 0;
     this.pitch = 0; this.roll = 0; this.visPitch = 0; this.visRoll = 0; this.bounce = 0;
+    this.rockR = 0; this.rockRV = 0; this.rockP = 0; this.rockPV = 0; // (rocking on the springs after a knock from outside)
+    this.alarmT = 0; this.alarmStop = null;
     this.wheelSpin = 0;
     this.rpm = 900; this.gear = 1;
     this.slip = 0;             // rear slip (for skid sound / marks)
@@ -373,6 +375,34 @@ export class Vehicle {
         }
         if (G.audio && G.audio.impact) G.audio.impact(Math.min(1, dv / 16), cx, this.y + 0.8, cz, 'glass');
       }
+    }
+  }
+
+  // knocked from outside at (x, z) - a body slammed into it (s ~1): the body rocks on its springs away from the hit,
+  // a small dent where it landed, and a parked car's alarm goes off (hazards flashing)
+  struck(x, z, s = 1) {
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading), dx = x - this.x, dz = z - this.z;
+    const lx = dx * fz - dz * fx, lz = dx * fx + dz * fz; // (model space: +x left, +z forward)
+    if (Math.abs(lx) / this.halfW >= Math.abs(lz) / this.halfL) this.rockRV -= Math.sign(lx) * 0.45 * s;
+    else this.rockPV -= Math.sign(lz) * 0.3 * s;
+    this.addDamage(3.5 + 1.2 * s, x, z, null);
+    if (!this.driver && !this.ai && !this.destroyed && !this.isHeli && !(this.alarmT > 0)) {
+      this.alarmT = 7 + Math.random() * 3;
+      if (G.audio && G.audio.carAlarm) this.alarmStop = G.audio.carAlarm(this.x, this.z, this.alarmT);
+    }
+  }
+  // (every frame, parked ones too: the rocking dies away; the alarm stops when it runs out or someone drives off)
+  stepRock(dt) {
+    if (this.rockR || this.rockRV || this.rockP || this.rockPV) {
+      const h = Math.min(dt, 1 / 30);
+      this.rockRV += (-81 * this.rockR - 4.5 * this.rockRV) * h; this.rockR += this.rockRV * h;
+      this.rockPV += (-110 * this.rockP - 6 * this.rockPV) * h; this.rockP += this.rockPV * h;
+      if (Math.abs(this.rockR) + Math.abs(this.rockRV) + Math.abs(this.rockP) + Math.abs(this.rockPV) < 2e-4) this.rockR = this.rockRV = this.rockP = this.rockPV = 0;
+    }
+    if (this.alarmT > 0) {
+      this.alarmT -= dt;
+      if (this.driver || this.destroyed) { this.alarmT = 0; if (this.alarmStop) this.alarmStop(); }
+      if (this.alarmT <= 0) this.alarmStop = null;
     }
   }
 

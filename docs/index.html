@@ -1206,7 +1206,10 @@ var unitLampGLSL = (P3, C3) => (
       float win = 1.0 - (d2 * d2) / (r2 * r2);
       float att = win * win / (d2 + 0.6);
       float cd = dot(-L, dnV);
-      att *= lc.w <= 1.0 ? mix(1.0, clamp(cd * 1.2 + 0.08, 0.0, 1.0), lc.w) : pow(max(cd, 0.0), lc.w);
+      // w <= 1: from all round (0) to a downward hemisphere (1); w > 1: a downward cone; w < 0: a downward hemisphere
+      // with -w of it going up as well (a pendant that lights the ceiling over it)
+      att *= lc.w < 0.0 ? clamp(cd * 1.2 + 0.08, 0.0, 1.0) - lc.w * clamp(0.08 - cd * 1.2, 0.0, 1.0)
+        : lc.w <= 1.0 ? mix(1.0, clamp(cd * 1.2 + 0.08, 0.0, 1.0), lc.w) : pow(max(cd, 0.0), lc.w);
       IncidentLight il;
       il.direction = L; il.color = lc.rgb * att; il.visible = true;
       RE_Direct(il, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
@@ -18141,9 +18144,9 @@ function longGunWall(k, a0, a1, back, HC3, order = [0, 1, 2, 3]) {
     }));
     k.box(s0 + 0.25, s0 + sw - 0.25, back - 0.05, back - 0.03, 3.53, 3.85, "#141416", { noAO: true });
     k.decal("gunHead", type, s0 + sw / 2, back - 0.0505, 3.69, Math.min(2.6, sw - 0.56), 0.29, [0, -1, 0]);
-    k.light(s0 + sw / 2, back - 1, 3, "#fff1d6", 3.4, 5, 1);
+    k.light(s0 + sw / 2, back - 1.1, 3.55, "#fff1d6", 4.2, 5.5, 0.55);
   }
-  trackSpots(k, a0 + 0.4, a1 - 0.4, back - 1.6, HC3, [0, 1]);
+  trackSpots(k, a0 + 0.4, a1 - 0.4, back - 1.6, k.ductA !== void 0 ? HC3 - 0.05 : HC3, [0, 1]);
 }
 function trackSpots(k, a0, a1, d, HC3, aim) {
   k.box(a0, a1, d - 0.02, d + 0.02, HC3 - 0.04, HC3, "#1d1d1f", { noAO: true });
@@ -19187,6 +19190,7 @@ function register(k, a, d, h = 1.05) {
 }
 function pendant(k, a, d, color = "#ffe7b8", y = 2.9, I = 6, shade = "#2b2c30", cone = 1) {
   k.box(a - 0.01, a + 0.01, d - 0.01, d + 0.01, y + 0.2, HC, "#222");
+  k.ceilTake(a - 0.08, a + 0.08, d - 0.08, d + 0.08);
   if (shade) {
     k.cyl(a, d, 0.24, y + 0.02, y + 0.22, shade, { seg: 14 });
     k.cyl(a, d, 0.2, y, y + 0.02, color, { layer: "glow", seg: 14, bot: true });
@@ -19289,7 +19293,7 @@ var SHELL = {
   apartment: { ceil: "flat", skirt: "#6b5a48", cornice: "#f4efe6", ac: 1 },
   hotel: { ceil: "cove", skirt: "#3a2a1e", cornice: "#f6efe2", ac: 1 },
   vacant: { ceil: "grid", skirt: "#6a6a6a", ac: 0 },
-  guns: { ceil: "open", skirt: "#1d1d1f", duct: "#3a3c40" },
+  guns: { ceil: "open", skirt: "#1d1d1f", duct: "#7a7e84" },
   safehouse: { ceil: "flat", skirt: "#f2efe8", cornice: "#f6f3ec", ac: 0 }
 };
 function roomAO(k, u, kf = 0.3, kc = 0.2, kv = 0.2) {
@@ -19348,7 +19352,7 @@ function roomShell(k, u, st, sh) {
 }
 function openCeiling(k, u, st, sh) {
   const W23 = u.uw / 2, back = u.ud - 0.12, dc = sh.duct || "#4a4c50";
-  const a = (u.doorA > 0 ? -1 : 1) * Math.min(W23 - 1, W23 * 0.5), y = HC - 0.5, r = 0.24;
+  const a = (u.doorA > 0 ? -1 : 1) * Math.min(W23 - 1, W23 * 0.5), y = HC - 0.63, r = 0.24;
   k.ductA = a;
   k.ceilTake(a - r - 0.1, a + r + 0.1, 0.4, back - 0.3);
   k.tube([a, 0.5, y], [a, back - 0.4, y], r, dc, { seg: 14, caps: true });
@@ -19362,16 +19366,40 @@ function openCeiling(k, u, st, sh) {
     k.box(a + s * (r - 0.02), a + s * (r + 0.015), d - 0.25, d + 0.25, y - 0.09, y + 0.05, "#2a2b2e");
     for (let q = -0.2; q <= 0.21; q += 0.05) k.box(a + s * (r + 0.015), a + s * (r + 0.02), d + q - 6e-3, d + q + 6e-3, y - 0.08, y + 0.04, "#8a8d92");
   }
-  const pa = -a * 0.6, py = HC - 0.22;
+  const pa = -a * 0.6, py = HC - 0.42;
   k.tube([pa, 0.6, py], [pa, back - 0.3, py], 0.03, "#b23026", { seg: 6 });
   for (let d = 1.6; d < back - 0.8; d += 2.6) {
     k.tube([pa, d, py], [pa, d, py - 0.12], 0.012, "#b23026", { seg: 5 });
     k.cyl(pa, d, 0.025, py - 0.15, py - 0.12, "#c9a46a", { seg: 8, bot: true, noAO: true });
   }
   const ta = a > 0 ? -W23 + 0.6 : W23 - 0.6;
-  k.box(ta - 0.16, ta + 0.16, 0.6, back - 0.3, HC - 0.32, HC - 0.3, "#5a5d62");
-  for (const s of [-1, 1]) k.box(ta + s * 0.16, ta + s * 0.165, 0.6, back - 0.3, HC - 0.32, HC - 0.26, "#5a5d62");
-  for (let q = -0.1; q <= 0.11; q += 0.05) k.tube([ta + q, 0.6, HC - 0.28], [ta + q, back - 0.3, HC - 0.28], 0.012, k.pick(["#1d1d1f", "#2a2b2e", "#3a3d42", "#b0b4ba"]), { seg: 4 });
+  k.box(ta - 0.16, ta + 0.16, 0.6, back - 0.3, HC - 0.48, HC - 0.46, "#5a5d62");
+  for (const s of [-1, 1]) k.box(ta + s * 0.16, ta + s * 0.165, 0.6, back - 0.3, HC - 0.48, HC - 0.42, "#5a5d62");
+  for (let q = -0.1; q <= 0.11; q += 0.05) k.tube([ta + q, 0.6, HC - 0.44], [ta + q, back - 0.3, HC - 0.44], 0.012, k.pick(["#1d1d1f", "#2a2b2e", "#3a3d42", "#b0b4ba"]), { seg: 4 });
+  for (let d = 1.2; d < back - 0.6; d += 2.4) for (const s of [-1, 1]) k.box(ta + s * 0.165, ta + s * 0.175, d - 0.015, d + 0.015, HC - 0.48, HC, "#5a5d62", { noAO: true });
+}
+function openDeck(k, u, st) {
+  const W23 = u.uw / 2, back = u.ud - 0.12, dc = st.ceil;
+  for (let a = -W23 + 0.12 + 0.1; a < W23 - 0.12 - 0.1; a += 0.3) k.box(a - 0.05, a + 0.05, 0.3, back, HC - 0.05, HC, dc, { k: 0.9, noAO: true });
+  const busy = k.ceilUsed.filter((c) => c[3] - c[2] < u.ud * 0.5);
+  const clear = (d) => !busy.some((c) => d + 0.25 > c[2] && d - 0.25 < c[3]);
+  const fl = 0.09, yb = HC - 0.4, yt = HC - 0.05;
+  for (let d = 1.6; d < back - 0.7; ) {
+    let at = null;
+    for (let s = 0; s <= 0.9 && at === null; s += 0.1) for (const e of [d + s, d - s]) if (e > 1 && e < back - 0.6 && clear(e)) {
+      at = e;
+      break;
+    }
+    if (at === null) {
+      d += 1;
+      continue;
+    }
+    k.box(-W23 + 0.12, W23 - 0.12, at - fl, at + fl, yb, yb + 0.016, dc, { k: 0.82, noAO: true });
+    k.box(-W23 + 0.12, W23 - 0.12, at - 6e-3, at + 6e-3, yb + 0.016, yt - 0.016, dc, { k: 0.78, noAO: true });
+    k.box(-W23 + 0.12, W23 - 0.12, at - fl, at + fl, yt - 0.016, yt, dc, { k: 0.86, noAO: true });
+    for (const s of [-1, 1]) k.box(s * (W23 - 0.12) - (s > 0 ? 0.16 : 0), s * (W23 - 0.12) + (s > 0 ? 0 : 0.16), at - 0.13, at + 0.13, yb - 0.1, yt, dc, { k: 0.8, noAO: true });
+    d = at + 3;
+  }
 }
 function aircon(k, a, d) {
   const y = HC - 0.035;
@@ -19445,7 +19473,7 @@ function fittings(k, u, sh) {
     if (!home) {
       for (let a = -W23 + 1.5; a < W23 - 0.8; a += 3) for (let d = 1.5; d < back - 0.6; d += 3) if (!k.ceilBusy(a + 0.31, d + 0.29, 0.1)) sprinkler(k, a + 0.31, d + 0.29);
     }
-  }
+  } else openDeck(k, u, STY[kind] || STY.store);
   for (const f of [0.3, 0.72]) if (!k.ceilBusy(-W23 * 0.1, D2 * f, 0.12)) smokeDetector(k, -W23 * 0.1 + 0.4, D2 * f);
   if (kind !== "club" && kind !== "vacant" && !home) cctvDome(k, dA > 0 ? -W23 + 0.45 : W23 - 0.45, back - 0.45);
   if (!home) exitSign(k, dA, 0.3, 3.75, [0, 1, 0]);
@@ -19493,7 +19521,7 @@ var STY = {
   store: { floor: ["#dcdad3", 11, 0.6], wall: ["#ece9e1", 0], ceil: "#f2f2ee" },
   liquor: { floor: ["#8a6a4c", 2, 1], wall: ["#e2d3bd", 18], ceil: "#f2ece2" },
   pharmacy: { floor: ["#eceff1", 11, 0.6], wall: ["#f4f7f8", 0], ceil: "#ffffff" },
-  cafe: { floor: ["#8a6a4a", 2, 1], wall: ["#d7c3a5", 6], ceil: "#8f8a84" },
+  cafe: { floor: ["#8a6a4a", 2, 1], wall: ["#d7c3a5", 6], ceil: "#d9d5cd" },
   restaurant: { floor: ["#6e4f3a", 14, 1], wall: ["#7a2f2a", 9], ceil: "#efe6d8" },
   diner: { floor: ["#f2f2ee", 1, 0.45], wall: ["#f4e3c4", 7], ceil: "#f6f2ea" },
   pizza: { floor: ["#d6cfc0", 13, 1], wall: ["#f3efe4", 7], ceil: "#f2ede2" },
@@ -19512,7 +19540,7 @@ var STY = {
   apartment: { floor: ["#cfc6b6", 12, 1], wall: ["#efe7da", 9], ceil: "#f7f3ea" },
   hotel: { floor: ["#e6dccb", 3, 1.4], wall: ["#f2e2d0", 19], ceil: "#fff8ee" },
   vacant: { floor: ["#9c9a95", 8, 1], wall: ["#d8d5cf", 0], ceil: "#e2e0dc" },
-  guns: { floor: ["#8f8b84", 8, 1], wall: ["#b8b0a2", 9], ceil: "#7a7d82" },
+  guns: { floor: ["#8f8b84", 8, 1], wall: ["#b8b0a2", 9], ceil: "#8e9196" },
   safehouse: { floor: ["#9a7650", 2, 1], wall: ["#ece6da", 18], ceil: "#f6f3ec" }
 };
 var LUM = { store: 1.15, pharmacy: 1.2, liquor: 1.35, cafe: 1.05, restaurant: 0.8, diner: 1, pizza: 0.95, clothes: 1.1, electronics: 1.1, barber: 1, laundry: 1, gym: 1.6, bank: 0.9, surf: 1, office: 1, apartment: 0.7, hotel: 0.45, tattoo: 1.15, bar: 0.5, vacant: 0, guns: 1.45, safehouse: 0.8 };
@@ -19566,12 +19594,13 @@ function ceilingLight(k, fix, a, d, col) {
     k.box(a - 0.026, a + 0.026, d - 0.78, d + 0.78, y - 4e-3, y, col, { layer: "glow", k: 1.12 });
     k.ceilTake(a - 0.1, a + 0.1, d - 0.85, d + 0.85);
   } else if (fix === "track") {
-    k.box(a - 0.9, a + 0.9, d - 0.018, d + 0.018, HC - 0.035, HC, "#1d1d1f");
+    const H2 = k.ductA !== void 0 ? HC - 0.05 : HC;
+    k.box(a - 0.9, a + 0.9, d - 0.018, d + 0.018, H2 - 0.035, H2, "#1d1d1f");
     for (const q of [-0.6, 0, 0.6]) {
       const tilt = q === 0 ? 0 : Math.sign(q) * 0.05;
-      k.tube([a + q, d, HC - 0.035], [a + q, d, HC - 0.1], 0.01, "#1d1d1f", { seg: 5 });
-      k.tube([a + q - tilt * 0.4, d - 0.05, HC - 0.1], [a + q + tilt, d + 0.07, HC - 0.22], 0.042, "#1d1d1f", { seg: 10, caps: true });
-      k.tube([a + q + tilt * 1.02, d + 0.072, HC - 0.222], [a + q + tilt * 1.06, d + 0.076, HC - 0.226], 0.032, col, { seg: 10, caps: true, layer: "glow" });
+      k.tube([a + q, d, H2 - 0.035], [a + q, d, H2 - 0.1], 0.01, "#1d1d1f", { seg: 5 });
+      k.tube([a + q - tilt * 0.4, d - 0.05, H2 - 0.1], [a + q + tilt, d + 0.07, H2 - 0.22], 0.042, "#1d1d1f", { seg: 10, caps: true });
+      k.tube([a + q + tilt * 1.02, d + 0.072, H2 - 0.222], [a + q + tilt * 1.06, d + 0.076, H2 - 0.226], 0.032, col, { seg: 10, caps: true, layer: "glow" });
     }
     k.ceilTake(a - 0.95, a + 0.95, d - 0.1, d + 0.12);
   }
@@ -19662,7 +19691,7 @@ function roomLights(k, u) {
     for (let i = 0; i < as.length; i += ga) for (let j = 0; j < ds.length; j += gd) {
       const g1 = as.slice(i, i + ga), g2 = ds.slice(j, j + gd);
       const am = g1.reduce((s, v) => s + v, 0) / g1.length, dm = g2.reduce((s, v) => s + v, 0) / g2.length;
-      k.light(am, dm, fix === "linear" ? HC - 0.9 : fix === "spot" ? HC - 0.75 : HC - 0.12, lightCol, per * g1.length * g2.length, 7 + 2 * Math.max(g1.length, g2.length), 1);
+      k.light(am, dm, fix === "linear" ? HC - 0.9 : fix === "spot" ? HC - 0.75 : HC - 0.12, lightCol, per * g1.length * g2.length, 7 + 2 * Math.max(g1.length, g2.length), fix === "linear" ? -0.3 : 1);
     }
   }
 }
@@ -20524,10 +20553,16 @@ function furnishUnit(k, u) {
         airHockey(k, X((ix0 + ix1) / 2), dm, fAway, HC);
         u.spots.push({ a: X((ix0 + ix1) / 2 - 1.4), d: dm, h: sg > 0 ? -Math.PI / 2 : Math.PI / 2, pose: null });
       }
-      for (let a = -W23 + 1; a < W23 - 1; a += 2.4) {
-        const nc2 = k.pick(["#ff57e6", "#3dd6ff"]);
-        k.box(a - 0.04, a + 0.04, 1, back - 1, HC - 0.06, HC - 0.03, nc2, { layer: "glow", k: 1.5 });
-        k.light(a, D2 * 0.5, HC - 0.3, nc2, 6.5, 7.5, 0.4);
+      const pipeA = k.ductA !== void 0 ? -k.ductA * 0.6 : null;
+      for (let a0 = -W23 + 1; a0 < W23 - 1; a0 += 2.4) {
+        let a = a0;
+        if (k.ductA !== void 0 && Math.abs(a - k.ductA) < 0.55) a = k.ductA + (a < k.ductA ? -0.55 : 0.55);
+        if (pipeA !== null && Math.abs(a - pipeA) < 0.15) a = pipeA + (a < pipeA ? -0.15 : 0.15);
+        const nc2 = k.pick(["#ff57e6", "#3dd6ff"]), y = HC - 0.53;
+        k.box(a - 0.03, a + 0.03, 1, back - 1, y, y + 0.03, nc2, { layer: "glow", k: 1.5 });
+        k.box(a - 0.042, a + 0.042, 1, back - 1, y + 0.03, y + 0.055, "#141018", { noAO: true });
+        for (let d = 1.4; d < back - 1.1; d += 2.6) k.tube([a, d, y + 0.055], [a, d, HC - 0.05], 2e-3, "#4a4a50", { seg: 3 });
+        k.light(a, D2 * 0.5, y - 0.2, nc2, 6.5, 7.5, 0.4);
       }
       for (const f of [0.3, 0.7]) k.light(0, D2 * f, HC - 0.6, "#b8a8ff", 5, 9, 0.8);
       for (const s of [-1, 1]) k.box(s * (W23 - 0.12), s * (W23 - 0.15), 0.6, back - 0.1, 0.1, 0.14, s > 0 ? "#3dd6ff" : "#ff57e6", { layer: "glow", k: 1.2 });
@@ -20875,12 +20910,14 @@ function furnishUnit(k, u) {
     }
   }
 }
-var LIGHT_PARS = `uniform vec4 uLP[${NL_UNIT}]; uniform vec4 uLC[${NL_UNIT}]; uniform vec3 uAmb; uniform vec4 uFront;`;
+var LIGHT_PARS = `uniform vec4 uLP[${NL_UNIT}]; uniform vec4 uLC[${NL_UNIT}]; uniform vec3 uAmb; uniform vec3 uAmbC; uniform vec4 uFront;
+vec3 unitAmb(vec3 nV) { float ny = dot(nV, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)); return uAmb + (uAmbC - uAmb) * clamp(0.5 - 0.5 * ny, 0.0, 1.0); }`;
 var LIGHT_LOOP = unitLampGLSL("uLP", "uLC");
 var newLU = () => ({
   uLP: { value: Array.from({ length: NL_UNIT }, () => new THREE15.Vector4()) },
   uLC: { value: Array.from({ length: NL_UNIT }, () => new THREE15.Vector4()) },
   uAmb: { value: new THREE15.Vector3(0.03, 0.028, 0.025) },
+  uAmbC: { value: new THREE15.Vector3(0.03, 0.028, 0.025) },
   uFront: { value: new THREE15.Vector4(0, 0, -1e4, 0) },
   // inward direction (x, z), its offset (depth into the shop), half width
   uSide: { value: new THREE15.Vector4(1, 0, 0, 0) }
@@ -20930,6 +20967,7 @@ function surfaceMaterial(LU) {
     sh.uniforms.uLP = LU.uLP;
     sh.uniforms.uLC = LU.uLC;
     sh.uniforms.uAmb = LU.uAmb;
+    sh.uniforms.uAmbC = LU.uAmbC;
     sh.uniforms.uFront = LU.uFront;
     sh.uniforms.uSide = LU.uSide;
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aPat; varying vec2 vPat; varying vec3 vWPu; varying vec3 vNu;\n" + SUN_PARS_V).replace("#include <begin_vertex>", "#include <begin_vertex>\nvPat = aPat; vWPu = (modelMatrix * vec4(position, 1.0)).xyz; vNu = normal;\n" + SUN_V("vWPu")).replace("#include <shadowmap_vertex>", SUN_SHADOW_V);
@@ -21069,7 +21107,7 @@ function surfaceMaterial(LU) {
             c *= 0.84 + 0.24 * hash12(vec2(b, 4.2)) + grain * aa; c *= 1.0 - seam * 0.4 * aa; patRough = 0.6;
           }
           diffuseColor.rgb = c;
-        }`).replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nif (patRough >= 0.0) roughnessFactor = patRough;").replace("#include <lights_fragment_begin>", "gDirShade = sunGlass();\n#include <lights_fragment_begin>").replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uAmb;").replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
+        }`).replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nif (patRough >= 0.0) roughnessFactor = patRough;").replace("#include <lights_fragment_begin>", "gDirShade = sunGlass();\n#include <lights_fragment_begin>").replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * unitAmb(normal);").replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
         {
           // sky and street light come in through the glass front and fade a few metres into the room
           float skyF = mix(0.55, 0.07, smoothstep(0.4, 7.0, dot(vWPu.xz, uFront.xy) - uFront.z));
@@ -21090,10 +21128,11 @@ function decalMaterial(LU, tex2) {
     sh.uniforms.uLP = LU.uLP;
     sh.uniforms.uLC = LU.uLC;
     sh.uniforms.uAmb = LU.uAmb;
+    sh.uniforms.uAmbC = LU.uAmbC;
     sh.uniforms.uFront = LU.uFront;
     sh.uniforms.uSide = LU.uSide;
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWPd;\n" + SUN_PARS_V).replace("#include <begin_vertex>", "#include <begin_vertex>\nvWPd = (modelMatrix * vec4(position, 1.0)).xyz;\n" + SUN_V("vWPd")).replace("#include <shadowmap_vertex>", SUN_SHADOW_V);
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWPd;\n" + LIGHT_PARS + SUN_F).replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uAmb;").replace("#include <lights_fragment_begin>", "gDirShade = sunGlass();\n#include <lights_fragment_begin>").replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWPd;\n" + LIGHT_PARS + SUN_F).replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * unitAmb(normal);").replace("#include <lights_fragment_begin>", "gDirShade = sunGlass();\n#include <lights_fragment_begin>").replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
         {
           float skyF = mix(0.55, 0.07, smoothstep(0.4, 7.0, dot(vWPd.xz, uFront.xy) - uFront.z));
           reflectedLight.indirectDiffuse *= skyF; reflectedLight.indirectSpecular *= skyF;
@@ -21125,6 +21164,7 @@ function metalMaterial(LU) {
     sh.uniforms.uLP = LU.uLP;
     sh.uniforms.uLC = LU.uLC;
     sh.uniforms.uAmb = LU.uAmb;
+    sh.uniforms.uAmbC = LU.uAmbC;
     sh.uniforms.uFront = LU.uFront;
     sh.uniforms.uSide = LU.uSide;
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWPm;\n" + SUN_PARS_V).replace("#include <begin_vertex>", "#include <begin_vertex>\nvWPm = (modelMatrix * vec4(position, 1.0)).xyz;\n" + SUN_V("vWPm")).replace("#include <shadowmap_vertex>", SUN_SHADOW_V);
@@ -21163,12 +21203,36 @@ function packLights(u, k, LU) {
   const W3 = u.uw, D2 = u.ud;
   const aF = W3 * D2, aW = 2 * HC * D2 + W3 * HC + W3 * (HC - 3.4), A = 2 * aF + aW;
   const fc = rgb2(st.floor[0]), wc = rgb2(st.wall[0]), cc = rgb2(st.ceil);
-  const amb = [0, 0, 0];
+  const amb = [0, 0, 0], ambC = [0, 0, 0];
+  const lf = (l) => l.down < 0 ? Math.PI * (1 - l.down) : l.down > 1 ? 2 * Math.PI / (l.down + 1) : Math.PI * (1 + 3 * (1 - l.down));
+  const eF = [0, 0, 0], eW = [0, 0, 0], lit = out.slice(0, NL_UNIT), Fr = u.F;
+  const cl01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
+  const irr = (a, d, y, na, nd, ny, e) => {
+    const x = Fr.ox + Fr.rx * a + Fr.ix * d, z = Fr.oz + Fr.rz * a + Fr.iz * d, wy = CURB_H + y;
+    const nx = Fr.rx * na + Fr.ix * nd, nz = Fr.rz * na + Fr.iz * nd;
+    for (const l of lit) {
+      const lx = l.x - x, ly = l.y - wy, lz = l.z - z, d2 = lx * lx + ly * ly + lz * lz, r2 = l.R * l.R;
+      if (d2 >= r2 || d2 < 1e-6) continue;
+      const dl = Math.sqrt(d2), win = 1 - d2 * d2 / (r2 * r2), cd = ly / dl;
+      const cone = l.down < 0 ? cl01(cd * 1.2 + 0.08) - l.down * cl01(0.08 - cd * 1.2) : l.down <= 1 ? 1 - l.down + l.down * cl01(cd * 1.2 + 0.08) : Math.pow(Math.max(cd, 0), l.down);
+      const s = win * win / (d2 + 0.6) * cone * Math.max(0, (lx * nx + ly * ny + lz * nz) / dl) * l.I;
+      e[0] += l.c[0] * s;
+      e[1] += l.c[1] * s;
+      e[2] += l.c[2] * s;
+    }
+  };
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) irr(-W3 / 2 + (i + 0.5) * W3 / 6, (j + 0.5) * D2 / 6, 0, 0, 0, 1, eF);
+  for (let j = 0; j < 5; j++) for (const y of [0.9, 2.2]) {
+    irr(-W3 / 2 + 0.13, (j + 0.5) * D2 / 5, y, 1, 0, 0, eW);
+    irr(W3 / 2 - 0.13, (j + 0.5) * D2 / 5, y, -1, 0, 0, eW);
+    irr(-W3 / 2 + (j + 0.5) * W3 / 5, D2 - 0.13, y, 0, -1, 0, eW);
+  }
   for (let i = 0; i < 3; i++) {
     const rho = Math.min(0.6, (aF * fc[i] + aW * wc[i] + aF * cc[i]) / A);
     let flux = 0;
-    for (const l of out) flux += l.I * l.c[i] * (l.down > 1 ? 2 * Math.PI / (l.down + 1) : Math.PI * (1 + 3 * (1 - l.down)));
+    for (const l of out) flux += l.I * l.c[i] * lf(l);
     amb[i] = Math.max(DARK.has(u.kind) ? [0.05, 0.036, 0.027][i] : 0.012, flux * rho / (A * (1 - rho)) * 0.3 / Math.PI);
+    ambC[i] = Math.max(amb[i], 0.75 * (fc[i] * (eF[i] / (36 * Math.PI)) * 0.55 + wc[i] * (eW[i] / (30 * Math.PI)) * 0.35));
   }
   const LP = LU.uLP.value, LC = LU.uLC.value;
   u.anim = null;
@@ -21187,6 +21251,7 @@ function packLights(u, k, LU) {
     }
   }
   LU.uAmb.value.set(amb[0], amb[1], amb[2]);
+  LU.uAmbC.value.set(ambC[0], ambC[1], ambC[2]);
 }
 function animLights(u, t) {
   const LP = u.mp.LU.uLP.value, LC = u.mp.LU.uLC.value;

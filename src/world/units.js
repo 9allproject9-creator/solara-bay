@@ -441,6 +441,7 @@ function register(k, a, d, h = 1.05) {
 }
 function pendant(k, a, d, color = '#ffe7b8', y = 2.9, I = 6, shade = '#2b2c30', cone = 1.0) {
   k.box(a - 0.01, a + 0.01, d - 0.01, d + 0.01, y + 0.2, HC, '#222');
+  k.ceilTake(a - 0.08, a + 0.08, d - 0.08, d + 0.08);
   if (shade) {
     k.cyl(a, d, 0.24, y + 0.02, y + 0.22, shade, { seg: 14 });                       // metal shade
     k.cyl(a, d, 0.2, y, y + 0.02, color, { layer: 'glow', seg: 14, bot: true });       // its lit underside
@@ -525,7 +526,7 @@ const SHELL = {
   arcade: { ceil: 'open', skirt: '#0e0b16', duct: '#17131f' }, surf: { ceil: 'open', skirt: '#6b4a33', duct: '#e8eef0' },
   office: { ceil: 'grid', skirt: '#3a3d42', ac: 2 }, apartment: { ceil: 'flat', skirt: '#6b5a48', cornice: '#f4efe6', ac: 1 },
   hotel: { ceil: 'cove', skirt: '#3a2a1e', cornice: '#f6efe2', ac: 1 }, vacant: { ceil: 'grid', skirt: '#6a6a6a', ac: 0 },
-  guns: { ceil: 'open', skirt: '#1d1d1f', duct: '#3a3c40' }, safehouse: { ceil: 'flat', skirt: '#f2efe8', cornice: '#f6f3ec', ac: 0 },
+  guns: { ceil: 'open', skirt: '#1d1d1f', duct: '#7a7e84' }, safehouse: { ceil: 'flat', skirt: '#f2efe8', cornice: '#f6f3ec', ac: 0 },
 };
 // soft darkening where the walls meet the floor and the ceiling and up the back corners: light bouncing round a room
 // reaches its edges least
@@ -588,7 +589,8 @@ function roomShell(k, u, st, sh) {
 // exposed ceiling: a spiral duct down the room on hangers, its grilles, a sprinkler main, a cable tray
 function openCeiling(k, u, st, sh) {
   const W2 = u.uw / 2, back = u.ud - 0.12, dc = sh.duct || '#4a4c50';
-  const a = (u.doorA > 0 ? -1 : 1) * Math.min(W2 - 1.0, W2 * 0.5), y = HC - 0.5, r = 0.24;
+  // (everything hangs below the steel beams under the deck, 0.35 m deep: see openDeck)
+  const a = (u.doorA > 0 ? -1 : 1) * Math.min(W2 - 1.0, W2 * 0.5), y = HC - 0.63, r = 0.24;
   k.ductA = a; k.ceilTake(a - r - 0.1, a + r + 0.1, 0.4, back - 0.3);
   k.tube([a, 0.5, y], [a, back - 0.4, y], r, dc, { seg: 14, caps: true });
   for (let d = 0.9; d < back - 0.6; d += 1.2) k.tube([a, d, y], [a, d + 0.03, y], r + 0.012, dc, { seg: 14, k: 0.85 });    // seams
@@ -601,13 +603,35 @@ function openCeiling(k, u, st, sh) {
     k.box(a + s * (r - 0.02), a + s * (r + 0.015), d - 0.25, d + 0.25, y - 0.09, y + 0.05, '#2a2b2e');
     for (let q = -0.2; q <= 0.21; q += 0.05) k.box(a + s * (r + 0.015), a + s * (r + 0.02), d + q - 0.006, d + q + 0.006, y - 0.08, y + 0.04, '#8a8d92');
   }
-  const pa = -a * 0.6, py = HC - 0.22;
+  const pa = -a * 0.6, py = HC - 0.42;
   k.tube([pa, 0.6, py], [pa, back - 0.3, py], 0.03, '#b23026', { seg: 6 });                                         // sprinkler main
   for (let d = 1.6; d < back - 0.8; d += 2.6) { k.tube([pa, d, py], [pa, d, py - 0.12], 0.012, '#b23026', { seg: 5 }); k.cyl(pa, d, 0.025, py - 0.15, py - 0.12, '#c9a46a', { seg: 8, bot: true, noAO: true }); }
   const ta = a > 0 ? -W2 + 0.6 : W2 - 0.6;
-  k.box(ta - 0.16, ta + 0.16, 0.6, back - 0.3, HC - 0.32, HC - 0.3, '#5a5d62');                                       // cable tray
-  for (const s of [-1, 1]) k.box(ta + s * 0.16, ta + s * 0.165, 0.6, back - 0.3, HC - 0.32, HC - 0.26, '#5a5d62');
-  for (let q = -0.1; q <= 0.11; q += 0.05) k.tube([ta + q, 0.6, HC - 0.28], [ta + q, back - 0.3, HC - 0.28], 0.012, k.pick(['#1d1d1f', '#2a2b2e', '#3a3d42', '#b0b4ba']), { seg: 4 });
+  k.box(ta - 0.16, ta + 0.16, 0.6, back - 0.3, HC - 0.48, HC - 0.46, '#5a5d62');                                      // cable tray
+  for (const s of [-1, 1]) k.box(ta + s * 0.16, ta + s * 0.165, 0.6, back - 0.3, HC - 0.48, HC - 0.42, '#5a5d62');
+  for (let q = -0.1; q <= 0.11; q += 0.05) k.tube([ta + q, 0.6, HC - 0.44], [ta + q, back - 0.3, HC - 0.44], 0.012, k.pick(['#1d1d1f', '#2a2b2e', '#3a3d42', '#b0b4ba']), { seg: 4 });
+  for (let d = 1.2; d < back - 0.6; d += 2.4) for (const s of [-1, 1]) k.box(ta + s * 0.165, ta + s * 0.175, d - 0.015, d + 0.015, HC - 0.48, HC, '#5a5d62', { noAO: true });   // its hangers
+}
+// the structure of an open ceiling, once the room's lights and fittings have taken their places under it: a
+// corrugated steel deck (its ribs run front to back) on steel I-beams across the room about every 3 m, kept clear of
+// the light fittings and track rails hanging there; painted like the deck
+function openDeck(k, u, st) {
+  const W2 = u.uw / 2, back = u.ud - 0.12, dc = st.ceil;
+  for (let a = -W2 + 0.12 + 0.1; a < W2 - 0.12 - 0.1; a += 0.3) k.box(a - 0.05, a + 0.05, 0.3, back, HC - 0.05, HC, dc, { k: 0.9, noAO: true });
+  // short things on the ceiling (fittings, rails) that a beam must miss; the long runs (duct, pipe, tray) pass under
+  const busy = k.ceilUsed.filter((c) => c[3] - c[2] < u.ud * 0.5);
+  const clear = (d) => !busy.some((c) => d + 0.25 > c[2] && d - 0.25 < c[3]);
+  const fl = 0.09, yb = HC - 0.4, yt = HC - 0.05;
+  for (let d = 1.6; d < back - 0.7;) {
+    let at = null;
+    for (let s = 0; s <= 0.9 && at === null; s += 0.1) for (const e of [d + s, d - s]) if (e > 1.0 && e < back - 0.6 && clear(e)) { at = e; break; }
+    if (at === null) { d += 1.0; continue; }
+    k.box(-W2 + 0.12, W2 - 0.12, at - fl, at + fl, yb, yb + 0.016, dc, { k: 0.82, noAO: true });             // bottom flange
+    k.box(-W2 + 0.12, W2 - 0.12, at - 0.006, at + 0.006, yb + 0.016, yt - 0.016, dc, { k: 0.78, noAO: true });  // web
+    k.box(-W2 + 0.12, W2 - 0.12, at - fl, at + fl, yt - 0.016, yt, dc, { k: 0.86, noAO: true });              // top flange
+    for (const s of [-1, 1]) k.box(s * (W2 - 0.12) - (s > 0 ? 0.16 : 0), s * (W2 - 0.12) + (s > 0 ? 0 : 0.16), at - 0.13, at + 0.13, yb - 0.1, yt, dc, { k: 0.8, noAO: true });   // its bearing plates on the walls
+    d = at + 3.0;
+  }
 }
 // a four-way ceiling cassette air conditioner (every Korean shop has one): white panel, a louvred outlet on each side
 // of the intake grille, a status light
@@ -686,7 +710,7 @@ function fittings(k, u, sh) {
       if (!k.ceilBusy(a, d, 0.55)) aircon(k, a, d);
     }
     if (!home) for (let a = -W2 + 1.5; a < W2 - 0.8; a += 3.0) for (let d = 1.5; d < back - 0.6; d += 3.0) if (!k.ceilBusy(a + 0.31, d + 0.29, 0.1)) sprinkler(k, a + 0.31, d + 0.29);
-  }
+  } else openDeck(k, u, STY[kind] || STY.store);
   for (const f of [0.3, 0.72]) if (!k.ceilBusy(-W2 * 0.1, D * f, 0.12)) smokeDetector(k, -W2 * 0.1 + 0.4, D * f);
   if (kind !== 'club' && kind !== 'vacant' && !home) cctvDome(k, dA > 0 ? -W2 + 0.45 : W2 - 0.45, back - 0.45);
   // exit sign over the door, on the header's inside face
@@ -735,7 +759,7 @@ const STY = {
   store: { floor: ['#dcdad3', 11, 0.6], wall: ['#ece9e1', 0], ceil: '#f2f2ee' },
   liquor: { floor: ['#8a6a4c', 2, 1], wall: ['#e2d3bd', 18], ceil: '#f2ece2' },
   pharmacy: { floor: ['#eceff1', 11, 0.6], wall: ['#f4f7f8', 0], ceil: '#ffffff' },
-  cafe: { floor: ['#8a6a4a', 2, 1], wall: ['#d7c3a5', 6], ceil: '#8f8a84' },
+  cafe: { floor: ['#8a6a4a', 2, 1], wall: ['#d7c3a5', 6], ceil: '#d9d5cd' },
   restaurant: { floor: ['#6e4f3a', 14, 1.0], wall: ['#7a2f2a', 9], ceil: '#efe6d8' },
   diner: { floor: ['#f2f2ee', 1, 0.45], wall: ['#f4e3c4', 7], ceil: '#f6f2ea' },
   pizza: { floor: ['#d6cfc0', 13, 1], wall: ['#f3efe4', 7], ceil: '#f2ede2' },
@@ -754,7 +778,7 @@ const STY = {
   apartment: { floor: ['#cfc6b6', 12, 1], wall: ['#efe7da', 9], ceil: '#f7f3ea' },
   hotel: { floor: ['#e6dccb', 3, 1.4], wall: ['#f2e2d0', 19], ceil: '#fff8ee' },
   vacant: { floor: ['#9c9a95', 8, 1], wall: ['#d8d5cf', 0], ceil: '#e2e0dc' },
-  guns: { floor: ['#8f8b84', 8, 1], wall: ['#b8b0a2', 9], ceil: '#7a7d82' },
+  guns: { floor: ['#8f8b84', 8, 1], wall: ['#b8b0a2', 9], ceil: '#8e9196' },
   safehouse: { floor: ['#9a7650', 2, 1], wall: ['#ece6da', 18], ceil: '#f6f3ec' },
 };
 
@@ -794,12 +818,14 @@ function ceilingLight(k, fix, a, d, col) {
     k.box(a - 0.026, a + 0.026, d - 0.78, d + 0.78, y - 0.004, y, col, { layer: 'glow', k: 1.12 });
     k.ceilTake(a - 0.1, a + 0.1, d - 0.85, d + 0.85);
   } else if (fix === 'track') {
-    k.box(a - 0.9, a + 0.9, d - 0.018, d + 0.018, HC - 0.035, HC, '#1d1d1f');
+    // (under an open ceiling the rail is fixed to the deck's ribs, 5 cm down)
+    const H = k.ductA !== undefined ? HC - 0.05 : HC;
+    k.box(a - 0.9, a + 0.9, d - 0.018, d + 0.018, H - 0.035, H, '#1d1d1f');
     for (const q of [-0.6, 0, 0.6]) {
       const tilt = q === 0 ? 0 : Math.sign(q) * 0.05;
-      k.tube([a + q, d, HC - 0.035], [a + q, d, HC - 0.1], 0.01, '#1d1d1f', { seg: 5 });
-      k.tube([a + q - tilt * 0.4, d - 0.05, HC - 0.1], [a + q + tilt, d + 0.07, HC - 0.22], 0.042, '#1d1d1f', { seg: 10, caps: true });
-      k.tube([a + q + tilt * 1.02, d + 0.072, HC - 0.222], [a + q + tilt * 1.06, d + 0.076, HC - 0.226], 0.032, col, { seg: 10, caps: true, layer: 'glow' });
+      k.tube([a + q, d, H - 0.035], [a + q, d, H - 0.1], 0.01, '#1d1d1f', { seg: 5 });
+      k.tube([a + q - tilt * 0.4, d - 0.05, H - 0.1], [a + q + tilt, d + 0.07, H - 0.22], 0.042, '#1d1d1f', { seg: 10, caps: true });
+      k.tube([a + q + tilt * 1.02, d + 0.072, H - 0.222], [a + q + tilt * 1.06, d + 0.076, H - 0.226], 0.032, col, { seg: 10, caps: true, layer: 'glow' });
     }
     k.ceilTake(a - 0.95, a + 0.95, d - 0.1, d + 0.12);
   }
@@ -888,7 +914,8 @@ function roomLights(k, u) {
     for (let i = 0; i < as.length; i += ga) for (let j = 0; j < ds.length; j += gd) {
       const g1 = as.slice(i, i + ga), g2 = ds.slice(j, j + gd);
       const am = g1.reduce((s, v) => s + v, 0) / g1.length, dm = g2.reduce((s, v) => s + v, 0) / g2.length;
-      k.light(am, dm, fix === 'linear' ? HC - 0.9 : fix === 'spot' ? HC - 0.75 : HC - 0.12, lightCol, per * g1.length * g2.length, 7 + 2 * Math.max(g1.length, g2.length), 1);
+      // (linear pendants under an open ceiling send a third of their light up: pools of light on the deck over them)
+      k.light(am, dm, fix === 'linear' ? HC - 0.9 : fix === 'spot' ? HC - 0.75 : HC - 0.12, lightCol, per * g1.length * g2.length, 7 + 2 * Math.max(g1.length, g2.length), fix === 'linear' ? -0.3 : 1);
     }
   }
 }
@@ -1747,8 +1774,19 @@ function furnishUnit(k, u) {
         FF.airHockey(k, X((ix0 + ix1) / 2), dm, fAway, HC);
         u.spots.push({ a: X((ix0 + ix1) / 2 - 1.4), d: dm, h: sg > 0 ? -Math.PI / 2 : Math.PI / 2, pose: null });
       }
-      // neon strips under the ceiling and round the walls at skirting height
-      for (let a = -W2 + 1; a < W2 - 1; a += 2.4) { const nc2 = k.pick(['#ff57e6', '#3dd6ff']); k.box(a - 0.04, a + 0.04, 1.0, back - 1.0, HC - 0.06, HC - 0.03, nc2, { layer: 'glow', k: 1.5 }); k.light(a, D * 0.5, HC - 0.3, nc2, 6.5, 7.5, 0.4); }
+      // neon strips hung on wires under the steel beams (clear of the duct and the sprinkler drops), and round the
+      // walls at skirting height
+      const pipeA = k.ductA !== undefined ? -k.ductA * 0.6 : null;
+      for (let a0 = -W2 + 1; a0 < W2 - 1; a0 += 2.4) {
+        let a = a0;
+        if (k.ductA !== undefined && Math.abs(a - k.ductA) < 0.55) a = k.ductA + (a < k.ductA ? -0.55 : 0.55);
+        if (pipeA !== null && Math.abs(a - pipeA) < 0.15) a = pipeA + (a < pipeA ? -0.15 : 0.15);
+        const nc2 = k.pick(['#ff57e6', '#3dd6ff']), y = HC - 0.53;
+        k.box(a - 0.03, a + 0.03, 1.0, back - 1.0, y, y + 0.03, nc2, { layer: 'glow', k: 1.5 });
+        k.box(a - 0.042, a + 0.042, 1.0, back - 1.0, y + 0.03, y + 0.055, '#141018', { noAO: true });   // its channel
+        for (let d = 1.4; d < back - 1.1; d += 2.6) k.tube([a, d, y + 0.055], [a, d, HC - 0.05], 0.002, '#4a4a50', { seg: 3 });
+        k.light(a, D * 0.5, y - 0.2, nc2, 6.5, 7.5, 0.4);
+      }
       for (const f of [0.3, 0.7]) k.light(0, D * f, HC - 0.6, '#b8a8ff', 5, 9, 0.8);   // a dim violet wash so the room reads
       for (const s of [-1, 1]) k.box(s * (W2 - 0.12), s * (W2 - 0.15), 0.6, back - 0.1, 0.1, 0.14, s > 0 ? '#3dd6ff' : '#ff57e6', { layer: 'glow', k: 1.2 });
       break;
@@ -2085,12 +2123,16 @@ function furnishUnit(k, u) {
 
 // ---------- materials ----------
 // up to NL lamps per unit: position + reach, colour x intensity + downward cone; uAmb = the room's bounce light
-const LIGHT_PARS = `uniform vec4 uLP[${NL}]; uniform vec4 uLC[${NL}]; uniform vec3 uAmb; uniform vec4 uFront;`;
+// uAmbC: the bounce light that faces looking down get (the lit floor's); unitAmb(n): the bounce light for a view-space
+// normal, from uAmb (floor, looking up) through the walls to uAmbC (ceiling)
+const LIGHT_PARS = `uniform vec4 uLP[${NL}]; uniform vec4 uLC[${NL}]; uniform vec3 uAmb; uniform vec3 uAmbC; uniform vec4 uFront;
+vec3 unitAmb(vec3 nV) { float ny = dot(nV, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)); return uAmb + (uAmbC - uAmb) * clamp(0.5 - 0.5 * ny, 0.0, 1.0); }`;
 const LIGHT_LOOP = unitLampGLSL('uLP', 'uLC');
 const newLU = () => ({
   uLP: { value: Array.from({ length: NL }, () => new THREE.Vector4()) },
   uLC: { value: Array.from({ length: NL }, () => new THREE.Vector4()) },
   uAmb: { value: new THREE.Vector3(0.03, 0.028, 0.025) },
+  uAmbC: { value: new THREE.Vector3(0.03, 0.028, 0.025) },
   uFront: { value: new THREE.Vector4(0, 0, -1e4, 0) },   // inward direction (x, z), its offset (depth into the shop), half width
   uSide: { value: new THREE.Vector4(1, 0, 0, 0) },       // the storefront direction (x, z), its offset, the door's position along it
 });
@@ -2144,7 +2186,7 @@ float sunGlass() {
 function surfaceMaterial(LU) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.02, envMapIntensity: 0.35 });
   return atmoMat(m, 'unitSurfL', (sh) => {
-    sh.uniforms.uLP = LU.uLP; sh.uniforms.uLC = LU.uLC; sh.uniforms.uAmb = LU.uAmb; sh.uniforms.uFront = LU.uFront; sh.uniforms.uSide = LU.uSide;
+    sh.uniforms.uLP = LU.uLP; sh.uniforms.uLC = LU.uLC; sh.uniforms.uAmb = LU.uAmb; sh.uniforms.uAmbC = LU.uAmbC; sh.uniforms.uFront = LU.uFront; sh.uniforms.uSide = LU.uSide;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aPat; varying vec2 vPat; varying vec3 vWPu; varying vec3 vNu;\n' + SUN_PARS_V)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPat = aPat; vWPu = (modelMatrix * vec4(position, 1.0)).xyz; vNu = normal;\n' + SUN_V('vWPu'))
@@ -2291,7 +2333,7 @@ function surfaceMaterial(LU) {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (patRough >= 0.0) roughnessFactor = patRough;')
       .replace('#include <lights_fragment_begin>', 'gDirShade = sunGlass();\n#include <lights_fragment_begin>')
       // indoors: sky light is mostly blocked; the shop's own lamps and their bounce off its walls light the room
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uAmb;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * unitAmb(normal);')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         {
           // sky and street light come in through the glass front and fade a few metres into the room
@@ -2311,14 +2353,14 @@ function surfaceMaterial(LU) {
 function decalMaterial(LU, tex) {
   const m = new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.55, metalness: 0.0, alphaTest: 0.5, envMapIntensity: 0.3 });
   return atmoMat(m, 'unitDecalL', (sh) => {
-    sh.uniforms.uLP = LU.uLP; sh.uniforms.uLC = LU.uLC; sh.uniforms.uAmb = LU.uAmb; sh.uniforms.uFront = LU.uFront; sh.uniforms.uSide = LU.uSide;
+    sh.uniforms.uLP = LU.uLP; sh.uniforms.uLC = LU.uLC; sh.uniforms.uAmb = LU.uAmb; sh.uniforms.uAmbC = LU.uAmbC; sh.uniforms.uFront = LU.uFront; sh.uniforms.uSide = LU.uSide;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPd;\n' + SUN_PARS_V)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPd = (modelMatrix * vec4(position, 1.0)).xyz;\n' + SUN_V('vWPd'))
       .replace('#include <shadowmap_vertex>', SUN_SHADOW_V);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPd;\n' + LIGHT_PARS + SUN_F)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uAmb;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * unitAmb(normal);')
       .replace('#include <lights_fragment_begin>', 'gDirShade = sunGlass();\n#include <lights_fragment_begin>')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         {
@@ -2342,7 +2384,7 @@ function aoMaterial() {
 function metalMaterial(LU) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1.0, roughness: 0.08 });
   return atmoMat(m, 'unitMetalL', (sh) => {
-    sh.uniforms.uLP = LU.uLP; sh.uniforms.uLC = LU.uLC; sh.uniforms.uAmb = LU.uAmb; sh.uniforms.uFront = LU.uFront; sh.uniforms.uSide = LU.uSide;
+    sh.uniforms.uLP = LU.uLP; sh.uniforms.uLC = LU.uLC; sh.uniforms.uAmb = LU.uAmb; sh.uniforms.uAmbC = LU.uAmbC; sh.uniforms.uFront = LU.uFront; sh.uniforms.uSide = LU.uSide;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPm;\n' + SUN_PARS_V)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPm = (modelMatrix * vec4(position, 1.0)).xyz;\n' + SUN_V('vWPm'))
@@ -2383,12 +2425,39 @@ function packLights(u, k, LU) {
   const W = u.uw, D = u.ud;
   const aF = W * D, aW = 2 * HC * D + W * HC + W * (HC - 3.4), A = 2 * aF + aW;
   const fc = rgb(st.floor[0]), wc = rgb(st.wall[0]), cc = rgb(st.ceil);
-  const amb = [0, 0, 0];
+  const amb = [0, 0, 0], ambC = [0, 0, 0];
+  // a lamp's flux (per unit intensity)
+  const lf = (l) => (l.down < 0 ? Math.PI * (1 - l.down) : l.down > 1 ? (2 * Math.PI) / (l.down + 1) : Math.PI * (1 + 3 * (1 - l.down)));
+  // what the lamps the shader evaluates really put on the floor and on the walls (its own falloff and cones, sampled
+  // on a grid; / pi, in uAmb's units): their first bounce is what lights the ceiling and the undersides of things
+  const eF = [0, 0, 0], eW = [0, 0, 0], lit = out.slice(0, NL), Fr = u.F;
+  const cl01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+  const irr = (a, d, y, na, nd, ny, e) => {
+    const x = Fr.ox + Fr.rx * a + Fr.ix * d, z = Fr.oz + Fr.rz * a + Fr.iz * d, wy = CURB_H + y;
+    const nx = Fr.rx * na + Fr.ix * nd, nz = Fr.rz * na + Fr.iz * nd;
+    for (const l of lit) {
+      const lx = l.x - x, ly = l.y - wy, lz = l.z - z, d2 = lx * lx + ly * ly + lz * lz, r2 = l.R * l.R;
+      if (d2 >= r2 || d2 < 1e-6) continue;
+      const dl = Math.sqrt(d2), win = 1 - (d2 * d2) / (r2 * r2), cd = ly / dl;
+      const cone = l.down < 0 ? cl01(cd * 1.2 + 0.08) - l.down * cl01(0.08 - cd * 1.2) : l.down <= 1 ? 1 - l.down + l.down * cl01(cd * 1.2 + 0.08) : Math.pow(Math.max(cd, 0), l.down);
+      const s = ((win * win) / (d2 + 0.6)) * cone * Math.max(0, (lx * nx + ly * ny + lz * nz) / dl) * l.I;
+      e[0] += l.c[0] * s; e[1] += l.c[1] * s; e[2] += l.c[2] * s;
+    }
+  };
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) irr(-W / 2 + ((i + 0.5) * W) / 6, ((j + 0.5) * D) / 6, 0, 0, 0, 1, eF);
+  for (let j = 0; j < 5; j++) for (const y of [0.9, 2.2]) {
+    irr(-W / 2 + 0.13, ((j + 0.5) * D) / 5, y, 1, 0, 0, eW); irr(W / 2 - 0.13, ((j + 0.5) * D) / 5, y, -1, 0, 0, eW);
+    irr(-W / 2 + ((j + 0.5) * W) / 5, D - 0.13, y, 0, -1, 0, eW);
+  }
   for (let i = 0; i < 3; i++) {
     const rho = Math.min(0.6, (aF * fc[i] + aW * wc[i] + aF * cc[i]) / A);
     let flux = 0;
-    for (const l of out) flux += l.I * l.c[i] * (l.down > 1 ? (2 * Math.PI) / (l.down + 1) : Math.PI * (1 + 3 * (1 - l.down)));
+    for (const l of out) flux += l.I * l.c[i] * lf(l);
     amb[i] = Math.max(DARK.has(u.kind) ? [0.05, 0.036, 0.027][i] : 0.012, ((flux * rho) / (A * (1 - rho))) * 0.3 / Math.PI);
+    // what faces looking down (the ceiling, the undersides of things) get on top: the first bounce off the lit floor
+    // (its reflectance x its irradiance x the view factor up to it, 0.55) and off the walls (0.35), less what the
+    // furniture covers. A room lit only from above has a ceiling several times darker than its walls, not black.
+    ambC[i] = Math.max(amb[i], 0.75 * (fc[i] * (eF[i] / (36 * Math.PI)) * 0.55 + wc[i] * (eW[i] / (30 * Math.PI)) * 0.35));
   }
   const LP = LU.uLP.value, LC = LU.uLC.value;
   u.anim = null;
@@ -2403,6 +2472,7 @@ function packLights(u, k, LU) {
     }
   }
   LU.uAmb.value.set(amb[0], amb[1], amb[2]);
+  LU.uAmbC.value.set(ambC[0], ambC[1], ambC[2]);
 }
 
 // club lights: spots sweeping the dance floor in slow figures of eight, hues drifting apart, the light under the

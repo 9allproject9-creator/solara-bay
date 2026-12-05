@@ -181,9 +181,9 @@ export function longGunWall(k, a0, a1, back, HC, order = [0, 1, 2, 3]) {
     }));
     k.box(s0 + 0.25, s0 + sw - 0.25, back - 0.05, back - 0.03, 3.53, 3.85, '#141416', { noAO: true });
     k.decal('gunHead', type, s0 + sw / 2, back - 0.0505, 3.69, Math.min(2.6, sw - 0.56), 0.29, [0, -1, 0]);
-    k.light(s0 + sw / 2, back - 1.0, 3.0, '#fff1d6', 3.4, 5.0, 1);
+    k.light(s0 + sw / 2, back - 1.1, 3.55, '#fff1d6', 4.2, 5.5, 0.55);   // (the track spots' wash: up to the headers too)
   }
-  trackSpots(k, a0 + 0.4, a1 - 0.4, back - 1.6, HC, [0, 1]);
+  trackSpots(k, a0 + 0.4, a1 - 0.4, back - 1.6, k.ductA !== undefined ? HC - 0.05 : HC, [0, 1]);   // (on the open deck's ribs)
 }
 // a ceiling track of spot heads aimed (aim: local [da, dd]) at a wall
 export function trackSpots(k, a0, a1, d, HC, aim) {

@@ -812,3 +812,31 @@ window.fpLab = async (shots, name, opt = {}) => {
   await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.85) });
   return log;
 };
+
+// ---------- Round 24 before / after shot sets (interiorLab shots; same cameras every time) ----------
+{
+  const wallSide = (u) => Math.sign(u.doorA) * (u.uw / 2 - 0.12);
+  const guns = [], bottles = [];
+  for (const n of [0, 1]) guns.push(
+    { label: `총포상 ${n + 1} 문에서`, kind: 'guns', legacy: true, n, cam: ['door', 0.8, 1.65], look: [0, 'back', 1.4] },
+    { label: `총포상 ${n + 1} 천장`, kind: 'guns', legacy: true, n, cam: [0, 2.0, 1.5], look: [0, 7.0, 4.0] },
+    { label: `총포상 ${n + 1} 장총 벽`, kind: 'guns', legacy: true, n, cam: [0, 6.0, 1.6], look: [0, 'back', 2.2] },
+    { label: `총포상 ${n + 1} 유리 진열장`, kind: 'guns', legacy: true, n, cam: [0, 7.2, 1.55], look: [0, 8.7, 0.95] });
+  for (const n of [0, 1]) bottles.push(
+    { label: `주류점 ${n + 1} 와인 벽`, kind: 'liquor', n, cam: (u) => [wallSide(u) - Math.sign(u.doorA) * 1.25, 3.0, 1.45], look: (u) => [wallSide(u), 3.5, 1.15] },
+    { label: `주류점 ${n + 1} 위스키 벽`, kind: 'liquor', n, cam: (u) => [-Math.sign(u.doorA) * (u.uw * 0.25), u.ud - 2.0, 1.55], look: (u) => [-Math.sign(u.doorA) * (u.uw * 0.25), u.ud - 0.1, 1.35] },
+    { label: `편의점 ${n + 1} 냉장고`, kind: 'store', n, cam: (u) => [0.3, u.ud - 2.1, 1.5], look: (u) => [0.0, u.ud - 0.1, 1.15] });
+  const overview = [
+    { label: '편의점', kind: 'store', n: 0 }, { label: '주류점', kind: 'liquor', n: 0 }, { label: '약국', kind: 'pharmacy', n: 0 },
+    { label: '옷가게', kind: 'clothes', n: 0 }, { label: '오락실', kind: 'arcade', n: 0, hour: 21 }, { label: '카페', kind: 'cafe', n: 0 },
+    { label: '총포상(예전)', kind: 'guns', legacy: true, n: 0 }, { label: '안전가옥(예전)', kind: 'safehouse', legacy: true, n: 0 }, { label: '편의점(예전)', kind: 'store', legacy: true, n: 0 },
+  ];
+  // every kind with an open (exposed) ceiling, from the door looking up the room
+  const ceilings = [['cafe', '카페'], ['gym', '헬스장'], ['tattoo', '타투샵'], ['surf', '서핑숍'], ['arcade', '오락실'], ['bar', '바']]
+    .map(([kind, ko]) => ({ label: `${ko} 천장`, kind, n: 0, cam: ['door', 0.9, 1.6], look: [0, 'back', 3.1], hour: kind === 'arcade' || kind === 'bar' ? 21 : 13 }));
+  window.R24 = {
+    guns, bottles, overview, ceilings,
+    // r24shots('guns', 'after'): shoots a set (with brightness) as shots/r24_<set>_<tag>.jpg
+    shoot: (set, tag) => window.interiorLab(window.R24[set], `r24_${set}_${tag}`, set === 'guns' ? { cols: 4, W: 400, H: 300, lum: true } : set === 'bottles' ? { cols: 3, W: 480, H: 320, lum: true } : { cols: 3, W: 480, H: 300, lum: true }),
+  };
+}

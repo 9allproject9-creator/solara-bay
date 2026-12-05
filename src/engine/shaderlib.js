@@ -426,7 +426,10 @@ export const unitLampGLSL = (P, C) => /* glsl */`
       float win = 1.0 - (d2 * d2) / (r2 * r2);
       float att = win * win / (d2 + 0.6);
       float cd = dot(-L, dnV);
-      att *= lc.w <= 1.0 ? mix(1.0, clamp(cd * 1.2 + 0.08, 0.0, 1.0), lc.w) : pow(max(cd, 0.0), lc.w);
+      // w <= 1: from all round (0) to a downward hemisphere (1); w > 1: a downward cone; w < 0: a downward hemisphere
+      // with -w of it going up as well (a pendant that lights the ceiling over it)
+      att *= lc.w < 0.0 ? clamp(cd * 1.2 + 0.08, 0.0, 1.0) - lc.w * clamp(0.08 - cd * 1.2, 0.0, 1.0)
+        : lc.w <= 1.0 ? mix(1.0, clamp(cd * 1.2 + 0.08, 0.0, 1.0), lc.w) : pow(max(cd, 0.0), lc.w);
       IncidentLight il;
       il.direction = L; il.color = lc.rgb * att; il.visible = true;
       RE_Direct(il, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);

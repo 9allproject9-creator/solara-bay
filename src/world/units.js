@@ -914,12 +914,14 @@ function roomLights(k, u) {
   const dark = kind === 'club' || kind === 'arcade';
   const lightCol = kind === 'bar' ? '#ffc890' : kind === 'store' || kind === 'pharmacy' || kind === 'laundry' || kind === 'electronics' || kind === 'gym' ? '#f2f8ff' : '#fff1d6';
   const lum = LUM[kind] ?? 1, fix = FIXTURE[kind] || 'panel', big = fix === 'panel' || fix === 'linear';
+  u.canGrid = null;
   if (!dark && lum > 0) {
     const as = [], ds = [], sa = big ? 3.2 : 2.4, sd = big ? 3.4 : 2.6;
     for (let a = -W2 + (big ? 2.2 : 1.6); a < W2 - (big ? 1.5 : 1.2); a += sa) as.push(a);
     for (let d = big ? 2.4 : 2.0; d < D - 1.2; d += sd) ds.push(d);
     if (!as.length) as.push(0);
     for (const a of as) for (const d of ds) ceilingLight(k, fix, a, d, lightCol);
+    if (fix === 'can') u.canGrid = [as[0], sa, ds[0], sd, as.length, ds.length];
     let ga = 1, gd = 1;
     while (Math.ceil(as.length / ga) * Math.ceil(ds.length / gd) > 8) { if (gd <= ga) gd++; else ga++; }
     const per = 0.6 * sa * sd * lum;
@@ -1607,7 +1609,7 @@ function furnishUnit(k, u) {
       for (let x = 3.75, i = 0; x <= xDoor - 1.85 && i < 5; x += 1.0, i++) FO.exerciseBike(k, X(x), 3.3, -1);
       // the mirror wall with the dumbbell rack, a bench in front of it
       const m1 = Math.min(xMax - 2.4, 5.4);
-      k.box(...span(0.2, m1), back - 0.025, back, 0.25, 2.3, FO.MIRROR, { pat: 10, noAO: true });
+      k.box(...span(0.2, m1), back - 0.025, back, 0.25, 2.3, FO.MIRROR, { pat: 23, noAO: true });
       k.wallTake('back', ...span(0.2, m1));
       FO.dumbbellRack(k, ...span(0.4, Math.min(m1 - 0.2, 3.6)), back - 0.66, -1);
       u.spots.push({ a: X(1.4), d: back - 1.3, h: 0, pose: 'workout' });
@@ -2117,6 +2119,63 @@ function furnishUnit(k, u) {
         k.tube([w0 - 0.85, 0.385, 3.2], [w1 + 0.85, 0.385, 3.2], 0.014, '#2a2b2e', { seg: 6, caps: true });
         for (const a of [w0 - 0.8, w1 + 0.8]) k.box(a - 0.015, a + 0.015, 0.3, 0.4, 3.17, 3.23, '#2a2b2e', { noAO: true });
       }
+      // lived in: a throw and cushions on the sofa; pizza, beers and a controller on the coffee table; an olive duffel
+      // on the gun safe, an open one spilling cash by the bed
+      HF.throwOver(k, -7.9, 1, 3.2, 1);
+      HF.pizzaBox(k, -6.83, 4.76, 0.42, 0.25);
+      for (const [a, d] of [[-6.42, 4.62], [-6.31, 4.9], [-6.06, 4.66]]) HF.beerBottle(k, a, d, 0.42);
+      HF.gamepad(k, -6.18, 4.95, 0.42, 0.6);
+      HF.duffel(k, aL + 0.33, 10.2, [0, 1], 1.52, '#4a5240');
+      HF.duffel(k, -8.35, 10.95, [0, 1], 0, '#1d1f22', true);
+      // the middle of the loft: a pool table under its lamp
+      FO.poolTable(k, 0.0, 5.0);
+      FO.billiardLamp(k, 0.0, 5.0, 1.72, HC);
+      // a slatted oak screen floor to ceiling between the bed and the gym corner (the way into the bedroom is the gap
+      // between it and the partition); a tall plant at its end
+      {
+        const sa = -3.75, d0 = 8.0, d1 = back;
+        k.colBox(sa - 0.05, sa + 0.05, d0, d1, HC);
+        for (const [y0, y1] of [[0, 0.05], [HC - 0.05, HC]]) k.box(sa - 0.05, sa + 0.05, d0, d1, y0, y1, '#3a2a1e', { noAO: true });
+        for (let d = d0 + 0.02; d < d1 - 0.03; d += 0.105) k.box(sa - 0.035, sa + 0.035, d, d + 0.045, 0.05, HC - 0.05, '#b8915e', { noAO: true, k: k.r(0.88, 1.06) });
+        plant(k, -3.1, 8.45, 1.25);
+      }
+      // the gym corner: bare brick on the back wall, rubber flooring, a mirror over the dumbbell rack, kettlebells, a
+      // bench press with a towel over it and a bottle by it, a heavy bag, a pull-up bar on the brick, a plyo box
+      {
+        k.box(-3.68, 1.98, back - 0.016, back, 0, HC, '#a5583f', { pat: 6, noAO: true });
+        k.box(-3.62, 1.9, 9.3, back - 0.016, 0.02, 0.032, '#4a4d52', { pat: 20, noAO: true });
+        const m0 = -3.3, m1 = -0.6, f = back - 0.016;
+        k.box(m0, m1, f - 0.014, f, 0.25, 2.3, FO.MIRROR, { pat: 23, noAO: true });
+        for (const [x0, x1, y0, y1] of [[m0 - 0.025, m1 + 0.025, 0.225, 0.25], [m0 - 0.025, m1 + 0.025, 2.3, 2.325], [m0 - 0.025, m0, 0.25, 2.3], [m1, m1 + 0.025, 0.25, 2.3]]) k.box(x0, x1, f - 0.02, f, y0, y1, '#1d1d1f', { noAO: true });
+        k.wallTake('back', m0, m1);
+        FO.dumbbellRack(k, -3.1, -1.3, back - 0.66, -1);
+        FO.kettlebells(k, -1.2, -0.35, back - 0.3);
+        const ba = -2.0, bd = back - 2.3;
+        FO.benchPress(k, ba, bd, 1);
+        k.box(ba - 0.17, ba + 0.17, bd + 0.3, bd + 0.52, 0.46, 0.47, '#e8e4dc', { pat: 16, sc: 0.3, noAO: true });
+        for (const s of [-1, 1]) k.box(Math.min(ba + s * 0.17, ba + s * 0.18), Math.max(ba + s * 0.17, ba + s * 0.18), bd + 0.3, bd + 0.52, 0.27, 0.47, '#e8e4dc', { pat: 16, sc: 0.3, noAO: true, k: 0.9 });
+        k.lathe(ba + 0.32, bd + 0.75, [[0.0, 0.032], [0.036, 0.032], [0.037, 0.22], [0.03, 0.245], [0.016, 0.255], [0.0, 0.26]], '#3a9ad9', { seg: 10, pat: 10 });
+        FO.punchingBag(k, 0.75, back - 1.6, HC, '#1d1d1f');
+        for (const x of [0.0, 1.2]) {
+          k.box(x - 0.05, x + 0.05, f - 0.012, f, 2.12, 2.42, '#2a2b2e', { noAO: true });
+          k.box(x - 0.022, x + 0.022, back - 0.5, f - 0.012, 2.25, 2.3, '#2a2b2e', { noAO: true });
+        }
+        k.tube([-0.1, back - 0.46, 2.275], [1.3, back - 0.46, 2.275], 0.016, '#d9dde3', { seg: 8, layer: 'metal', caps: true });
+        k.box(1.15, 1.75, back - 0.64, back - 0.14, 0.03, 0.52, '#b8915e', { col: true, pat: 2, sc: 0.5 });
+        k.box(1.149, 1.751, back - 0.641, back - 0.139, 0.22, 0.28, '#1d1d1f', { noAO: true });
+        // a track of spots on the ceiling over it, turned to wash the brick (its light joins the nearest group of the
+        // ceiling's downlights in the shader: the room has no lamp slot to spare)
+        const td = back - 2.4, ty = HC - 0.04;
+        k.box(-3.2, 1.0, td - 0.018, td + 0.018, ty, HC, '#1d1d1f', { noAO: true });
+        k.ceilTake(-3.25, 1.05, td - 0.05, td + 0.05);
+        for (const a of [-2.7, -1.6, -0.5, 0.6]) {
+          const c0 = [a, td + 0.02, ty - 0.1], c1 = [a, td + 0.13, ty - 0.23], n = [0, 0.65, -0.76];
+          k.tube([a, td, ty], [a, td + 0.01, ty - 0.1], 0.008, '#1d1d1f', { seg: 4 });
+          k.tube(c0, c1, 0.045, '#1d1d1f', { seg: 10, caps: true });
+          k.tube(c1, [c1[0], c1[1] + n[1] * 0.004, c1[2] + n[2] * 0.004], 0.036, '#fff4dc', { seg: 10, caps: true, layer: 'glow', k: 1.4 });
+        }
+        k.light(-1.8, 9.5, HC - 0.25, '#fff1d6', 4, 9, 1);
+      }
       // the save / sleep / wardrobe point: the foot of the bed
       u.counter = { a: -6.0, d: back - 2.65 + 1.0 }; u.staff = null;
       break;
@@ -2147,6 +2206,9 @@ const newLU = () => ({
   uAmbC: { value: new THREE.Vector3(0.03, 0.028, 0.025) },
   uFront: { value: new THREE.Vector4(0, 0, -1e4, 0) },   // inward direction (x, z), its offset (depth into the shop), half width
   uSide: { value: new THREE.Vector4(1, 0, 0, 0) },       // the storefront direction (x, z), its offset, the door's position along it
+  uWin: { value: new THREE.Vector4(-1e4, 1e4, 0, 0) },   // a home's two window spans along its front (a shop: glass right across)
+  uMir: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },   // how bright the floor, walls, ceiling look (mirrors)
+  uCan: { value: new THREE.Vector4(0, 1, 0, 1) }, uCanN: { value: new THREE.Vector2(0, 0) },   // the round downlights' grid: first a, step, first d, step; counts
 });
 
 // The sun reaches a room only through its glass front. The city's shadow map can't tell: three.js draws shadow
@@ -2171,7 +2233,18 @@ const SUN_SHADOW_V = `#ifdef USE_SHADOWMAP
 #ifdef USE_SHADOWMAP
   worldPosition = wpKeepS;
 #endif`;
-const SUN_F = `uniform vec4 uSide; varying vec4 vSunHit;
+const SUN_F = `uniform vec4 uSide; uniform vec4 uWin; varying vec4 vSunHit;
+// a home's front (the safehouse): glass only in its two windows (uWin: their spans along it; sills at 1.2 m, heads at
+// 2.8) and the door, glazed full height; elsewhere it is wall. 1 in the glass. (A shop - uWin.x < -1000 - is glass
+// right across and its mullions are handled by the caller.) pa, py: the softening along the front and up it.
+float homeGlass(float a, float y, float pa, float py) {
+  if (uWin.x < -1000.0) return 1.0;
+  float wy = smoothstep(1.2 - py, 1.2 + py, y) * (1.0 - smoothstep(2.8 - py, 2.8 + py, y));
+  float w1 = smoothstep(uWin.x - pa, uWin.x + pa, a) * (1.0 - smoothstep(uWin.y - pa, uWin.y + pa, a));
+  float w2 = smoothstep(uWin.z - pa, uWin.z + pa, a) * (1.0 - smoothstep(uWin.w - pa, uWin.w + pa, a));
+  float dr = (1.0 - smoothstep(0.95 - pa, 0.95 + pa, abs(a - uSide.w))) * (1.0 - smoothstep(3.05 - py, 3.05 + py, y));
+  return max(max(w1, w2) * wy, dr);
+}
 float sunMullion(float a, float s0, float s1, float pen) {
   float L = s1 - s0;
   if (L < 0.05 || a < s0 - 0.1 || a > s1 + 0.1) return 0.0;
@@ -2185,6 +2258,7 @@ float sunGlass() {
   if (vSunHit.z > -0.02) return 0.0;
   float a = vSunHit.x, y = vSunHit.y, W2 = uFront.w, dA = uSide.w;
   float pen = 0.012 + dP * 0.0045;
+  if (uWin.x > -1000.0) return homeGlass(a, y, pen, pen) * 0.8;
   float m = smoothstep(-W2 - pen, -W2 + pen, a) * (1.0 - smoothstep(W2 - pen, W2 + pen, a));
   float door = 1.0 - step(0.95, abs(a - dA));
   float y0 = door > 0.5 ? 0.0 : 0.42, y1 = door > 0.5 ? 3.05 : 3.4;
@@ -2198,14 +2272,14 @@ float sunGlass() {
 function surfaceMaterial(LU) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.02, envMapIntensity: 0.35 });
   return atmoMat(m, 'unitSurfL', (sh) => {
-    sh.uniforms.uLP = LU.uLP; sh.uniforms.uLC = LU.uLC; sh.uniforms.uAmb = LU.uAmb; sh.uniforms.uAmbC = LU.uAmbC; sh.uniforms.uFront = LU.uFront; sh.uniforms.uSide = LU.uSide;
+    sh.uniforms.uMir = LU.uMir; sh.uniforms.uCan = LU.uCan; sh.uniforms.uCanN = LU.uCanN; sh.uniforms.uLP = LU.uLP; sh.uniforms.uLC = LU.uLC; sh.uniforms.uAmb = LU.uAmb; sh.uniforms.uAmbC = LU.uAmbC; sh.uniforms.uFront = LU.uFront; sh.uniforms.uSide = LU.uSide; sh.uniforms.uWin = LU.uWin;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aPat; varying vec2 vPat; varying vec3 vWPu; varying vec3 vNu;\n' + SUN_PARS_V)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPat = aPat; vWPu = (modelMatrix * vec4(position, 1.0)).xyz; vNu = normal;\n' + SUN_V('vWPu'))
       .replace('#include <shadowmap_vertex>', SUN_SHADOW_V);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec2 vPat; varying vec3 vWPu; varying vec3 vNu; uniform float uNight; ${LIGHT_PARS}
+        varying vec2 vPat; varying vec3 vWPu; varying vec3 vNu; uniform float uNight; uniform vec3 uMir[3]; uniform vec4 uCan; uniform vec2 uCanN; ${LIGHT_PARS}
         ${GLSL_NOISE}
         ${SUN_F}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -2332,13 +2406,15 @@ function surfaceMaterial(LU) {
             float mot = fbm3(sp * vec2(2.5, 8.0) + i * 5.0);
             float g = 1.0 - smoothstep(0.0, 0.012, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
             c *= 0.88 + 0.2 * mix(0.5, mot, aa) + 0.05 * (hash12(i + 2.0) - 0.5); c = mix(c, c * 0.82, g * aa); patRough = 0.3;
-          } else { // vertical wood boards (wall cladding, counter fronts)
+          } else if (id < 22.5) { // vertical wood boards (wall cladding, counter fronts)
             float sq = uv.x / (0.12 * sc);
             float aa = clamp(1.0 - fwidth(sq) * 4.0, 0.0, 1.0);
             float b = floor(sq), f = fract(sq);
             float grain = (vnoise(vec2(sq * 3.0, uv.y * 9.0 + b * 7.0)) - 0.5) * 0.2;
             float seam = 1.0 - smoothstep(0.0, 0.05, min(f, 1.0 - f));
             c *= 0.84 + 0.24 * hash12(vec2(b, 4.2)) + grain * aa; c *= 1.0 - seam * 0.4 * aa; patRough = 0.6;
+          } else { // a mirror: silvered glass, all but black in itself; the reflection block below draws what it mirrors
+            c = vec3(0.015, 0.016, 0.018); patRough = 0.04; patGloss = 2.0;
           }
           diffuseColor.rgb = c;
         }`)
@@ -2365,10 +2441,18 @@ function surfaceMaterial(LU) {
           vec2 gFw = fwidth(vec2(gHa, gHy)) + 1e-4;
           if (patGloss > 0.0) {
             float fr = pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), 5.0);
-            reflectedLight.indirectSpecular += mix(vec3(0.04), vec3(1.0), fr) * uAmb * 1.6;
+            // (a mirror - patGloss 2 - gives back nearly everything at any angle; of the room it shows the room's glow
+            // the way it looks: the lit floor below the horizon, walls and ceiling above it)
+            bool gMir = patGloss > 1.5;
+            float gF0 = gMir ? 0.85 : 0.04;
+            float gNy = dot(gRv, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+            vec3 gEnv = gNy < 0.0 ? mix(uMir[1], uMir[0], 1.0 - smoothstep(-0.45, -0.04, gNy)) : mix(uMir[1], uMir[2], smoothstep(0.12, 0.6, gNy));
+            reflectedLight.indirectSpecular += mix(vec3(gF0), vec3(1.0), fr) * (gMir ? gEnv : uAmb * 1.6);
             vec3 gS = vec3(0.0);
             vec3 gDn = (viewMatrix * vec4(0.0, -1.0, 0.0, 0.0)).xyz;
-            for (int i = 0; i < ${NL}; i++) {
+            // (each lamp stands for a merged group of fittings: on a bottle that is a spark, but a mirror would show a
+            // disc where no fitting hangs - it keeps the lamps' own sharp highlights only)
+            if (!gMir) for (int i = 0; i < ${NL}; i++) {
               vec4 lp = uLP[i];
               if (lp.w <= 0.0) break;
               vec3 lv = (viewMatrix * vec4(lp.xyz, 1.0)).xyz - geometryPosition;
@@ -2386,16 +2470,29 @@ function surfaceMaterial(LU) {
               gS += lc.rgb * (cone * cov / (3.14159 * 0.09));   // the lamp's radiance: its intensity over a 0.3 m disc
             }
             if (gRd < -0.02 && gPd > 0.05) {
+              // (a home's front is wall but for its windows and door: homeGlass)
+              bool gHome = uWin.x > -1000.0;
               float q = abs(fract(gHa / 1.8 + 0.5) - 0.5) * 1.8;   // distance to the nearest mullion
-              float mull = mix(smoothstep(0.035 - gFw.x, 0.035 + gFw.x, q), 0.96, clamp(gFw.x / 0.15, 0.0, 1.0));
-              float win = (1.0 - smoothstep(uFront.w - 0.2 - gFw.x, uFront.w - 0.2 + gFw.x, abs(gHa)))
-                * smoothstep(0.35 - gFw.y, 0.35 + gFw.y, gHy) * (1.0 - smoothstep(3.05 - gFw.y, 3.05 + gFw.y, gHy));
+              float mull = gHome ? 1.0 : mix(smoothstep(0.035 - gFw.x, 0.035 + gFw.x, q), 0.96, clamp(gFw.x / 0.15, 0.0, 1.0));
+              float win = (gHome ? 1.0 : 1.0 - smoothstep(uFront.w - 0.2 - gFw.x, uFront.w - 0.2 + gFw.x, abs(gHa)))
+                * smoothstep(0.35 - gFw.y, 0.35 + gFw.y, gHy) * (1.0 - smoothstep(3.05 - gFw.y, 3.05 + gFw.y, gHy)) * homeGlass(gHa, gHy, gFw.x, gFw.y);
               // (daylight outside is many times brighter than the shop: its window is the brightest thing glass can
               // mirror - the pavement and the cars low in it, the sky and the sunlit fronts across the street above)
               vec3 gDay = mix(vec3(1.35, 1.38, 1.42), vec3(2.9, 3.05, 3.3), smoothstep(0.9, 2.3, gHy));
-              gS += mix(gDay, vec3(0.05, 0.05, 0.07), uNight) * win * mull;
+              // (a mirror gives the window back as bright as it looks: the bottles' streaks are pushed up to be seen at all)
+              gS += mix(gDay * (gMir ? 0.33 : 1.0), vec3(0.05, 0.05, 0.07), uNight) * win * mull;
             }
-            reflectedLight.indirectSpecular += gS * (0.04 + 0.96 * fr);
+            // a mirror shows the ceiling's round downlights where they really are (their grid: uCan, uCanN)
+            if (gMir && uCanN.x > 0.5 && gRw.y > 0.03) {
+              float tc = (${(CURB_H + HC - 0.012).toFixed(3)} - vWPu.y) / gRw.y;
+              vec2 hc = vWPu.xz + gRw.xz * tc;
+              float ca = dot(hc, uSide.xy) - uSide.z, cd = dot(hc, uFront.xy) - uFront.z;
+              vec2 cf = fwidth(vec2(ca, cd));
+              float ci = clamp(floor((ca - uCan.x) / uCan.y + 0.5), 0.0, uCanN.x - 1.0), cj = clamp(floor((cd - uCan.z) / uCan.w + 0.5), 0.0, uCanN.y - 1.0);
+              float cr = length(vec2(ca - uCan.x - ci * uCan.y, cd - uCan.z - cj * uCan.w)), cw = max(cf.x, cf.y) + 0.004;
+              gS += vec3(3.2, 3.0, 2.6) * (1.0 - smoothstep(0.092 - cw, 0.092 + cw, cr)) * (1.0 - step(0.0, -cd));
+            }
+            reflectedLight.indirectSpecular += gS * (gF0 + (1.0 - gF0) * fr);
           }
         }\n` + LIGHT_LOOP);
   });
@@ -2405,7 +2502,7 @@ function surfaceMaterial(LU) {
 function decalMaterial(LU, tex) {
   const m = new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.55, metalness: 0.0, alphaTest: 0.5, envMapIntensity: 0.3 });
   return atmoMat(m, 'unitDecalL', (sh) => {
-    sh.uniforms.uLP = LU.uLP; sh.uniforms.uLC = LU.uLC; sh.uniforms.uAmb = LU.uAmb; sh.uniforms.uAmbC = LU.uAmbC; sh.uniforms.uFront = LU.uFront; sh.uniforms.uSide = LU.uSide;
+    sh.uniforms.uLP = LU.uLP; sh.uniforms.uLC = LU.uLC; sh.uniforms.uAmb = LU.uAmb; sh.uniforms.uAmbC = LU.uAmbC; sh.uniforms.uFront = LU.uFront; sh.uniforms.uSide = LU.uSide; sh.uniforms.uWin = LU.uWin;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPd;\n' + SUN_PARS_V)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPd = (modelMatrix * vec4(position, 1.0)).xyz;\n' + SUN_V('vWPd'))
@@ -2436,7 +2533,7 @@ function aoMaterial() {
 function metalMaterial(LU) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1.0, roughness: 0.08 });
   return atmoMat(m, 'unitMetalL', (sh) => {
-    sh.uniforms.uLP = LU.uLP; sh.uniforms.uLC = LU.uLC; sh.uniforms.uAmb = LU.uAmb; sh.uniforms.uAmbC = LU.uAmbC; sh.uniforms.uFront = LU.uFront; sh.uniforms.uSide = LU.uSide;
+    sh.uniforms.uLP = LU.uLP; sh.uniforms.uLC = LU.uLC; sh.uniforms.uAmb = LU.uAmb; sh.uniforms.uAmbC = LU.uAmbC; sh.uniforms.uFront = LU.uFront; sh.uniforms.uSide = LU.uSide; sh.uniforms.uWin = LU.uWin;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPm;\n' + SUN_PARS_V)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPm = (modelMatrix * vec4(position, 1.0)).xyz;\n' + SUN_V('vWPm'))
@@ -2525,6 +2622,12 @@ function packLights(u, k, LU) {
   }
   LU.uAmb.value.set(amb[0], amb[1], amb[2]);
   LU.uAmbC.value.set(ambC[0], ambC[1], ambC[2]);
+  // what a mirror shows of the room: the floor and the walls as bright as the lamps (and the bounce) make them, the
+  // ceiling lit by the bounce off them
+  const M = LU.uMir.value;
+  M[0].set(...[0, 1, 2].map((i) => fc[i] * (eF[i] / (36 * Math.PI) + amb[i])));
+  M[1].set(...[0, 1, 2].map((i) => wc[i] * (eW[i] / (30 * Math.PI) + (amb[i] + ambC[i]) * 0.5)));
+  M[2].set(...[0, 1, 2].map((i) => cc[i] * ambC[i]));
 }
 
 // club lights: spots sweeping the dance floor in slow figures of eight, hues drifting apart, the light under the
@@ -2749,6 +2852,11 @@ export class Units {
     packLights(u, k, u.mp.LU);
     u.mp.LU.uFront.value.set(u.F.ix, u.F.iz, u.F.ox * u.F.ix + u.F.oz * u.F.iz, u.legacy ? u.glassW : u.uw / 2);
     u.mp.LU.uSide.value.set(u.F.rx, u.F.rz, u.F.ox * u.F.rx + u.F.oz * u.F.rz, u.doorA);
+    const wn = u.windows;
+    if (wn && wn.length) u.mp.LU.uWin.value.set(wn[0][0], wn[0][1], wn[1] ? wn[1][0] : 0, wn[1] ? wn[1][1] : 0);
+    else u.mp.LU.uWin.value.set(-1e4, 1e4, 0, 0);
+    const cg = u.canGrid;
+    if (cg) { u.mp.LU.uCan.value.set(cg[0], cg[1], cg[2], cg[3]); u.mp.LU.uCanN.value.set(cg[4], cg[5]); } else u.mp.LU.uCanN.value.set(0, 0);
     u.geo = {};
     u.meshes = [];
     u.cols = [];

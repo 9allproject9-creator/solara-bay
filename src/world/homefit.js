@@ -348,3 +348,98 @@ export function herbPot(k, a, d, y) {
   k.cyl(a, d, 0.055, y + 0.1, y + 0.11, '#3a2a1e', { seg: 8, noAO: true });
   for (const n of [[1, 0, 0], [0.5, 0.866, 0], [-0.5, 0.866, 0]]) k.decal('leaves', 1, a, d, y + 0.2, 0.2, 0.2, n, [0, 0, 1]);
 }
+
+// ---------- lived-in things ----------
+// a banded brick of cash at (a, d, y) - y its underside - turned ang about the vertical, tipped by tilt about its length
+export function cash(k, a, d, y, ang = 0, tilt = 0) {
+  const c = Math.cos(ang), s = Math.sin(ang), ct = Math.cos(tilt), st = Math.sin(tilt);
+  const u = [c, s, 0], v = [-s * ct, c * ct, st], w = [s * st, -c * st, ct], hw = 0.016;
+  const o = [a + w[0] * hw, d + w[1] * hw, y + w[2] * hw];
+  k.obox(o[0], o[1], o[2], u, v, 0.078, 0.034, hw, '#8fa37a', { noAO: true });
+  k.obox(o[0], o[1], o[2], u, v, 0.013, 0.0345, hw + 0.0006, '#efe6c8', { noAO: true });
+}
+// a duffel bag lying along t ([ta, td], a unit vector) with its underside at y (0: on the floor, with a collision box):
+// a soft barrel with piped end panels, the zip along the top, carry straps round it meeting in a handle over the top;
+// open = unzipped, banded cash in its mouth
+export function duffel(k, a, d, t, y = 0, col = '#1d1f22', open = false) {
+  const [ta, td] = t, na = -td, nd = ta, L = 0.66, r = 0.15, h = y + r;
+  const P = (x, z) => [a + ta * x + na * z, d + td * x + nd * z];
+  const at = (x, z, yy) => { const p = P(x, z); return [p[0], p[1], yy]; };
+  if (y === 0) {
+    const e0 = P(-L / 2 - 0.02, -r), e1 = P(L / 2 + 0.02, r);
+    k.colBox(Math.min(e0[0], e1[0]), Math.max(e0[0], e1[0]), Math.min(e0[1], e1[1]), Math.max(e0[1], e1[1]), 2 * r);
+    k.shadowRect(Math.min(e0[0], e1[0]), Math.max(e0[0], e1[0]), Math.min(e0[1], e1[1]), Math.max(e0[1], e1[1]), 0.12, 0.35);
+  }
+  k.tube(at(-L / 2, 0, h), at(L / 2, 0, h), r, col, { seg: 14, pat: 16, sc: 0.35 });
+  for (const s of [-1, 1]) k.tube(at(s * L / 2, 0, h), at(s * (L / 2 + 0.014), 0, h), r * 1.03, '#2a2b2e', { seg: 14, caps: true, k: 0.8 });
+  for (const x of [-0.13, 0.13]) k.tube(at(x - 0.017, 0, h), at(x + 0.017, 0, h), r * 1.025, '#3a3c40', { seg: 14 });
+  k.tube(at(-0.13, 0, h + r), at(-0.07, 0, h + r + 0.085), 0.011, '#3a3c40', { seg: 5 });
+  k.tube(at(-0.07, 0, h + r + 0.085), at(0.07, 0, h + r + 0.085), 0.016, '#2a2b2e', { seg: 6 });
+  k.tube(at(0.07, 0, h + r + 0.085), at(0.13, 0, h + r), 0.011, '#3a3c40', { seg: 5 });
+  const m = P(0, 0), uu = [ta, td, 0], vv = [na, nd, 0];
+  if (!open) {
+    k.tube(at(-L / 2 + 0.03, 0, h + r * 0.995), at(L / 2 - 0.03, 0, h + r * 0.995), 0.006, '#141416', { seg: 4 });
+    const z = P(L / 2 - 0.06, 0.012);
+    k.obox(z[0], z[1], h + r + 0.004, uu, vv, 0.018, 0.007, 0.003, CHROME, { layer: 'metal', noAO: true });
+    return;
+  }
+  // the mouth gapes: a dark slot along the top, packed with bricks of cash; a few spilled on the floor beside it
+  k.obox(m[0], m[1], h + r - 0.012, uu, vv, L / 2 - 0.07, 0.065, 0.014, '#0b0b0c', { noAO: true });
+  const ang = Math.atan2(td, ta);
+  for (const [x, z, tl] of [[-0.17, -0.03, 0.12], [-0.17, 0.035, -0.1], [0.0, -0.032, -0.08], [0.0, 0.03, 0.14], [0.17, 0.0, 0.05]]) {
+    const p = P(x, z);
+    cash(k, p[0], p[1], h + r - 0.006, ang, tl);
+  }
+  if (y === 0) {
+    const p = P(0.05, r + 0.13), q = P(-0.13, r + 0.1);
+    cash(k, p[0], p[1], 0.02, ang + 0.4); cash(k, q[0], q[1], 0.02, ang - 0.3); cash(k, p[0], p[1], 0.052, ang + 0.15);
+  }
+}
+// an open pizza box at height y, turned ang: the kraft tray, the pizza in it, the lid standing open behind
+export function pizzaBox(k, a, d, y, ang = 0) {
+  const s = 0.34, c = Math.cos(ang), sn = Math.sin(ang), u = [c, sn, 0], v = [-sn, c, 0], kr = '#c9a46a';
+  const P = (x, z) => [a + c * x - sn * z, d + sn * x + c * z];
+  k.obox(a, d, y + 0.002, u, v, s / 2, s / 2, 0.002, kr, { noAO: true });
+  for (const [x, z, hx, hz] of [[0, -s / 2, s / 2, 0.002], [0, s / 2, s / 2, 0.002], [-s / 2, 0, 0.002, s / 2], [s / 2, 0, 0.002, s / 2]]) {
+    const p = P(x, z);
+    k.obox(p[0], p[1], y + 0.02, u, v, hx, hz, 0.02, kr, { noAO: true });
+  }
+  k.cyl(a, d, 0.155, y + 0.004, y + 0.016, '#d9a05b', { seg: 18, noAO: true });
+  k.cyl(a, d, 0.136, y + 0.016, y + 0.019, '#e9b54e', { seg: 18, noAO: true });
+  for (let i = 0; i < 8; i++) {
+    const t = i * 2.4 + 0.3, rr = i ? 0.05 + (i % 3) * 0.03 : 0;
+    const p = P(Math.cos(t) * rr, Math.sin(t) * rr);
+    k.cyl(p[0], p[1], 0.019, y + 0.019, y + 0.022, '#a8322a', { seg: 8, noAO: true });
+  }
+  const f = 1.31, wl = [v[0] * Math.cos(f), v[1] * Math.cos(f), Math.sin(f)], hg = P(0, s / 2);
+  k.obox(hg[0] + wl[0] * s / 2, hg[1] + wl[1] * s / 2, y + 0.04 + wl[2] * s / 2, u, wl, s / 2, s / 2, 0.002, kr, { noAO: true });
+}
+// a long-neck beer bottle standing at height y: brown glass, a paper label, the cap
+export function beerBottle(k, a, d, y, col = '#4a2a0c') {
+  k.lathe(a, d, [[0.0, y], [0.029, y], [0.031, y + 0.008], [0.031, y + 0.15], [0.027, y + 0.172], [0.013, y + 0.2], [0.012, y + 0.232], [0.0135, y + 0.236], [0.0, y + 0.24]], col, { seg: 10, pat: 10 });
+  k.cyl(a, d, 0.0316, y + 0.045, y + 0.11, '#e8d9a0', { seg: 10, noAO: true });
+  k.cyl(a, d, 0.0138, y + 0.234, y + 0.243, '#c9a46a', { seg: 8, noAO: true, layer: 'metal' });
+}
+// a game controller lying at height y, turned ang: the body, two grips, the thumbsticks, a lit button
+export function gamepad(k, a, d, y, ang = 0, col = '#1d1d1f') {
+  const c = Math.cos(ang), sn = Math.sin(ang), u = [c, sn, 0], v = [-sn, c, 0];
+  const P = (x, z) => [a + c * x - sn * z, d + sn * x + c * z];
+  k.obox(a, d, y + 0.014, u, v, 0.06, 0.03, 0.012, col);
+  for (const s of [-1, 1]) {
+    const p = P(s * 0.048, -0.005), q = P(s * 0.066, -0.048);
+    k.tube([p[0], p[1], y + 0.016], [q[0], q[1], y + 0.014], 0.019, col, { seg: 8, caps: true });
+    const st = P(s * 0.026, 0.006);
+    k.cyl(st[0], st[1], 0.009, y + 0.026, y + 0.033, '#3a3c40', { seg: 8, noAO: true });
+  }
+  const b = P(0.046, 0.012);
+  k.cyl(b[0], b[1], 0.005, y + 0.026, y + 0.029, '#3dd6ff', { seg: 6, noAO: true, layer: 'glow', k: 0.9 });
+}
+// a knitted throw folded over the arm of a sofa (FN.sofa) centred on d: the arm's outer face at a0, s = +1 when the
+// sofa runs on towards +a, f = +1 when its sitter faces +d; two scatter cushions lean into the corner by it
+export function throwOver(k, a0, s, d, f = 1, col = '#c99a3a', cushion = '#e8e2d6') {
+  const lo = (x0, x1, d0, d1, y0, y1, c, kk) => k.box(Math.min(x0, x1), Math.max(x0, x1), d0, d1, y0, y1, c, { pat: 16, sc: 0.3, noAO: true, k: kk });
+  lo(a0 - s * 0.012, a0 + s * 0.182, d - 0.22, d + 0.2, 0.68, 0.705, col, 1);
+  lo(a0 - s * 0.012, a0, d - 0.22, d + 0.2, 0.22, 0.7, col, 0.85);
+  lo(a0 + s * 0.17, a0 + s * 0.182, d - 0.22, d + 0.2, 0.46, 0.7, col, 0.9);
+  for (const [x, c, hs] of [[0.4, cushion, 0.2], [0.82, col, 0.18]]) k.obox(a0 + s * x, d - f * 0.12, 0.43 + hs * 0.91, [1, 0, 0], [0, -f * 0.42, 0.91], hs, hs, 0.06, c, { pat: 16, sc: 0.3 });
+}

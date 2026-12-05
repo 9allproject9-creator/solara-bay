@@ -6,7 +6,8 @@
 import { PRODUCT_BG } from './interiorart.js';
 
 const STEEL = '#c3c7cc', CHROME = '#d9dde3', BLACK = '#1d1d1f';
-export const MIRROR = '#c4cdd6';   // a mirror reads best as a pale glossy panel (the room it would reflect is bright)
+// a mirror: silvered glass, dark in itself - pattern 23 draws the room, the lamps and the window it reflects
+export const MIRROR = '#1c2024';
 
 // a box in a frame facing s along d: x along a from the centre a, z towards the front (d + s * z)
 function fb(k, a, d, s, x0, x1, z0, z1, y0, y1, c, opt) {
@@ -134,7 +135,7 @@ export function barberChair(k, a, d, s = 1, col = '#7a1f2c') {
 // bottle, a jar of blue disinfectant with combs, a hair dryer
 export function barberStation(k, a, w = 1.5) {
   const back = k.u.ud - 0.12;
-  k.box(a - w / 2, a + w / 2, back - 0.04, back - 0.025, 1.0, 2.35, MIRROR, { pat: 10, noAO: true });
+  k.box(a - w / 2, a + w / 2, back - 0.04, back - 0.025, 1.0, 2.35, MIRROR, { pat: 23, noAO: true });
   k.box(a - w / 2 - 0.04, a + w / 2 + 0.04, back - 0.025, back, 0.96, 2.39, '#1d1d1f', { noAO: true });
   k.box(a - w / 2 + 0.05, a + w / 2 - 0.05, back - 0.1, back - 0.04, 2.4, 2.47, '#fff4e0', { layer: 'glow', k: 1.2 });
   k.colBox(a - w / 2, a + w / 2, back - 0.5, back, 0.92);
@@ -328,11 +329,11 @@ export function poolTable(k, a, d) {
   const W = 0.75, L = 1.3, h = 0.8;
   k.colBox(a - W - 0.08, a + W + 0.08, d - L - 0.08, d + L + 0.08, h);
   for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) k.lathe(a + x * (W - 0.12), d + z * (L - 0.15), [[0.07, 0], [0.09, 0.05], [0.06, 0.2], [0.08, 0.45], [0.07, 0.62]], '#3a2418', { seg: 10 });
-  k.box(a - W, a + W, d - L, d + L, 0.6, h - 0.04, '#4a2c1c', { pat: 2, noAO: true });
+  k.box(a - W, a + W, d - L, d + L, 0.6, h - 0.045, '#4a2c1c', { pat: 2, noAO: true });
   k.box(a - W + 0.12, a + W - 0.12, d - L + 0.12, d + L - 0.12, h - 0.045, h - 0.04, '#1f6b3a', { noAO: true, pat: 16, sc: 0.5 });
   for (const s of [-1, 1]) {
-    k.box(a - W, a + W, d + s * L - 0.06 * s, d + s * L, h - 0.04, h + 0.02, '#4a2c1c', { noAO: true, pat: 2 });
-    k.box(a + s * W - 0.06 * s, a + s * W, d - L, d + L, h - 0.04, h + 0.02, '#4a2c1c', { noAO: true, pat: 2 });
+    k.box(a - W, a + W, Math.min(d + s * (L - 0.06), d + s * L), Math.max(d + s * (L - 0.06), d + s * L), h - 0.045, h + 0.02, '#4a2c1c', { noAO: true, pat: 2 });
+    k.box(Math.min(a + s * (W - 0.06), a + s * W), Math.max(a + s * (W - 0.06), a + s * W), d - L, d + L, h - 0.045, h + 0.02, '#4a2c1c', { noAO: true, pat: 2 });
     k.box(Math.min(a + s * (W - 0.06), a + s * (W - 0.12)), Math.max(a + s * (W - 0.06), a + s * (W - 0.12)), d - L + 0.12, d + L - 0.12, h - 0.045, h - 0.005, '#17552c', { noAO: true });
     k.box(a - W + 0.12, a + W - 0.12, Math.min(d + s * (L - 0.06), d + s * (L - 0.12)), Math.max(d + s * (L - 0.06), d + s * (L - 0.12)), h - 0.045, h - 0.005, '#17552c', { noAO: true });
   }
@@ -493,7 +494,7 @@ export function barberIsland(k, a0, a1, d, n) {
     k.box(a0 - 0.02, a1 + 0.02, ...q(0.06, 0.52), 0.86, 0.9, '#e8e8e8', { pat: 12, noAO: true });
     for (let i = 0; i < n; i++) {
       const a = a0 + w * (i + 0.5);
-      k.box(a - 0.66, a + 0.66, ...q(0.06, 0.068), 1.0, 2.3, MIRROR, { pat: 10, noAO: true });
+      k.box(a - 0.66, a + 0.66, ...q(0.06, 0.068), 1.0, 2.3, MIRROR, { pat: 23, noAO: true });
       k.box(a - 0.7, a + 0.7, ...q(0.06, 0.064), 0.97, 2.33, '#1d1d1f', { noAO: true });
       k.lathe(a - 0.3, d + s * 0.3, [[0.03, 0.9], [0.032, 1.05], [0.012, 1.08], [0.01, 1.13]], '#e8f4ff', { seg: 8, pat: 10 });
       k.lathe(a, d + s * 0.28, [[0.05, 0.9], [0.052, 1.08]], '#2a8adf', { seg: 10, layer: 'glass', top: false });

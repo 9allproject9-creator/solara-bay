@@ -777,3 +777,89 @@ Built on branch interior-overhaul (one commit per verified piece), merged into m
   reflections); the stock appears a few frames after the room (built ~62 m away, so normally unseen); a big shop's
   build can still meet a GC pause now and then (seen in stress loops, 60-95 ms); the clothes-shop clash (a four-way
   rack 3 cm from the till) was found by a collision probe, so other layouts may hide similar ones.
+
+## Round 24 (user request 2026-12-05): fix Round 23's five weak spots (furniture clashes and blocked aisles, the dark gun shop, dark bottles with few highlights, stock appearing after the room, hitches when a big shop is built), "하다가 더 실제처럼 좋아 보이는 게 있으면 더 꾸며도 돼. 말로만 하지 말고 진짜 빡세게 해 줘."
+Built on branch interior-polish (one commit per verified piece), merged into main when playable. Every fix was shot
+with interiorLab first and again from the same cameras after (shots/r24_*, not in git). Timings come from the lab's
+fixed-dt frame stepping in a hidden browser pane that shares the GPU with another tab, so single frames are noisy.
+- Layout check (7437b01): tools/lab.js layoutCheck / roomScan / layoutMap build every unit's room (all 1188 units,
+  and again with other random layouts: alt) and report furniture in furniture, furniture through a wall, a blocked
+  door, a counter whose front cannot be reached, customer and staff spots inside furniture, gaps other than the door
+  that let a person in, and floor nobody can walk to (a person of radius 0.33 m on a 10 cm floor grid); layoutMap
+  draws the room from above. 1255 findings -> 0. The biggest group (861): rounded and chamfered buildings' corner
+  column collision reached into their ground-floor shops as an invisible round wall - now clipped by the shop's
+  footprint. Also: a bus stop's back glass 0.9 m in front of two liquor stores' doors (moved to another spot on that
+  side), vending machines in front of 16 doors (moved aside), the arcade's prize counter collision added twice and a
+  dance machine 0.6 m from it trapping a customer spot, a gym treadmill blocking the front desk (and runners pushed
+  off the belt by its collision box - now held on it like a seated patron), a workout spot inside the bench press,
+  the electronics shop's counter and displays (counter moved opposite the door), clothes browsers standing inside
+  four-way racks, a hotel lobby pillar in a sofa, the bar's pool table in a booth (room for the cue), the tattoo
+  sofa in the counter aisle; the gun shop's staff area is marked as closed on purpose. The empty unit was redone (it
+  had six overlapping boxes and a big box you could walk through): taped parcels stacked in a corner, flattened
+  boxes against a wall, a ladder with paint cans, wires hanging where a light was taken down, a roller tray on a
+  drop cloth, filled patches, the outline and screw holes of removed shelving, the old counter's mark on the floor,
+  a broom, mail piled behind the door, a tripod work light washing a wall; the to-let notice moved to the glass away
+  from the door.
+- Open ceilings (b3c752f): real structure - corrugated deck ribs every 0.3 m and steel I-beams about every 3 m that
+  skip the lights and rails, with the ducts, sprinkler mains and cable trays hung below the beams. Linear pendants
+  send part of their light up (a new up-and-down lamp mode in the interior shader), so the ceiling gets pools of
+  light. Down-facing surfaces get a bounce term of their own (uAmbC): the lamps' real light on the floor and walls is
+  sampled on a grid and the first bounce off the floor (albedo 0.55) and the walls (0.35) is added. Gun shop: light
+  grey ducts and deck, the long-gun wall lights higher and wider (up to the sign above it); cafe: light ceiling paint
+  (it has track lights only, so grey read black); arcade: the neon strips hang on wires below the beams, which no
+  longer cut them. Same cameras, mean / top-third brightness (0-255): gun shop ceiling 15.8 / 0.8 -> 54.8 / 75.3,
+  long-gun wall 22.5 / 3.4 -> 36.9 / 35.1, cafe ceiling 31.5 / 4.0 -> 42.8 / 27.2, gym ceiling 35.9 / 18.0 -> 55.7 /
+  64.0, surf shop top third 68.4 -> 108; store, pharmacy, liquor, clothes and safehouse within 7 (top third).
+- Bottle reflections (ad8bf4e): glossy things (pattern 10: bottles, lacquer, porcelain, machines) mirror each lamp
+  as a 0.3 m disc with a faint halo, and the storefront glass with its mullions (by day the street is several times
+  brighter than the shop: road and cars below, sky and the buildings opposite above; dark at night), so near bottles
+  get a vertical streak down the body and a glint on the shoulder. The reflection is blurred by its screen footprint
+  (fwidth of the reflected direction), so thin bottles do not sparkle from frame to frame. Front-row wine bottles 8
+  -> 12 sides, soju and beer 11, PET 10 (octagonal outlines showed up close). Same spots, mean brightness 63.2 ->
+  69.5 by day and 63.1 -> 66.1 at night; frame time (R24.perf, minimum per camera) 12.8-18.0 ms before, 13.0-17.3 ms
+  after: no difference within the noise.
+- Stock with the room (6c3878b): when the player is inside a unit or at its door (out to about 2 m beyond the glass)
+  and it is not built yet, it is built at once (the farthest active unit is dropped if the pool is full) and its
+  remaining stock is made in that same frame (a teleport, a respawn, a save loaded inside). Walking or driving up
+  changes nothing (units are built 62 m out). Sliced stock is now made nearest unit first; unitAt(x, z, pad) gives
+  the unit containing a point, or else the nearest within pad (not a neighbour). arriveLab, frames of empty shelves
+  after a teleport: liquor store inside 5 -> 0, convenience store door 4 -> 0, gun shop door 3 -> 0, pharmacy door
+  2 -> 0, safehouse 0 -> 0; longest frame liquor 149 -> 102-117 ms (room and stock in one go), store 56, gun shop
+  37, pharmacy 26 ms.
+- Build hitches (505977c): the room and stock buffers (Grow) are no longer new for every unit - two sets take turns
+  (takeLayers / giveLayers), so the typed arrays dropped at every doubling are gone. The per-unit materials
+  (surface, metal and decal with their own lamp uniforms, glowTex, AO) are made once at start and parked in the scene
+  on empty meshes, so they compile behind the loading screen (approaching the first unit used to compile 4 shaders
+  on the spot: a 0.2-0.9 s freeze). DBG.bytes counts the interior typed-array allocation and DBG.noPool brings the
+  old way back for A/B; buildStress reports MB per build, hopStress the GCs inside frames and frames over 33 ms. A/B
+  on one page (buildStress 3 rounds x 15 units, twice each): allocation per build 37.5 / 37.5 -> 10.7 / 9.7 MB,
+  build median 7.5 / 6.9 -> 5.9 / 5.7 ms, max 15.7 / 23.5 -> 8.5 / 8.0 ms, frames over 33 ms 2 / 0 -> 0 / 0.
+  hopStress (16 teleports): the unit system's own max 18.7 -> 12.7 ms (p99 7.4 -> 5.8 ms). First unit entered: 4-12
+  new shaders -> 0, first frame 124-911 -> 55 ms. The big frames left (100 ms - 2.4 s) spend 0-2 ms in the unit
+  system: the measuring setup's shared GPU, not this code.
+- Safehouse and mirrors (0b7a78f): the loft got a pool table under its lamp in the middle, a floor-to-ceiling wood
+  slat partition between the bedroom and a home gym (the bedroom is entered between the partition and the TV wall),
+  and the gym itself - brick wall, rubber floor, mirror, dumbbell rack, kettlebells, bench press with a towel and a
+  water bottle, punching bag, pull-up bar, plyo box, a track of four spots (their light joins the nearest ceiling
+  group, so it takes no lamp slot) - plus a throw and cushions on the sofa, a pizza box, beer bottles and a gamepad
+  on the coffee table, a duffel on the safe, an open one spilling cash, a big plant. Mirrors (new pattern 23: gym,
+  barber, safehouse) are near-black glass in themselves and show the room by reflected direction: the floor, wall
+  and ceiling radiance from the lamps and the bounce (uMir, from packLights), the ceiling's round downlights where
+  they really are (the can grid, uCan / uCanN: the reflected ray is run to the ceiling plane) and the windows and
+  door. A home's front is glass only in its two windows and its door (uWin): sun and reflections no longer come
+  through the solid wall. Pool tables: the felt and the frame were at one height (flickering, the bar's too) and one
+  rail was drawn reversed. Checks: layoutCheck 0 over all 1188 units (the safehouse also with 4 other seeds); 9
+  other shops within 3 of their mean brightness, the safehouse 71.5 -> 64.9 (the new dark furniture); safehouse build
+  2.9-5.5 ms, 1.7 MB; free mode, 120 frames inside the safehouse without errors.
+- Merged with main's street chat (ec0ba9f, made in another chat on branch npc-chat) in d01452f: only peds.js (other
+  lines) and docs/index.html were touched by both; the page was rebuilt from the merged sources, not text-merged.
+  On the merged build: arriveLab 0 frames of empty shelves (liquor, store, gun shop, safehouse), hopStress (8 shops)
+  unit system max 14.7 ms, no errors.
+- Weak spots: mirrors show no furniture or people (no planar reflection) - up close they read as a tinted panel with
+  bright window and door shapes, the downlight dots come only from round can fixtures (not the gym's linear lights),
+  the window is a plain gradient and barber mirrors are bright grey-white bands by day; the safehouse uses all 12
+  lamp slots, so its table, floor and desk lamps add no light and the home-gym corner is still fairly dim; the home
+  sun mask (uWin) is not checked by eye (no sun patch showed at 9, 13 or 17 h); the tattoo shop's ceiling is still
+  dark; bottle highlights are softer at night; a build still copies about 10 MB into exact-size geometry arrays; a
+  teleport into a big shop is one long frame (100+ ms) on purpose, so the shelves are never empty; the lab's frame
+  stepping logs AudioSys non-finite errors (older than this round).

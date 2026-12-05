@@ -18654,12 +18654,17 @@ var Grow = class {
     this.T = T2;
     this.a = new T2(1024);
     this.length = 0;
+    DBG.bytes += this.a.byteLength;
   }
   room(k) {
     if (this.length + k <= this.a.length) return;
     const b = new this.T(Math.max(this.a.length * 2, this.length + k));
+    DBG.bytes += b.byteLength;
     b.set(this.a.subarray(0, this.length));
     this.a = b;
+  }
+  reset() {
+    this.length = 0;
   }
   push(...v) {
     this.room(v.length);
@@ -18686,7 +18691,9 @@ var Grow = class {
     this.length = l + 3;
   }
   out() {
-    return this.a.slice(0, this.length);
+    const o = this.a.slice(0, this.length);
+    DBG.bytes += o.byteLength;
+    return o;
   }
 };
 var F32 = () => new Grow(Float32Array);
@@ -18829,6 +18836,13 @@ var Buf = class {
   pack() {
     return { p: this.p.out(), n: this.n.out(), c: this.c.out(), t: this.t.out(), i: this.i.out() };
   }
+  reset() {
+    this.p.reset();
+    this.n.reset();
+    this.c.reset();
+    this.t.reset();
+    this.i.reset();
+  }
 };
 var TBuf = class {
   constructor() {
@@ -18859,6 +18873,13 @@ var TBuf = class {
   pack() {
     return { p: this.p.out(), n: this.n.out(), c: this.c.out(), uv: this.uv.out(), i: this.i.out() };
   }
+  reset() {
+    this.p.reset();
+    this.n.reset();
+    this.c.reset();
+    this.uv.reset();
+    this.i.reset();
+  }
 };
 var ABuf = class {
   constructor() {
@@ -18880,9 +18901,24 @@ var ABuf = class {
   pack() {
     return { p: this.p.out(), a: this.a.out(), i: this.i.out() };
   }
+  reset() {
+    this.p.reset();
+    this.a.reset();
+    this.i.reset();
+  }
 };
+var DBG = { tag: false, bytes: 0, noPool: false };
 var layers = () => ({ solid: new Buf(), glow: new Buf(), glass: new Buf(), metal: new Buf(), decal: new TBuf(), glowTex: new TBuf(), ao: new ABuf() });
-var DBG = { tag: false };
+var LPOOL = [];
+var takeLayers = () => {
+  const L4 = DBG.noPool ? null : LPOOL.pop();
+  if (!L4) return layers();
+  for (const n in L4) L4[n].reset();
+  return L4;
+};
+var giveLayers = (L4) => {
+  if (L4 && !DBG.noPool && LPOOL.length < 2 && !LPOOL.includes(L4)) LPOOL.push(L4);
+};
 function colWhy() {
   const out = [];
   for (const l of new Error().stack.split("\n").slice(2)) {
@@ -18897,7 +18933,7 @@ var Kit = class {
   constructor(u, art) {
     this.u = u;
     this.art = art;
-    this.L = layers();
+    this.L = takeLayers();
     this.later = [];
     this.cols = [];
     this.lights = [];
@@ -21397,6 +21433,17 @@ var Units = class {
       scene.add(m);
       this.layers[name] = m;
     }
+    {
+      const LU = newLU(), mp = { LU, solid: surfaceMaterial(LU), metal: metalMaterial(LU), decal: decalMaterial(LU, this.art.tex) };
+      this.matPool.push(mp);
+      for (const [mat, rs] of [[mp.solid, true], [mp.metal, false], [mp.decal, true], [this.glowTexMat, false], [this.aoMat, false]]) {
+        const m = new THREE15.Mesh(new THREE15.BufferGeometry(), mat);
+        m.frustumCulled = false;
+        m.receiveShadow = rs;
+        m.visible = false;
+        scene.add(m);
+      }
+    }
     this.doors = new THREE15.InstancedMesh(new THREE15.BoxGeometry(1, 3, 0.05), this.glassMat, MAX_ACTIVE * 2);
     this.doors.count = 0;
     this.doors.renderOrder = 6;
@@ -21525,11 +21572,15 @@ var Units = class {
     u.meshes = [];
     u.cols = [];
     this.addMeshes(u, k);
+    giveLayers(k.L);
     if (k.later.length) {
       u.later = { k, i: 0 };
-      k.L = layers();
+      k.L = takeLayers();
       k.cols = [];
-    } else u.later = null;
+    } else {
+      u.later = null;
+      k.L = null;
+    }
     if (u.lodHide) u.lodHide(true);
     u.built = true;
     this.active.push(u);
@@ -21558,7 +21609,7 @@ var Units = class {
     for (; ; ) {
       let u = null, bd = Infinity;
       for (const v of this.active) if (v.later) {
-        const d = Math.abs(v.center.x - px) + Math.abs(v.center.z - pz);
+        const d = px === void 0 ? 0 : Math.abs(v.center.x - px) + Math.abs(v.center.z - pz);
         if (d < bd) {
           bd = d;
           u = v;
@@ -21572,6 +21623,8 @@ var Units = class {
       }
       if (L4.i < q.length) return;
       this.addMeshes(u, k);
+      giveLayers(k.L);
+      k.L = null;
       u.later = null;
       if (performance.now() - t0 >= budget) return;
     }
@@ -21584,6 +21637,8 @@ var Units = class {
       k.runWith(fn, seed);
     }
     this.addMeshes(u, k);
+    giveLayers(k.L);
+    k.L = null;
     u.later = null;
   }
   // the unit whose room holds (x, z), or the nearest within pad m of it (its doorway; not the shop next door), or null
@@ -21602,6 +21657,7 @@ var Units = class {
     return best;
   }
   drop(u) {
+    if (u.later) giveLayers(u.later.k.L);
     u.later = null;
     for (const o of u.cols || []) this.statics.removeNow(o);
     for (const m of u.meshes || []) {

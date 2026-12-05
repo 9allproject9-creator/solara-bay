@@ -347,7 +347,7 @@ const stats = (a) => { const s = a.slice().sort((x, y) => x - y), q = (p) => s[M
 window.buildStress = async (opt = {}) => {
   const U = window.__G.world.units, kinds = opt.kinds || ['liquor', 'store', 'arcade', 'guns', 'pharmacy'];
   const list = bigShops(U, kinds, opt.per || 3), frames = [], builds = [], drops = [], slow = [];
-  const heap0 = performance.memory ? performance.memory.usedJSHeapSize : 0, t00 = performance.now();
+  const heap0 = performance.memory ? performance.memory.usedJSHeapSize : 0, t00 = performance.now(), b0 = U.dbg && U.dbg.bytes;
   let f = 0;
   const frame = (what, fn) => { const t0 = performance.now(); fn(); U.stock(4); const ms = performance.now() - t0; frames.push(ms); if (ms > 33) slow.push(`${what} ${ms.toFixed(0)}`); f++; return ms; };
   for (let r = 0; r < (opt.rounds || 3); r++) {
@@ -362,7 +362,9 @@ window.buildStress = async (opt = {}) => {
     }
   }
   for (const u of list) if (u.built) U.drop(u);
-  return { shops: list.length, frames: stats(frames), builds: stats(builds), drops: stats(drops), slow: slow.slice(0, 30), heapMB: performance.memory ? Math.round((performance.memory.usedJSHeapSize - heap0) / 1e6) : null, s: Math.round((performance.now() - t00) / 1000) };
+  // typed arrays allocated for the interiors per build (room + stock), MB (units.js DBG.bytes; not in older builds)
+  const allocMB = b0 !== undefined ? +((U.dbg.bytes - b0) / 1e6 / Math.max(1, builds.length)).toFixed(1) : null;
+  return { shops: list.length, frames: stats(frames), builds: stats(builds), drops: stats(drops), slow: slow.slice(0, 30), heapMB: performance.memory ? Math.round((performance.memory.usedJSHeapSize - heap0) / 1e6) : null, allocMBperBuild: allocMB, s: Math.round((performance.now() - t00) / 1000) };
 };
 
 // hopStress({ kinds, per, hops, frames }): the whole game, frame by frame (fixed dt), the player put down outside one
@@ -376,20 +378,26 @@ window.hopStress = async (opt = {}) => {
   while (list.length) { const l = order[order.length - 1]; list.sort((a, b) => Math.hypot(b.center.x - l.center.x, b.center.z - l.center.z) - Math.hypot(a.center.x - l.center.x, a.center.z - l.center.z)); order.push(list.shift()); }
   const orig = U.update; let uMs = 0;
   U.update = function (dt) { const t0 = performance.now(); orig.call(this, dt); uMs += performance.now() - t0; };
-  const all = [], unit = [], settled = [], slow = [];
+  const all = [], unit = [], settled = [], slow = [], gcs = [];
+  const heap = () => (performance.memory ? performance.memory.usedJSHeapSize / 1e6 : 0), h00 = heap();
+  let hMax = h00;
   try {
     for (let h = 0; h < Math.min(opt.hops || 16, order.length); h++) {
       const u = order[h], [x, z] = u.P(u.doorA, -2.2);
       P.pos.set(x, 0.3, z); P.vel.set(0, 0, 0);
       for (let i = 0; i < (opt.frames || 90); i++) {
+        const h0 = heap();
         uMs = 0; const t0 = performance.now(); window.__frame(); const ms = performance.now() - t0;
+        const h1 = heap(); hMax = Math.max(hMax, h1);
+        // the heap shrinking by more than 8 MB within a frame: a garbage collection ran in it
+        if (h1 < h0 - 8) gcs.push(`${(h0 - h1).toFixed(0)} MB in ${ms.toFixed(0)} ms`);
         all.push(ms); unit.push(uMs); if (i >= 20) settled.push(ms);
-        if (uMs > 33) slow.push(`${u.kind}${u.legacy ? '(old)' : ''} f${i} unit ${uMs.toFixed(0)} / frame ${ms.toFixed(0)}`);
+        if (uMs > 33 || ms > 33) slow.push(`${u.kind}${u.legacy ? '(old)' : ''} f${i} unit ${uMs.toFixed(0)} / frame ${ms.toFixed(0)}`);
         if (i % 30 === 29) await new Promise((res) => setTimeout(res, 0));   // (long runs: let the page breathe)
       }
     }
   } finally { U.update = orig; }
-  return { hops: Math.min(opt.hops || 16, order.length), frame: stats(all), frameAfter20: stats(settled), unit: stats(unit), slow: slow.slice(0, 30) };
+  return { hops: Math.min(opt.hops || 16, order.length), frame: stats(all), frameAfter20: stats(settled), unit: stats(unit), slow: slow.slice(0, 30), gcInFrames: gcs.slice(0, 30), heapMB: [Math.round(h00), Math.round(hMax), Math.round(heap())] };
 };
 
 // arriveLab(cases): the player turns up at a shop at once - a save loaded inside it, a teleport, a car pulling up at

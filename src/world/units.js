@@ -42,20 +42,23 @@ function trig(seg) {
   return t;
 }
 // a typed array that grows as it is filled: half the memory of a plain array of numbers and none of it left for the
-// garbage collector when a big shop has been built (pack hands out an exact-size copy)
+// garbage collector when a big shop has been built (pack hands out an exact-size copy). The buffers are kept from
+// shop to shop (takeLayers / giveLayers), so once grown they are not grown again. DBG.bytes counts what is allocated.
 class Grow {
-  constructor(T) { this.T = T; this.a = new T(1024); this.length = 0; }
+  constructor(T) { this.T = T; this.a = new T(1024); this.length = 0; DBG.bytes += this.a.byteLength; }
   room(k) {
     if (this.length + k <= this.a.length) return;
     const b = new this.T(Math.max(this.a.length * 2, this.length + k));
+    DBG.bytes += b.byteLength;
     b.set(this.a.subarray(0, this.length));
     this.a = b;
   }
+  reset() { this.length = 0; }
   push(...v) { this.room(v.length); for (let j = 0; j < v.length; j++) this.a[this.length++] = v[j]; return this.length; }
   p1(x) { if (this.length + 1 > this.a.length) this.room(1); this.a[this.length++] = x; }
   p2(x, y) { if (this.length + 2 > this.a.length) this.room(2); const a = this.a, l = this.length; a[l] = x; a[l + 1] = y; this.length = l + 2; }
   p3(x, y, z) { if (this.length + 3 > this.a.length) this.room(3); const a = this.a, l = this.length; a[l] = x; a[l + 1] = y; a[l + 2] = z; this.length = l + 3; }
-  out() { return this.a.slice(0, this.length); }
+  out() { const o = this.a.slice(0, this.length); DBG.bytes += o.byteLength; return o; }
 }
 const F32 = () => new Grow(Float32Array), U32 = () => new Grow(Uint32Array);
 class Buf {
@@ -157,6 +160,7 @@ class Buf {
     this.i.p3(b, b + 1, b + 2);
   }
   pack() { return { p: this.p.out(), n: this.n.out(), c: this.c.out(), t: this.t.out(), i: this.i.out() }; }
+  reset() { this.p.reset(); this.n.reset(); this.c.reset(); this.t.reset(); this.i.reset(); }
 }
 // textured quads (printed / painted / lit pictures from the interior art atlas): position, normal, tint, uv
 class TBuf {
@@ -170,6 +174,7 @@ class TBuf {
     this.i.p3(b, b + 1, b + 2); this.i.p3(b, b + 2, b + 3);
   }
   pack() { return { p: this.p.out(), n: this.n.out(), c: this.c.out(), uv: this.uv.out(), i: this.i.out() }; }
+  reset() { this.p.reset(); this.n.reset(); this.c.reset(); this.uv.reset(); this.i.reset(); }
 }
 // ambient occlusion: soft dark patches multiplied over what is already drawn (contact shadows under furniture, the
 // darkening into the room's corners); a = how dark at each corner
@@ -182,11 +187,18 @@ class ABuf {
     this.i.p3(b, b + 1, b + 2); this.i.p3(b, b + 2, b + 3);
   }
   pack() { return { p: this.p.out(), a: this.a.out(), i: this.i.out() }; }
+  reset() { this.p.reset(); this.a.reset(); this.i.reset(); }
 }
 
+// (debug, tools/lab.js) tag: each collision box remembers which furniture made it (layoutCheck); bytes: typed arrays
+// allocated for interiors so far; noPool: fresh buffers for every room (as before they were kept, for A/B)
+const DBG = { tag: false, bytes: 0, noPool: false };
 const layers = () => ({ solid: new Buf(), glow: new Buf(), glass: new Buf(), metal: new Buf(), decal: new TBuf(), glowTex: new TBuf(), ao: new ABuf() });
-// (debug, tools/lab.js layoutCheck) with tag on, each collision box remembers which furniture made it
-const DBG = { tag: false };
+// a set of layers to draw a room or its stock into, emptied, from the ones given back (two kept: the room being built
+// and the stock being made)
+const LPOOL = [];
+const takeLayers = () => { const L = DBG.noPool ? null : LPOOL.pop(); if (!L) return layers(); for (const n in L) L[n].reset(); return L; };
+const giveLayers = (L) => { if (L && !DBG.noPool && LPOOL.length < 2 && !LPOOL.includes(L)) LPOOL.push(L); };
 function colWhy() {
   const out = [];
   for (const l of new Error().stack.split('\n').slice(2)) {
@@ -202,7 +214,7 @@ class Kit {
   constructor(u, art) {
     this.u = u;
     this.art = art;
-    this.L = layers();
+    this.L = takeLayers();
     this.later = [];   // shelf stock left for after the room is up (defer)
     this.cols = [];
     this.lights = [];
@@ -2608,6 +2620,17 @@ export class Units {
       scene.add(m);
       this.layers[name] = m;
     }
+    // one set of the per-unit materials made now, with empty hidden meshes like the layers above, so the loading
+    // screen's warm-up compiles their shaders too (the first shop built used to stop the game for 0.2-0.9 s)
+    {
+      const LU = newLU(), mp = { LU, solid: surfaceMaterial(LU), metal: metalMaterial(LU), decal: decalMaterial(LU, this.art.tex) };
+      this.matPool.push(mp);
+      for (const [mat, rs] of [[mp.solid, true], [mp.metal, false], [mp.decal, true], [this.glowTexMat, false], [this.aoMat, false]]) {
+        const m = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+        m.frustumCulled = false; m.receiveShadow = rs; m.visible = false;
+        scene.add(m);
+      }
+    }
     // sliding doors for every active unit: one instanced mesh
     this.doors = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 3.0, 0.05), this.glassMat, MAX_ACTIVE * 2);
     this.doors.count = 0; this.doors.renderOrder = 6; this.doors.frustumCulled = false;
@@ -2730,8 +2753,9 @@ export class Units {
     u.meshes = [];
     u.cols = [];
     this.addMeshes(u, k);
-    // the shelf stock comes next, into fresh buffers, a few ms a frame (stock)
-    if (k.later.length) { u.later = { k, i: 0 }; k.L = layers(); k.cols = []; } else u.later = null;
+    giveLayers(k.L);
+    // the shelf stock comes next, into emptied buffers, a few ms a frame (stock)
+    if (k.later.length) { u.later = { k, i: 0 }; k.L = takeLayers(); k.cols = []; } else { u.later = null; k.L = null; }
     if (u.lodHide) u.lodHide(true);
     u.built = true;
     this.active.push(u);
@@ -2760,12 +2784,13 @@ export class Units {
     const t0 = performance.now();
     for (;;) {
       let u = null, bd = Infinity;
-      for (const v of this.active) if (v.later) { const d = Math.abs(v.center.x - px) + Math.abs(v.center.z - pz); if (d < bd) { bd = d; u = v; } }
+      for (const v of this.active) if (v.later) { const d = px === undefined ? 0 : Math.abs(v.center.x - px) + Math.abs(v.center.z - pz); if (d < bd) { bd = d; u = v; } }
       if (!u) return;
       const L = u.later, k = L.k, q = k.later;
       while (L.i < q.length && performance.now() - t0 < budget) { const [fn, seed] = q[L.i++]; k.runWith(fn, seed); }
       if (L.i < q.length) return;
       this.addMeshes(u, k);
+      giveLayers(k.L); k.L = null;
       u.later = null;
       if (performance.now() - t0 >= budget) return;
     }
@@ -2775,6 +2800,7 @@ export class Units {
     const L = u.later, k = L.k, q = k.later;
     while (L.i < q.length) { const [fn, seed] = q[L.i++]; k.runWith(fn, seed); }
     this.addMeshes(u, k);
+    giveLayers(k.L); k.L = null;
     u.later = null;
   }
   // the unit whose room holds (x, z), or the nearest within pad m of it (its doorway; not the shop next door), or null
@@ -2789,6 +2815,7 @@ export class Units {
     return best;
   }
   drop(u) {
+    if (u.later) giveLayers(u.later.k.L);
     u.later = null;
     for (const o of u.cols || []) this.statics.removeNow(o);
     for (const m of u.meshes || []) { this.scene.remove(m); m.geometry.dispose(); }

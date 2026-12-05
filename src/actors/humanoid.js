@@ -1327,9 +1327,34 @@ export class Humanoid {
     // ---- sitting on a bench / passenger seat: hands rest on the thighs ----
     if (s.sitW > 0.01 && Pm.bench) {
       const w = s.sitW;
-      uaLx = lerp(uaLx, -0.42, w); uaRx = lerp(uaRx, -0.42, w); faLx = lerp(faLx, -1.05, w); faRx = lerp(faRx, -1.05, w);
-      uaLz = lerp(uaLz, 0.1, w); uaRz = lerp(uaRz, -0.1, w); spineX = lerp(spineX, -0.06, w); headX = lerp(headX, 0.05, w);
+      // (the upper arms turned in so the palms lie on the thighs; the chin level, not up at the sky)
+      uaLx = lerp(uaLx, -0.42, w); uaRx = lerp(uaRx, -0.42, w); faLx = lerp(faLx, -0.8, w); faRx = lerp(faRx, -0.8, w);
+      uaLy = lerp(uaLy, -0.5, w); uaRy = lerp(uaRy, 0.5, w);
+      uaLz = lerp(uaLz, 0.1, w); uaRz = lerp(uaRz, -0.1, w); spineX = lerp(spineX, -0.06, w); headX = lerp(headX, 0.35, w);
       if (Pm.chair) { knL = lerp(knL, 1.5, w); knR = lerp(knR, 1.42, w); ftL = lerp(ftL, 0.02, w); ftR = lerp(ftR, 0.0, w); thLz = lerp(thLz, 0.1, w); thRz = lerp(thRz, -0.1, w); }
+    }
+    // ---- the kind of seat (the player's, world/seats.js): a stool is perched on, feet up on its ring; a sofa or a
+    // booth is leant back in; a barber chair reclines, arms out on its rests; the foot of a bed is sat on upright ----
+    if (s.sitW > 0.01 && Pm.seat) {
+      const w = s.sitW;
+      switch (Pm.seat) {
+        case 'stool':
+          thL = lerp(thL, -1.22, w); thR = lerp(thR, -1.12, w); knL = lerp(knL, 1.9, w); knR = lerp(knR, 1.62, w);
+          ftL = lerp(ftL, 0.38, w); ftR = lerp(ftR, 0.3, w); thLz = lerp(thLz, 0.14, w); thRz = lerp(thRz, -0.14, w);
+          break;
+        case 'sofa': case 'booth':
+          spineX = lerp(spineX, -0.2, w); headX = lerp(headX, 0.5, w); uaLz = lerp(uaLz, 0.2, w); uaRz = lerp(uaRz, -0.2, w);
+          thLz = lerp(thLz, 0.16, w); thRz = lerp(thRz, -0.16, w);
+          break;
+        case 'barber':
+          spineX = lerp(spineX, -0.3, w); headX = lerp(headX, 0.55, w);
+          uaLx = lerp(uaLx, -0.32, w); uaRx = lerp(uaRx, -0.32, w); faLx = lerp(faLx, -0.75, w); faRx = lerp(faRx, -0.75, w);
+          uaLz = lerp(uaLz, 0.34, w); uaRz = lerp(uaRz, -0.34, w); knL = lerp(knL, 1.15, w); knR = lerp(knR, 1.1, w);
+          break;
+        case 'bed':
+          knL = lerp(knL, 1.62, w); knR = lerp(knR, 1.55, w); spineX = lerp(spineX, 0.04, w);
+          break;
+      }
     }
     // ---- activity poses ----
     if (Pm.pose) s.poseName = Pm.pose;

@@ -277,6 +277,7 @@ export class HUD {
       const e = P.findEnterable();
       if (e) prompt = `<span class="kc">F</span> ${e.driver && e.driver !== 'player' ? '차량 빼앗기' : '탑승'} · ${e.spec.name}`;
     } else if (v && v.isHeli) prompt = '<span class="kc">Space</span> 상승 · <span class="kc">Shift</span> 하강 · <span class="kc">W</span><span class="kc">S</span> 전후 · <span class="kc">A</span><span class="kc">D</span> 회전';
+    if (P.seatPrompt && !v && P.state === 'foot' && !G.uiOpen) prompt = prompt ? prompt + ' &nbsp; ' + P.seatPrompt : P.seatPrompt;
     if (this.missionPrompt) prompt = this.missionPrompt;
     if (this.actionPrompt && !v) prompt = this.actionPrompt;
     if (prompt !== this.lastPrompt) { el.prompt.innerHTML = prompt; el.prompt.classList.toggle('show', !!prompt); this.lastPrompt = prompt; }

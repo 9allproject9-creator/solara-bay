@@ -296,6 +296,18 @@ class Kit {
     this.lights.push({ a, d, ly: y, x, y: CURB_H + y, z, c: typeof color === 'string' ? rgb(color) : color.slice(), I, R, down, tag });
   }
   P(a, d) { const F = this.u.F; return [F.ox + F.rx * a + F.ix * d, F.oz + F.rz * a + F.iz * d]; }
+  // a place to sit (world/seats.js, C in game): the hips at local (a, d), the seat sh above the floor, the sitter
+  // facing local [fa, fd] (null: a stool that turns, the sitter keeps the way they came); stand = how far in front of
+  // the seat they get up to
+  seat(a, d, sh, fa, fd, kind = 'chair', ext = null) {
+    const [x, z] = this.P(a, d);
+    let h = null;
+    if (fa !== null && fa !== undefined) { const v = this.V(fa, fd, 0); h = Math.atan2(v[0], v[2]); }
+    const s = { x, z, y: CURB_H, sh, h, kind, stand: 0.55 };
+    if (ext) Object.assign(s, ext);
+    (this.seats || (this.seats = [])).push(s);
+    return s;
+  }
   box(a0, a1, d0, d1, y0, y1, color, opt = {}) {
     const r = unitAABB(this.u, Math.min(a0, a1), Math.max(a0, a1), Math.min(d0, d1), Math.max(d0, d1));
     const c = typeof color === 'string' ? rgb(color) : (color || [0.5, 0.5, 0.5]);
@@ -1162,7 +1174,7 @@ function furnishUnit(k, u) {
       k.box(-W2 + 0.12, W2 - 0.12, back - 0.015, back, 0.1, 0.9, red, { noAO: true });
       SF.shopCounter(k, -W2 + 1.5, W2 - 1.5, cD0, cD1, { h: 1.05, body: red, top: '#e8e4dc', band: chromeC, topPat: 12, topSc: 0.5 });
       k.box(-W2 + 1.47, W2 - 1.47, cD0 - 0.06, cD0 - 0.05, 1.005, 1.05, chromeC, { layer: 'metal', noAO: true });
-      for (let a = -W2 + 2.0; a <= W2 - 2.0; a += 0.75) SF.barStool(k, a, cD0 - 0.5, red, 0.74);
+      for (let a = -W2 + 2.0; a <= W2 - 2.0; a += 0.75) SF.barStool(k, a, cD0 - 0.5, red, 0.74, [0, 1]);
       SF.posTerminal(k, 0, cDm + 0.05, 1.05);
       u.counter = { a: 0, d: cDm }; u.staff = { a: 0, d: back - 1.2 };
       for (let a = -W2 + 2.2; a < W2 - 2.0; a += 2.2) if (Math.abs(a) > 0.7) FO.pieDome(k, a, cDm + 0.05, 1.05);
@@ -1288,7 +1300,7 @@ function furnishUnit(k, u) {
         k.tube([ba - sgn * 0.06, dd, 1.36], [ba - sgn * 0.13, dd, 1.36], 0.012, '#c9ccd0', { seg: 6, layer: 'metal' });
         k.tube([ba - sgn * 0.12, dd, 1.36], [ba - sgn * 0.12, dd, 1.56], 0.018, k.pick(['#1d1d1f', '#c8281e', '#f2c14e', '#2f6b3f']), { seg: 6, caps: true });
       }
-      for (let d = 2.0; d < back - 1.4; d += 1.1) stool(k, ba + sgn * 0.9, d, '#202020', 0.78);
+      for (let d = 2.0; d < back - 1.4; d += 1.1) stool(k, ba + sgn * 0.9, d, '#202020', 0.78, [-sgn, 0]);
       for (let d = 2.3; d < back - 1.5; d += 1.6) pendant(k, ba, d, '#ffb86b', 2.35, 6, null); // bare filament bulbs over the bar
       k.box(ba + sgn * 0.52, ba + sgn * 0.55, 1.5, back - 1.2, 0.9, 0.93, '#ffa040', { layer: 'glow', k: 1.4 }); // amber strip under the bar top
       for (const f of [0.3, 0.65]) k.light(ba + sgn * 0.75, D * f, 0.85, '#ffa040', 3, 3.5, 0);
@@ -2070,7 +2082,7 @@ function furnishUnit(k, u) {
       HF.kitchenRun(k, 2.0, aR - 0.92, back, HC);
       HF.fridge(k, aR - 0.92, aR - 0.02, back);
       HF.island(k, 3.4, 6.8, back - 2.85, back - 1.95);
-      for (const a of [3.9, 5.1, 6.3]) SF.barStool(k, a, back - 3.1, '#2a2b2e', 0.66);
+      for (const a of [3.9, 5.1, 6.3]) SF.barStool(k, a, back - 3.1, '#2a2b2e', 0.66, [0, 1]);
       for (const a of [4.1, 5.1, 6.1]) pendant(k, a, back - 2.4, '#ffe2b0', 2.75, 2.2, '#1d1d1f', 1.0);
       HF.herbPot(k, 6.3, back - 2.35, 0.92);
       // dining: the table on a rug under two pendants, the sideboard with a lamp, flowers and a picture over it
@@ -2885,6 +2897,11 @@ export class Units {
       u.meshes.push(m);
     }
     for (const o of k.cols) u.cols.push(this.statics.add({ ...o, building: true }));
+    // its seats (the ones the deferred stock added too), for as long as the room stands
+    if (k.seats && G.world && G.world.seats) {
+      for (let i = k.seatN || 0; i < k.seats.length; i++) G.world.seats.add(k.seats[i], u);
+      k.seatN = k.seats.length;
+    }
   }
   // the deferred shelf stock of the built units: up to budget ms a frame, the shop nearest the player first; a unit's
   // stock becomes meshes when it is all made (a big shop's packs and bottles take a few frames instead of one long one)
@@ -2923,6 +2940,7 @@ export class Units {
     return best;
   }
   drop(u) {
+    if (G.world && G.world.seats) G.world.seats.removeOwner(u);
     if (u.later) giveLayers(u.later.k.L);
     u.later = null;
     for (const o of u.cols || []) this.statics.removeNow(o);
@@ -3002,10 +3020,12 @@ export class Units {
     }
     {
       const s = u.patronQueue && u.patronQueue.shift();
-      if (s) {
+      // (not into the seat the player is sitting in)
+      const pl = G.player, sp = s && u.P(s.a, s.d);
+      if (s && !(pl && pl.seat && Math.hypot(pl.seat.x - sp[0], pl.seat.z - sp[1]) < 0.5)) {
         {
           const ped = G.peds.add(new Ped());
-          const [x, z] = u.P(s.a, s.d);
+          const [x, z] = sp;
           const heading = Math.atan2(u.F.ix, u.F.iz) + (s.h || 0);
           ped.pos.set(x, CURB_H, z);
           ped.heading = heading;

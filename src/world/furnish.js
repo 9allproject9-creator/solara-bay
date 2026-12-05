@@ -30,9 +30,12 @@ export function chair(k, a, d, face, col = '#5a4030') {
   const bc = P(-0.2, 0);
   k.obox(bc[0], bc[1], 0.77, [R[0], R[1], 0], [-F[0] * 0.17, -F[1] * 0.17, 0.985], 0.2, 0.085, 0.012, col);
   k.shadowRect(a - 0.2, a + 0.2, d - 0.2, d + 0.2, 0.12, 0.22);
+  if (k.seat) { const h = P(-0.04, 0); k.seat(h[0], h[1], sh + 0.018, F[0], F[1], 'chair'); }
 }
-// a bar stool (round padded seat on a chrome column with a foot ring)
-export function stool(k, a, d, seat = '#c0392b', h = 0.75) {
+// a bar stool (round padded seat on a chrome column with a foot ring); f: the way the sitter faces (local [da, dd]),
+// null = it turns (the sitter keeps the way they came)
+export function stool(k, a, d, seat = '#c0392b', h = 0.75, f = null) {
+  if (k.seat) k.seat(a, d, h + 0.08, f ? f[0] : null, f ? f[1] : null, 'stool');
   k.lathe(a, d, [[0.22, 0], [0.21, 0.02], [0.05, 0.035]], '#2a2b2e', { seg: 14 });
   k.cyl(a, d, 0.028, 0.03, h - 0.02, '#c9ccd0', { seg: 8, layer: 'metal', noAO: true });
   k.lathe(a, d, [[0.0, h - 0.01], [0.18, h - 0.01], [0.2, h + 0.03], [0.19, h + 0.075], [0.0, h + 0.085]], seat, { seg: 16, pat: 17, top: false });
@@ -100,6 +103,10 @@ export function booth(k, a, d, w, faceD, col = '#a02828') {
     k.tube([x, b1 + s * 0.01, 0.48], [x, b1 + s * 0.01, 1.08], sp * 0.46, col, { seg: 8, pat: 17, caps: true });
   }
   k.tube([a0, d - s * 0.3, 1.15], [a1, d - s * 0.3, 1.15], 0.085, col, { seg: 10, pat: 17, k: 0.9, caps: true });
+  if (k.seat) {
+    const ns = Math.max(1, Math.floor((w - 0.1) / 0.5)), ss = (w - 0.1) / ns;
+    for (let i = 0; i < ns; i++) k.seat(a0 + 0.05 + ss * (i + 0.5), d - s * 0.04, 0.44, 0, s, 'booth', { stand: 0.62 });
+  }
 }
 // a sofa: short wooden legs, frame, seat cushions with gaps, back cushions leaning back, arms with rolled tops.
 // faceD: +1 = the sitter faces +d, -1 = faces -d
@@ -116,6 +123,7 @@ export function sofa(k, a, d, w, faceD, col) {
     k.box(c0, c1, Math.min(f0, f1), Math.max(f0, f1), 0.3, 0.45, col, { pat: 16, k: 1.06, noAO: true });
     k.tube([c0, d + s * 0.4, 0.375], [c1, d + s * 0.4, 0.375], 0.075, col, { seg: 8, pat: 16, k: 1.0 });
     k.obox((c0 + c1) / 2, d - s * 0.26, 0.66, [1, 0, 0], [0, -s * 0.26, 0.966], (c1 - c0) / 2, 0.21, 0.08, col, { pat: 16, k: 0.98 });
+    if (k.seat) k.seat((c0 + c1) / 2, d - s * 0.04, 0.45, 0, s, 'sofa', { stand: 0.72 });
   }
   const bb0 = d - s * 0.42, bb1 = d - s * 0.3;
   k.box(a0, a1, Math.min(bb0, bb1), Math.max(bb0, bb1), 0.3, 0.84, col, { pat: 16, k: 0.86, noAO: true });

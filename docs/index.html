@@ -742,37 +742,37 @@ function planBlocks(seed = 20261126) {
   const shopAt = new Map(SHOPS.map((sh) => [`${sh.bx},${sh.bz}`, sh]));
   for (let bx = -N; bx < N; bx++) {
     for (let bz = -N; bz < N; bz++) {
-      const key = `${bx},${bz}`;
+      const key2 = `${bx},${bz}`;
       const district = blockDistrict(bx, bz);
       let type = BT.BUILD;
       const r = rnd();
-      if (shopAt.has(key)) type = BT.BUILD;
-      else if (PARK_BLOCKS.has(key)) type = BT.PARK;
-      else if (specialAt.has(key)) type = BT.BUILD;
+      if (shopAt.has(key2)) type = BT.BUILD;
+      else if (PARK_BLOCKS.has(key2)) type = BT.PARK;
+      else if (specialAt.has(key2)) type = BT.BUILD;
       else if (district === "downtown" && r < 0.1) type = BT.PLAZA;
       else if ((district === "midtown" || district === "outer") && r < 0.09) type = BT.PARKING;
       else if (district === "outer" && r > 0.95) type = BT.PARK;
       else if (district === "coast" && r < 0.07) type = BT.PARKING;
-      if (!shopAt.has(key) && !specialAt.has(key) && !PARK_BLOCKS.has(key)) {
-        if (GAS_BLOCKS.has(key)) type = BT.GAS;
-        else if (SITE_BLOCKS.has(key)) type = BT.SITE;
-        else if (STADIUM_BLOCKS.has(key)) type = BT.STADIUM;
-        else if (PORT_BLOCKS.has(key)) type = BT.PORT;
-        else if (TOWER_BLOCKS.has(key)) type = BT.TOWER;
+      if (!shopAt.has(key2) && !specialAt.has(key2) && !PARK_BLOCKS.has(key2)) {
+        if (GAS_BLOCKS.has(key2)) type = BT.GAS;
+        else if (SITE_BLOCKS.has(key2)) type = BT.SITE;
+        else if (STADIUM_BLOCKS.has(key2)) type = BT.STADIUM;
+        else if (PORT_BLOCKS.has(key2)) type = BT.PORT;
+        else if (TOWER_BLOCKS.has(key2)) type = BT.TOWER;
         else if (district === "outer" && type === BT.BUILD && r > 0.52 && r < 0.9) type = BT.HOUSES;
       }
       blocks.push({
         bx,
         bz,
-        key,
+        key: key2,
         district,
         type,
         cx: (bx + 0.5) * CELL,
         cz: (bz + 0.5) * CELL,
         seed: Math.floor(rnd() * 1e9),
-        special: specialAt.get(key) || null,
-        shop: shopAt.get(key) || null,
-        gas: type === BT.GAS ? { face: GAS_BLOCKS.get(key) } : null
+        special: specialAt.get(key2) || null,
+        shop: shopAt.get(key2) || null,
+        gas: type === BT.GAS ? { face: GAS_BLOCKS.get(key2) } : null
       });
     }
   }
@@ -780,13 +780,13 @@ function planBlocks(seed = 20261126) {
   const L4 = GRIDS[1];
   for (let bx = L4.i0; bx < L4.i1; bx++) {
     for (let bz = L4.j0; bz < L4.j1; bz++) {
-      const key = `${bx},${bz}`;
+      const key2 = `${bx},${bz}`;
       blocks.push({
         bx,
         bz,
-        key,
+        key: key2,
         district: "luna",
-        type: LUNA_PLAZA.has(key) ? BT.PLAZA : BT.BUILD,
+        type: LUNA_PLAZA.has(key2) ? BT.PLAZA : BT.BUILD,
         cx: (bx + 0.5) * CELL,
         cz: (bz + 0.5) * CELL,
         seed: Math.floor(rl() * 1e9),
@@ -827,12 +827,12 @@ var ATMO = {
 function addAtmo(shader) {
   for (const k in ATMO) shader.uniforms[k] = ATMO[k];
 }
-function atmoMat(mat, key = "atmo", patch = null) {
+function atmoMat(mat, key2 = "atmo", patch = null) {
   mat.onBeforeCompile = (sh, r) => {
     addAtmo(sh);
     if (patch) patch(sh, r);
   };
-  mat.customProgramCacheKey = () => key;
+  mat.customProgramCacheKey = () => key2;
   return mat;
 }
 THREE2.ShaderChunk.fog_pars_vertex = /* glsl */
@@ -1168,7 +1168,7 @@ function softGlints(sh) {
       #endif`);
 }
 function withLamps(mat, kd, ks) {
-  const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
+  const prev = mat.onBeforeCompile, key2 = mat.customProgramCacheKey;
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
     addAtmo(sh);
@@ -1186,7 +1186,7 @@ function withLamps(mat, kd, ks) {
           totalEmissiveRadiance += diffuseColor.rgb * lsL * ${kd.toFixed(3)} + lsL * lsUp * lsUp * ${ks.toFixed(3)};
         }`);
   };
-  mat.customProgramCacheKey = () => (key ? key() : "m") + "_L";
+  mat.customProgramCacheKey = () => (key2 ? key2() : "m") + "_L";
   return mat;
 }
 var NL_UNIT = 12;
@@ -1394,6 +1394,7 @@ var CONTROLS = [
   [["Space"], "점프 (주먹 싸움 중엔 피하기) · 핸드브레이크 · 컷신 대사 넘기기"],
   [["F"], "차량 타기 / 내리기 (빼앗기)"],
   [["E"], "가게 메뉴 · 엘리베이터(스카이 타워 · 화물선) · 시체 주머니 뒤지기"],
+  [["C"], "앉기 / 일어나기 (벤치 · 정류장 · 가게 의자 · 스툴 · 소파 · 부스 · 이발 의자 · 레이싱 게임 · 침대)"],
   [["우클릭"], "가게 직원에게 총 겨누면 강도 · 행인은 손들고 도망"],
   [["마우스"], "시점 · 좌클릭 공격 · 우클릭 조준 (주먹일 땐 막기)"],
   [["우클릭", "Space"], "주먹 싸움: 우클릭 누르고 막기 · Space 피하기 (A·D로 방향) · 맞기 직전에 막거나 피하면 좌클릭 반격"],
@@ -2136,7 +2137,7 @@ var Atmosphere = class {
     if (!this.timeFrozen) this.hour = (this.hour + dt * this.timeSpeed) % 24;
     const tw = WEATHERS[this.weatherId];
     const k = force ? 1 : 1 - Math.exp(-dt * 0.25);
-    for (const key of ["cloud", "fog", "sun", "rain", "wet", "storm", "dark"]) this.w[key] += (tw[key] - this.w[key]) * k;
+    for (const key2 of ["cloud", "fog", "sun", "rain", "wet", "storm", "dark"]) this.w[key2] += (tw[key2] - this.w[key2]) * k;
     if (G.mode === "play" && !force) {
       this.nextWeatherChange -= dt;
       if (this.nextWeatherChange <= 0) {
@@ -4623,15 +4624,15 @@ function buildBuildings(scene, blocks, world) {
   const CH = 4, DCH = 2;
   const accs = /* @__PURE__ */ new Map();
   const getAcc = (bx, bz) => {
-    const key = `${Math.floor(bx / CH)},${Math.floor(bz / CH)}`;
-    if (!accs.has(key)) accs.set(key, new GeoAcc());
-    return accs.get(key);
+    const key2 = `${Math.floor(bx / CH)},${Math.floor(bz / CH)}`;
+    if (!accs.has(key2)) accs.set(key2, new GeoAcc());
+    return accs.get(key2);
   };
   const dets = /* @__PURE__ */ new Map(), dglows = /* @__PURE__ */ new Map(), dneons = /* @__PURE__ */ new Map(), dfars = /* @__PURE__ */ new Map();
   const getDet = (bx, bz, kind = 0) => {
-    const key = `${Math.floor(bx / DCH)},${Math.floor(bz / DCH)}`, m = kind === 1 ? dglows : kind === 2 ? dneons : kind === 3 ? dfars : dets;
-    if (!m.has(key)) m.set(key, new DetAcc());
-    return m.get(key);
+    const key2 = `${Math.floor(bx / DCH)},${Math.floor(bz / DCH)}`, m = kind === 1 ? dglows : kind === 2 ? dneons : kind === 3 ? dfars : dets;
+    if (!m.has(key2)) m.set(key2, new DetAcc());
+    return m.get(key2);
   };
   const list = [];
   const signs = [];
@@ -5588,8 +5589,8 @@ function signTint(i) {
   return ["box", i === 32 ? "#f6f4ee" : i === 33 ? "#1d4f9c" : BOX[(i * 5 + 3) % BOX.length][0]];
 }
 var GLOW = { neon: [1.8, 0.33], box: [0.85, 0.35], letters: [0.16, 0] };
-function signMaterial(map, key = "sign") {
-  return atmoMat(new THREE8.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0 }), key, (sh) => {
+function signMaterial(map, key2 = "sign") {
+  return atmoMat(new THREE8.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0 }), key2, (sh) => {
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aGlow;\nvarying vec2 vGlow;\nvarying vec3 vSgWP;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvGlow = aGlow;\nvSgWP = (modelMatrix * vec4(transformed, 1.0)).xyz;");
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uNight;\nvarying vec2 vGlow;\nvarying vec3 vSgWP;\n" + GLSL_LAMPS).replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
         totalEmissiveRadiance += diffuseColor.rgb * (vGlow.x * mix(vGlow.y, 1.0, smoothstep(0.05, 0.5, uNight)) + min(streetLight(vSgWP), vec3(1.2)) * 0.25);`);
@@ -7310,8 +7311,8 @@ function capFan(r, segs, dy, part2, bone) {
 }
 var VARIANTS = /* @__PURE__ */ new Map();
 function buildVariant(v) {
-  const key = JSON.stringify(v);
-  if (VARIANTS.has(key)) return VARIANTS.get(key);
+  const key2 = JSON.stringify(v);
+  if (VARIANTS.has(key2)) return VARIANTS.get(key2);
   const f = v.sex === "f";
   const { bones, list } = createBones(v);
   bones.hips.updateMatrixWorld(true);
@@ -7554,7 +7555,7 @@ function buildVariant(v) {
   geo.computeBoundingSphere();
   const inverses = list.map((b) => b.matrixWorld.clone().invert());
   const res = { geo, inverses, hipsY: bones.hips.position.y };
-  VARIANTS.set(key, res);
+  VARIANTS.set(key2, res);
   return res;
 }
 function humanMaterial(pal) {
@@ -8879,12 +8880,14 @@ var Humanoid = class {
       const w = s.sitW;
       uaLx = lerp(uaLx, -0.42, w);
       uaRx = lerp(uaRx, -0.42, w);
-      faLx = lerp(faLx, -1.05, w);
-      faRx = lerp(faRx, -1.05, w);
+      faLx = lerp(faLx, -0.8, w);
+      faRx = lerp(faRx, -0.8, w);
+      uaLy = lerp(uaLy, -0.5, w);
+      uaRy = lerp(uaRy, 0.5, w);
       uaLz = lerp(uaLz, 0.1, w);
       uaRz = lerp(uaRz, -0.1, w);
       spineX = lerp(spineX, -0.06, w);
-      headX = lerp(headX, 0.05, w);
+      headX = lerp(headX, 0.35, w);
       if (Pm.chair) {
         knL = lerp(knL, 1.5, w);
         knR = lerp(knR, 1.42, w);
@@ -8892,6 +8895,47 @@ var Humanoid = class {
         ftR = lerp(ftR, 0, w);
         thLz = lerp(thLz, 0.1, w);
         thRz = lerp(thRz, -0.1, w);
+      }
+    }
+    if (s.sitW > 0.01 && Pm.seat) {
+      const w = s.sitW;
+      switch (Pm.seat) {
+        case "stool":
+          thL = lerp(thL, -1.22, w);
+          thR = lerp(thR, -1.12, w);
+          knL = lerp(knL, 1.9, w);
+          knR = lerp(knR, 1.62, w);
+          ftL = lerp(ftL, 0.38, w);
+          ftR = lerp(ftR, 0.3, w);
+          thLz = lerp(thLz, 0.14, w);
+          thRz = lerp(thRz, -0.14, w);
+          break;
+        case "sofa":
+        case "booth":
+          spineX = lerp(spineX, -0.2, w);
+          headX = lerp(headX, 0.5, w);
+          uaLz = lerp(uaLz, 0.2, w);
+          uaRz = lerp(uaRz, -0.2, w);
+          thLz = lerp(thLz, 0.16, w);
+          thRz = lerp(thRz, -0.16, w);
+          break;
+        case "barber":
+          spineX = lerp(spineX, -0.3, w);
+          headX = lerp(headX, 0.55, w);
+          uaLx = lerp(uaLx, -0.32, w);
+          uaRx = lerp(uaRx, -0.32, w);
+          faLx = lerp(faLx, -0.75, w);
+          faRx = lerp(faRx, -0.75, w);
+          uaLz = lerp(uaLz, 0.34, w);
+          uaRz = lerp(uaRz, -0.34, w);
+          knL = lerp(knL, 1.15, w);
+          knR = lerp(knR, 1.1, w);
+          break;
+        case "bed":
+          knL = lerp(knL, 1.62, w);
+          knR = lerp(knR, 1.55, w);
+          spineX = lerp(spineX, 0.04, w);
+          break;
       }
     }
     if (Pm.pose) s.poseName = Pm.pose;
@@ -11215,9 +11259,9 @@ var Speech = class {
     if (d > (opts.range || 38)) return 0;
     if (now < this.speakingUntil && pr <= this.curPr) return 0;
     if (now - this.last < 700 && pr < 3) return 0;
-    const key = (spk.id || "") + cat;
-    if ((this.cool.get(key) || 0) > now) return 0;
-    this.cool.set(key, now + (opts.cooldown || 7e3));
+    const key2 = (spk.id || "") + cat;
+    if ((this.cool.get(key2) || 0) > now) return 0;
+    this.cool.set(key2, now + (opts.cooldown || 7e3));
     const line = opts.line || this.pickLine(cat, spk.gender);
     this.last = now;
     this.curPr = pr;
@@ -16293,7 +16337,8 @@ function iceChest(k, a, d, w = 1.5, dep = 0.72) {
   k.box(a - 0.01, a1 - 0.04, d0 + 0.04, d1 - 0.04, 0.835, 0.84, "#ffffff", { layer: "glass", noAO: true });
   k.light(a, d, 1.2, "#e8f4ff", 0.8, 1.8, 0);
 }
-function barStool(k, a, d, seat = "#2a2b2e", h = 0.76) {
+function barStool(k, a, d, seat = "#2a2b2e", h = 0.76, f = null) {
+  if (k.seat) k.seat(a, d, h + 0.06, f ? f[0] : null, f ? f[1] : null, "stool", { stand: 0.5 });
   k.cyl(a, d, 0.2, 0, 0.025, "#3a3c40", { seg: 14, aoK: 0.7 });
   k.cyl(a, d, 0.025, 0.025, h - 0.03, "#c9ccd0", { seg: 8, layer: "metal", noAO: true });
   k.lathe(a, d, [[0, h - 0.03], [0.17, h - 0.03], [0.19, h], [0.185, h + 0.05], [0, h + 0.06]], seat, { seg: 14, pat: 17, top: false });
@@ -16307,7 +16352,7 @@ function windowBar(k, a0, a1, top = "#d8c8a8") {
   for (const e of [a0 + 0.03, a1 - 0.07]) k.box(e, e + 0.04, 0.38, 0.76, 0, 1.02, "#2a2b2e", { aoK: 0.6 });
   for (let a = a0 + 0.6; a < a1 - 0.3; a += 1.2) k.box(a - 0.015, a + 0.015, 0.36, 0.5, 0.86, 1.02, "#2a2b2e", { noAO: true });
   const n = Math.max(1, Math.floor((a1 - a0 - 0.2) / 0.62)), sp = (a1 - a0) / n;
-  for (let i = 0; i < n; i++) barStool(k, a0 + sp * (i + 0.5), 1.12, "#3a3c40", 0.74);
+  for (let i = 0; i < n; i++) barStool(k, a0 + sp * (i + 0.5), 1.12, "#3a3c40", 0.74, [0, -1]);
 }
 function noodleStation(k, wallA, d, s) {
   const A = (x) => wallA - s * x;
@@ -16433,8 +16478,13 @@ function chair(k, a, d, face, col = "#5a4030") {
   const bc = P3(-0.2, 0);
   k.obox(bc[0], bc[1], 0.77, [R2[0], R2[1], 0], [-F[0] * 0.17, -F[1] * 0.17, 0.985], 0.2, 0.085, 0.012, col);
   k.shadowRect(a - 0.2, a + 0.2, d - 0.2, d + 0.2, 0.12, 0.22);
+  if (k.seat) {
+    const h = P3(-0.04, 0);
+    k.seat(h[0], h[1], sh + 0.018, F[0], F[1], "chair");
+  }
 }
-function stool(k, a, d, seat = "#c0392b", h = 0.75) {
+function stool(k, a, d, seat = "#c0392b", h = 0.75, f = null) {
+  if (k.seat) k.seat(a, d, h + 0.08, f ? f[0] : null, f ? f[1] : null, "stool");
   k.lathe(a, d, [[0.22, 0], [0.21, 0.02], [0.05, 0.035]], "#2a2b2e", { seg: 14 });
   k.cyl(a, d, 0.028, 0.03, h - 0.02, "#c9ccd0", { seg: 8, layer: "metal", noAO: true });
   k.lathe(a, d, [[0, h - 0.01], [0.18, h - 0.01], [0.2, h + 0.03], [0.19, h + 0.075], [0, h + 0.085]], seat, { seg: 16, pat: 17, top: false });
@@ -16494,6 +16544,10 @@ function booth(k, a, d, w, faceD, col = "#a02828") {
     k.tube([x, b1 + s * 0.01, 0.48], [x, b1 + s * 0.01, 1.08], sp * 0.46, col, { seg: 8, pat: 17, caps: true });
   }
   k.tube([a0, d - s * 0.3, 1.15], [a1, d - s * 0.3, 1.15], 0.085, col, { seg: 10, pat: 17, k: 0.9, caps: true });
+  if (k.seat) {
+    const ns = Math.max(1, Math.floor((w - 0.1) / 0.5)), ss = (w - 0.1) / ns;
+    for (let i = 0; i < ns; i++) k.seat(a0 + 0.05 + ss * (i + 0.5), d - s * 0.04, 0.44, 0, s, "booth", { stand: 0.62 });
+  }
 }
 function sofa(k, a, d, w, faceD, col) {
   const s = faceD, a0 = a - w / 2, a1 = a + w / 2, n = w > 1.7 ? 3 : w > 1.05 ? 2 : 1;
@@ -16508,6 +16562,7 @@ function sofa(k, a, d, w, faceD, col) {
     k.box(c0, c1, Math.min(f0, f12), Math.max(f0, f12), 0.3, 0.45, col, { pat: 16, k: 1.06, noAO: true });
     k.tube([c0, d + s * 0.4, 0.375], [c1, d + s * 0.4, 0.375], 0.075, col, { seg: 8, pat: 16, k: 1 });
     k.obox((c0 + c1) / 2, d - s * 0.26, 0.66, [1, 0, 0], [0, -s * 0.26, 0.966], (c1 - c0) / 2, 0.21, 0.08, col, { pat: 16, k: 0.98 });
+    if (k.seat) k.seat((c0 + c1) / 2, d - s * 0.04, 0.45, 0, s, "sofa", { stand: 0.72 });
   }
   const bb0 = d - s * 0.42, bb1 = d - s * 0.3;
   k.box(a0, a1, Math.min(bb0, bb1), Math.max(bb0, bb1), 0.3, 0.84, col, { pat: 16, k: 0.86, noAO: true });
@@ -16779,6 +16834,7 @@ function barberChair(k, a, d, s = 1, col = "#7a1f2c") {
   k.tube([a, d - s * 0.33, 1.19], [a, d - s * 0.35, 1.22], 0.012, CHROME, { seg: 5, layer: "metal" });
   k.tube([a, d + s * 0.24, 0.45], [a, d + s * 0.4, 0.18], 0.015, CHROME, { seg: 5, layer: "metal" });
   fb(k, a, d, s, -0.18, 0.18, 0.36, 0.5, 0.15, 0.18, CHROME, { layer: "metal", noAO: true });
+  if (k.seat) k.seat(a, d - s * 0.06, 0.56, 0, s, "barber", { stand: 0.78 });
 }
 function barberStation(k, a, w = 1.5) {
   const back = k.u.ud - 0.12;
@@ -16940,6 +16996,10 @@ function tattooStation(k, a, d, s = 1) {
   }
   k.cyl(sa, sz, 0.025, 0.06, 0.5, CHROME, { seg: 6, layer: "metal", noAO: true });
   k.cyl(sa, sz, 0.18, 0.5, 0.58, BLACK, { seg: 14, pat: 17 });
+  if (k.seat) {
+    k.seat(sa, sz, 0.58, -1, 0, "stool", { stand: 0.5 });
+    k.seat(a - 0.14, d - s * 0.3, 0.66, -1, 0, "stool", { stand: 0.5 });
+  }
   const ta = a - 0.7, tz = d + s * 0.2;
   k.lathe(ta, tz, [[0.2, 0], [0.04, 0.04]], "#2a2b2e", { seg: 5 });
   k.cyl(ta, tz, 0.018, 0.04, 0.9, CHROME, { seg: 6, layer: "metal", noAO: true });
@@ -17027,6 +17087,7 @@ function seatRow(k, a0, a1, d, s = -1, col = "#2e3d5e") {
     const x = a0 + sp * (i + 0.5);
     k.box(x - 0.24, x + 0.24, d - 0.22, d + 0.22, 0.38, 0.45, col, { pat: 16, noAO: true });
     k.obox(x, d - s * 0.24, 0.66, [1, 0, 0], [0, -s * 0.2, 0.98], 0.24, 0.2, 0.025, col, { pat: 16 });
+    if (k.seat) k.seat(x, d - s * 0.03, 0.45, 0, s, "chair", { stand: 0.6 });
   }
   k.shadowRect(a0, a1, d - 0.22, d + 0.22, 0.14, 0.25);
 }
@@ -17796,6 +17857,10 @@ function racer(k, a, d, f, i) {
   R2.light(0, -0.1, 1.15, "#ff9a5a", 1.3, 2.4, 0);
   R2.col(-0.45, 0.45, -0.88, 0.95, 1.84);
   R2.shadow(-0.45, 0.45, -0.88, 0.95, 0.12, 0.4);
+  if (k.seat) {
+    const [ha, hd] = R2.P(0, 0.56), fv = R2.v(0, -1, 0);
+    k.seat(ha, hd, 0.5, fv[0], fv[1], "racer", { stand: -0.95 });
+  }
 }
 function danceMachine(k, a, d, f) {
   const R2 = rf(k, a, d, f);
@@ -17956,6 +18021,10 @@ function planterIsland(k, a, d0, d1, stone = "#8a8478") {
     for (let j = 0; j < 4; j++) k.box(ba - 0.2 + j * 0.105, ba - 0.2 + j * 0.105 + 0.085, d0 + 0.15, d1 - 0.15, 0.42, 0.46, "#b98a5a", { pat: 2, sc: 0.5, noAO: true });
     for (const d of [d0 + 0.35, d1 - 0.35]) k.box(ba - 0.19, ba + 0.19, d - 0.03, d + 0.03, 0, 0.42, "#2a2b2e");
     k.colBox(ba - 0.22, ba + 0.22, d0 + 0.15, d1 - 0.15, 0.5);
+    if (k.seat) {
+      const ns = Math.max(1, Math.floor((d1 - d0 - 0.4) / 0.6)), ss = (d1 - d0 - 0.3) / ns;
+      for (let i = 0; i < ns; i++) k.seat(ba - s * 0.04, d0 + 0.15 + ss * (i + 0.5), 0.46, s, 0, "bench", { stand: 0.6 });
+    }
   }
 }
 function luggageCart(k, a, d) {
@@ -18349,6 +18418,7 @@ function bed(k, a, dHead, w = 1.8, L4 = 2.15, duvet = "#e9e4da", accent = "#3a4a
     k.obox(pa, d1 - 0.43, 0.68, [1, 0, 0], [0, 0.45, 0.893], pw / 2 - 0.11, 0.13, 0.06, i ? accent : "#d9cfc0", { pat: 16, sc: 0.4 });
   }
   k.shadowRect(a0, a1, d0, d1, 0.18, 0.35);
+  if (k.seat) for (let i = 0; i < n; i++) k.seat(n > 1 ? a + (i - 0.5) * w * 0.45 : a, d0 + 0.24, 0.6, 0, -1, "bed", { stand: 0.62 });
 }
 function nightstand(k, a, d, col = "#6b4a33") {
   k.box(a - 0.25, a + 0.25, d - 0.21, d + 0.21, 0.06, 0.56, col, { col: true, pat: 2, sc: 0.6 });
@@ -18561,6 +18631,10 @@ function officeChair(k, a, d, f, col = "#2a2b2e") {
     const p = P3(s * 0.25, 0), q = P3(s * 0.25, 0.12);
     k.tube([p[0], p[1], 0.48], [p[0], p[1], 0.66], 0.012, BLACK4, { seg: 5 });
     k.tube([p[0], p[1], 0.67], [q[0], q[1], 0.67], 0.022, BLACK4, { seg: 6, caps: true });
+  }
+  if (k.seat) {
+    const h = P3(0, -0.04);
+    k.seat(h[0], h[1], 0.51, fa, fd, "chair", { stand: 0.5 });
   }
 }
 function workDesk(k, wall, p0, p1, W23, back) {
@@ -19123,6 +19197,21 @@ var Kit = class {
   P(a, d) {
     const F = this.u.F;
     return [F.ox + F.rx * a + F.ix * d, F.oz + F.rz * a + F.iz * d];
+  }
+  // a place to sit (world/seats.js, C in game): the hips at local (a, d), the seat sh above the floor, the sitter
+  // facing local [fa, fd] (null: a stool that turns, the sitter keeps the way they came); stand = how far in front of
+  // the seat they get up to
+  seat(a, d, sh, fa, fd, kind = "chair", ext = null) {
+    const [x, z] = this.P(a, d);
+    let h = null;
+    if (fa !== null && fa !== void 0) {
+      const v = this.V(fa, fd, 0);
+      h = Math.atan2(v[0], v[2]);
+    }
+    const s = { x, z, y: CURB_H, sh, h, kind, stand: 0.55 };
+    if (ext) Object.assign(s, ext);
+    (this.seats || (this.seats = [])).push(s);
+    return s;
   }
   box(a0, a1, d0, d1, y0, y1, color, opt = {}) {
     const r = unitAABB(this.u, Math.min(a0, a1), Math.max(a0, a1), Math.min(d0, d1), Math.max(d0, d1));
@@ -20050,7 +20139,7 @@ function furnishUnit(k, u) {
       k.box(-W23 + 0.12, W23 - 0.12, back - 0.015, back, 0.1, 0.9, red, { noAO: true });
       shopCounter(k, -W23 + 1.5, W23 - 1.5, cD0, cD1, { h: 1.05, body: red, top: "#e8e4dc", band: chromeC, topPat: 12, topSc: 0.5 });
       k.box(-W23 + 1.47, W23 - 1.47, cD0 - 0.06, cD0 - 0.05, 1.005, 1.05, chromeC, { layer: "metal", noAO: true });
-      for (let a = -W23 + 2; a <= W23 - 2; a += 0.75) barStool(k, a, cD0 - 0.5, red, 0.74);
+      for (let a = -W23 + 2; a <= W23 - 2; a += 0.75) barStool(k, a, cD0 - 0.5, red, 0.74, [0, 1]);
       posTerminal(k, 0, cDm + 0.05, 1.05);
       u.counter = { a: 0, d: cDm };
       u.staff = { a: 0, d: back - 1.2 };
@@ -20180,7 +20269,7 @@ function furnishUnit(k, u) {
         k.tube([ba - sgn * 0.06, dd, 1.36], [ba - sgn * 0.13, dd, 1.36], 0.012, "#c9ccd0", { seg: 6, layer: "metal" });
         k.tube([ba - sgn * 0.12, dd, 1.36], [ba - sgn * 0.12, dd, 1.56], 0.018, k.pick(["#1d1d1f", "#c8281e", "#f2c14e", "#2f6b3f"]), { seg: 6, caps: true });
       }
-      for (let d = 2; d < back - 1.4; d += 1.1) stool(k, ba + sgn * 0.9, d, "#202020", 0.78);
+      for (let d = 2; d < back - 1.4; d += 1.1) stool(k, ba + sgn * 0.9, d, "#202020", 0.78, [-sgn, 0]);
       for (let d = 2.3; d < back - 1.5; d += 1.6) pendant(k, ba, d, "#ffb86b", 2.35, 6, null);
       k.box(ba + sgn * 0.52, ba + sgn * 0.55, 1.5, back - 1.2, 0.9, 0.93, "#ffa040", { layer: "glow", k: 1.4 });
       for (const f of [0.3, 0.65]) k.light(ba + sgn * 0.75, D2 * f, 0.85, "#ffa040", 3, 3.5, 0);
@@ -20975,7 +21064,7 @@ function furnishUnit(k, u) {
       kitchenRun(k, 2, aR - 0.92, back, HC);
       fridge(k, aR - 0.92, aR - 0.02, back);
       island(k, 3.4, 6.8, back - 2.85, back - 1.95);
-      for (const a of [3.9, 5.1, 6.3]) barStool(k, a, back - 3.1, "#2a2b2e", 0.66);
+      for (const a of [3.9, 5.1, 6.3]) barStool(k, a, back - 3.1, "#2a2b2e", 0.66, [0, 1]);
       for (const a of [4.1, 5.1, 6.1]) pendant(k, a, back - 2.4, "#ffe2b0", 2.75, 2.2, "#1d1d1f", 1);
       herbPot(k, 6.3, back - 2.35, 0.92);
       rug(k, 3.3, 7.7, 3.4, 6.6, "#c9b8a0");
@@ -21651,9 +21740,9 @@ var Units = class {
   buildStatic(scene) {
     const entries = [], entryOf = /* @__PURE__ */ new Map();
     for (const u of this.units) {
-      const key = u.kind + "|" + u.name;
-      if (!entryOf.has(key)) {
-        entryOf.set(key, entries.length);
+      const key2 = u.kind + "|" + u.name;
+      if (!entryOf.has(key2)) {
+        entryOf.set(key2, entries.length);
         entries.push({ kind: u.kind, name: u.name });
       }
     }
@@ -21805,6 +21894,10 @@ var Units = class {
       u.meshes.push(m);
     }
     for (const o of k.cols) u.cols.push(this.statics.add({ ...o, building: true }));
+    if (k.seats && G.world && G.world.seats) {
+      for (let i = k.seatN || 0; i < k.seats.length; i++) G.world.seats.add(k.seats[i], u);
+      k.seatN = k.seats.length;
+    }
   }
   // the deferred shelf stock of the built units: up to budget ms a frame, the shop nearest the player first; a unit's
   // stock becomes meshes when it is all made (a big shop's packs and bottles take a few frames instead of one long one)
@@ -21861,6 +21954,7 @@ var Units = class {
     return best;
   }
   drop(u) {
+    if (G.world && G.world.seats) G.world.seats.removeOwner(u);
     if (u.later) giveLayers(u.later.k.L);
     u.later = null;
     for (const o of u.cols || []) this.statics.removeNow(o);
@@ -21958,10 +22052,11 @@ var Units = class {
     }
     {
       const s = u.patronQueue && u.patronQueue.shift();
-      if (s) {
+      const pl = G.player, sp = s && u.P(s.a, s.d);
+      if (s && !(pl && pl.seat && Math.hypot(pl.seat.x - sp[0], pl.seat.z - sp[1]) < 0.5)) {
         {
           const ped = G.peds.add(new Ped());
-          const [x, z] = u.P(s.a, s.d);
+          const [x, z] = sp;
           const heading = Math.atan2(u.F.ix, u.F.iz) + (s.h || 0);
           ped.pos.set(x, CURB_H, z);
           ped.heading = heading;
@@ -22614,8 +22709,8 @@ function binGeo() {
     colorize(new THREE17.CylinderGeometry(0.3, 0.3, 0.06, 10).translate(0, 0.92, 0), "#22442b")
   ]);
 }
-function swayMat(base, key, strength, minY) {
-  return atmoMat(base, key, (sh) => {
+function swayMat(base, key2, strength, minY) {
+  return atmoMat(base, key2, (sh) => {
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform float uWind;").replace("#include <begin_vertex>", `#include <begin_vertex>
         {
           #ifdef USE_INSTANCING
@@ -23239,12 +23334,12 @@ async function loadPropModels(onProgress) {
   const out = {};
   const keys = Object.keys(PROP_SPEC);
   let done = 0;
-  await Promise.all(keys.map(async (key) => {
-    const spec = PROP_SPEC[key];
+  await Promise.all(keys.map(async (key2) => {
+    const spec = PROP_SPEC[key2];
     for (const base of BASES2) {
       try {
         const gltf = await loader.parseAsync(await fetchBinary(base + spec.file), base);
-        out[key] = prepare(gltf.scene, spec);
+        out[key2] = prepare(gltf.scene, spec);
         break;
       } catch (e) {
       }
@@ -24677,13 +24772,13 @@ var CONT = ["#b8312f", "#2a6db0", "#e0a526", "#2f8f4e", "#d6d6d0", "#7a3f8c", "#
 var CL = 12.19;
 var CW = 2.44;
 var CHT = 2.59;
-function nightGlowMat(key) {
-  return atmoMat(new THREE22.MeshBasicMaterial({ vertexColors: true }), key, (sh) => {
+function nightGlowMat(key2) {
+  return atmoMat(new THREE22.MeshBasicMaterial({ vertexColors: true }), key2, (sh) => {
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uNight;").replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= 0.16 + 1.75 * uNight;");
   });
 }
-function bobMat(key, rough = 0.45) {
-  return atmoMat(new THREE22.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: 0.15 }), key, (sh) => {
+function bobMat(key2, rough = 0.45) {
+  return atmoMat(new THREE22.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: 0.15 }), key2, (sh) => {
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;").replace("#include <begin_vertex>", `#include <begin_vertex>
         #ifdef USE_INSTANCING
           float bph = instanceMatrix[3][0] * 0.37 + instanceMatrix[3][2] * 0.23;
@@ -25269,6 +25364,10 @@ var Harbor = class {
       const ba = a + Math.PI / 8, bx = x + Math.cos(ba) * 11.5, bz = z + Math.sin(ba) * 11.5;
       S.box(bx - 0.9, yd + 0.42, bz - 0.9, bx + 0.9, yd + 0.5, bz + 0.9, "#8a6a4c");
       S.box(bx - 0.08, yd, bz - 0.08, bx + 0.08, yd + 0.42, bz + 0.08, "#3a3d42");
+      for (const out of [1, -1]) {
+        const c0 = Math.cos(ba), s0 = Math.sin(ba), ax = Math.abs(c0) > Math.abs(s0), ox = (ax ? Math.sign(c0) : 0) * out, oz = (ax ? 0 : Math.sign(s0)) * out, h = Math.atan2(ox, oz);
+        for (const t of [-0.45, 0.45]) (this.seatList || (this.seatList = [])).push({ x: bx + ox * 0.6 - oz * t, z: bz + oz * 0.6 + ox * t, y: yd, sh: 0.5, h, kind: "bench", stand: 0.6 });
+      }
     }
     this.towerLights = new THREE22.Mesh(new THREE22.SphereGeometry(0.7, 8, 6), new THREE22.MeshBasicMaterial({ color: 16719904 }));
     this.towerLights.position.set(x, yd + 95.6, z);
@@ -26064,6 +26163,7 @@ var StreetDetail = class {
     this.statics = statics;
     this.chunks = /* @__PURE__ */ new Map();
     this.shelters = [];
+    this.seatList = [];
     const rnd = mulberry32(8181);
     this.atlas = nameAtlas();
     const shelterSides = /* @__PURE__ */ new Set();
@@ -26180,6 +26280,10 @@ var StreetDetail = class {
     this.fbox(c.GL, F, a0 - w - 0.02, a0 - w + 0.02, oB, oF - 0.3, y0 + 0.2, y0 + 2.35, "#bcd6e2");
     this.fbox(c.M, F, a0 - w + 0.3, a0 + w - 1.6, oB + 0.15, oB + 0.6, y0 + 0.44, y0 + 0.5, "#8d949b");
     for (const a of [a0 - w + 0.5, a0 + w - 1.8]) this.fbox(c.M, F, a - 0.04, a + 0.04, oB + 0.3, oB + 0.4, y0, y0 + 0.44, post);
+    for (let i = 0; i < 4; i++) {
+      const [sx2, sz2] = F.P(a0 - 0.65 + (i - 1.5) * 0.6, oB + 0.36);
+      this.seatList.push({ x: sx2, z: sz2, y: y0, sh: 0.5, h: Math.atan2(F.nx, F.nz), kind: "bench", ped: i % 2 === 0, stand: 0.6, shelter: this.shelters[this.shelters.length - 1] });
+    }
     const aA = a0 + w - 0.05;
     this.fbox(c.M, F, aA - 0.08, aA + 0.08, oB + 0.05, oF - 0.15, y0 + 0.15, y0 + 2.3, "#2b2e33");
     const [xa, za] = F.P(aA + 0.085, oB + 0.15), [xb, zb] = F.P(aA + 0.085, oF - 0.25);
@@ -26306,13 +26410,13 @@ var StreetDetail = class {
       for (const sz of [1, -1]) {
         const z = b.cz + sz * 41.6;
         if (Math.abs(z) > PROM - 12) continue;
-        const key = z.toFixed(1);
-        if (!rows.has(key)) rows.set(key, []);
-        for (const a of [-36, -12, 12, 36]) rows.get(key).push(b.cx + a);
+        const key2 = z.toFixed(1);
+        if (!rows.has(key2)) rows.set(key2, []);
+        for (const a of [-36, -12, 12, 36]) rows.get(key2).push(b.cx + a);
       }
     }
-    for (const [key, xs] of rows) {
-      const z = parseFloat(key);
+    for (const [key2, xs] of rows) {
+      const z = parseFloat(key2);
       xs.sort((a, b) => a - b);
       const top = 8.6, armH = 8.3;
       for (let k = 0; k < xs.length; k++) {
@@ -26492,12 +26596,116 @@ var StreetDetail = class {
   }
 };
 
+// src/world/seats.js
+var CELL2 = 8;
+var key = (cx, cz) => cx * 65536 + cz;
+var Seats = class {
+  constructor() {
+    this.grid = /* @__PURE__ */ new Map();
+    this.owned = /* @__PURE__ */ new Map();
+    this.count = 0;
+  }
+  add(s, owner = null) {
+    s.taken = s.taken || null;
+    s.owner = owner;
+    if (s.sh === void 0) s.sh = 0.45;
+    const k = key(Math.floor(s.x / CELL2), Math.floor(s.z / CELL2));
+    let c = this.grid.get(k);
+    if (!c) {
+      c = [];
+      this.grid.set(k, c);
+    }
+    c.push(s);
+    s.cell = c;
+    if (owner) {
+      let l = this.owned.get(owner);
+      if (!l) {
+        l = [];
+        this.owned.set(owner, l);
+      }
+      l.push(s);
+    }
+    this.count++;
+    return s;
+  }
+  // seats along a straight bench: n of them, `gap` apart, centred on (x, z), facing h
+  row(x, z, y, h, n, gap, opt = {}, owner = null) {
+    const rx = Math.cos(h), rz = -Math.sin(h), out = [];
+    for (let i = 0; i < n; i++) {
+      const o = (i - (n - 1) / 2) * gap;
+      out.push(this.add({ x: x + rx * o, z: z + rz * o, y, h, ...opt }, owner));
+    }
+    return out;
+  }
+  remove(s) {
+    const c = s.cell;
+    if (c) {
+      const i = c.indexOf(s);
+      if (i >= 0) c.splice(i, 1);
+    }
+    s.cell = null;
+    s.dead = true;
+    this.count--;
+  }
+  // every seat a room (or anything else) registered: gone with it; whoever sits there gets up
+  removeOwner(owner) {
+    const l = this.owned.get(owner);
+    if (!l) return;
+    for (const s of l) {
+      if (s.taken && s.taken.onSeatGone) s.taken.onSeatGone(s);
+      this.remove(s);
+    }
+    this.owned.delete(owner);
+  }
+  // is anyone on it (a pedestrian sitting there without a claim counts too: shop patrons)
+  free(s, who = null) {
+    if (s.dead) return false;
+    if (s.taken && s.taken !== who) return false;
+    if (s.link && s.link.taken && s.link.taken !== who) return false;
+    if (G.peds) {
+      for (const p of G.peds.list) {
+        if (p.dead || p === who) continue;
+        const dx = p.pos.x - s.x, dz = p.pos.z - s.z;
+        if (dx * dx + dz * dz < 0.42 * 0.42 && Math.abs(p.pos.y - s.y) < 1.2) return false;
+      }
+    }
+    return true;
+  }
+  // the best free seat for someone at (x, y, z) facing h: near, and preferably in front of them
+  near(x, y, z, r, opt = {}) {
+    let best = null, bs = Infinity;
+    const c0 = Math.floor((x - r) / CELL2), c1 = Math.floor((x + r) / CELL2), d0 = Math.floor((z - r) / CELL2), d1 = Math.floor((z + r) / CELL2);
+    for (let cx = c0; cx <= c1; cx++) for (let cz = d0; cz <= d1; cz++) {
+      const c = this.grid.get(key(cx, cz));
+      if (!c) continue;
+      for (const s of c) {
+        if (opt.ped && !s.ped) continue;
+        if (Math.abs(s.y - y) > (opt.dy ?? 1)) continue;
+        const dx = s.x - x, dz = s.z - z, d = Math.hypot(dx, dz);
+        if (d > r) continue;
+        let score = d;
+        if (opt.h !== void 0 && d > 0.2) {
+          const a = Math.atan2(dx, dz) - opt.h, cs = Math.cos(a);
+          score -= cs * 0.35 * Math.min(1, d);
+        }
+        if (score >= bs) continue;
+        if (!this.free(s, opt.who || null)) continue;
+        if (opt.test && !opt.test(s)) continue;
+        best = s;
+        bs = score;
+      }
+    }
+    return best;
+  }
+};
+
 // src/world/world.js
 var World = class {
   constructor(scene) {
     this.scene = scene;
     this.blocks = planBlocks();
     this.statics = new StaticWorld();
+    this.seats = new Seats();
   }
   // Build in steps so the loading bar can advance between them.
   steps() {
@@ -26514,6 +26722,7 @@ var World = class {
       ["가로등과 야자수를 심는 중", () => {
         this.props = new Props(this.scene, this.blocks, this.statics, this.bdata);
         this.propPlan = planNewProps(this.blocks, this.statics, this.bdata.units);
+        this.benchSeats();
       }],
       ["상점 인테리어를 꾸미는 중", () => {
         this.units = new Units(this.scene, this.bdata.units, this.statics);
@@ -26526,6 +26735,7 @@ var World = class {
       }],
       ["항구와 마리나, 스카이 타워를 짓는 중", () => {
         this.harbor = new Harbor(this.scene, this.blocks, this.statics, this.bdata);
+        for (const q of this.harbor.seatList || []) this.seats.add(q);
       }],
       ["루나 광장에 달 분수를 만드는 중", () => {
         const lp = this.blocks.find((b) => b.district === "luna" && b.type === BT.PLAZA);
@@ -26533,12 +26743,23 @@ var World = class {
       }],
       ["버스 정류장과 거리 소품을 놓는 중", () => {
         this.street = new StreetDetail(this.scene, this.blocks, this.statics, this.bdata);
+        for (const q of this.street.seatList) this.seats.add(q);
       }],
       ["점프대를 설치하는 중", () => {
         this.buildRamps();
         this.buildPOI();
       }]
     ];
+  }
+  // the street benches (props.js): three seats each; the middle one is the pedestrians' spot (props.benchSpots: they
+  // sit at it a hand's width forward), so a pedestrian and the player never end up on the same place
+  benchSeats() {
+    for (const b of this.props.benchSpots) {
+      const fx = Math.sin(b.h), fz = Math.cos(b.h), rx = Math.cos(b.h), rz = -Math.sin(b.h), y = groundHeight(b.x, b.z);
+      for (const o of [-0.6, 0, 0.6]) {
+        this.seats.add({ x: b.x + fx * 0.06 + rx * o, z: b.z + fz * 0.06 + rz * o, y, sh: 0.45, h: b.h, kind: "bench", link: o === 0 ? b : null, stand: 0.78 });
+      }
+    }
   }
   buildRamps() {
     const defs = [];
@@ -28730,7 +28951,7 @@ for (const k of Object.keys(VTYPES)) {
   const t = VTYPES[k];
   if (t.base) {
     const b = VTYPES[t.base];
-    for (const key of Object.keys(b)) if (t[key] === void 0) t[key] = b[key];
+    for (const key2 of Object.keys(b)) if (t[key2] === void 0) t[key2] = b[key2];
   }
   t.id = k;
 }
@@ -29935,9 +30156,9 @@ var Vehicle = class {
     let glass = dv > 11 && Math.random() < 0.6;
     if (end && dv > 6) {
       const k = (dv - 6) * 0.07, fr = lz > 0;
-      const key = fr ? "crushF" : "crushR";
-      this[key] = Math.min(1.3, (this[key] || 0) + k);
-      const cr = this[key];
+      const key2 = fr ? "crushF" : "crushR";
+      this[key2] = Math.min(1.3, (this[key2] || 0) + k);
+      const cr = this[key2];
       if (cr > 0.3) {
         if (fr) {
           if (!this.lightsBrokenF) glass = true;
@@ -30360,8 +30581,8 @@ function parseBin(buf) {
 }
 var texCache = /* @__PURE__ */ new Map();
 function loadTex(file, srgb2) {
-  const key = file + (srgb2 ? ":s" : ":l");
-  if (!texCache.has(key)) texCache.set(key, (async () => {
+  const key2 = file + (srgb2 ? ":s" : ":l");
+  if (!texCache.has(key2)) texCache.set(key2, (async () => {
     const blob = await (await fetchAsset(file)).blob();
     const bmp = await createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
     const t = new THREE28.Texture(bmp);
@@ -30371,7 +30592,7 @@ function loadTex(file, srgb2) {
     t.needsUpdate = true;
     return t;
   })());
-  return texCache.get(key);
+  return texCache.get(key2);
 }
 var SLOTS = { glass: true, trimB: true, trimMR: false, intB: true, intMR: false, tireB: true, tireMR: false, plate: true, badge: true };
 async function loadTextures(tex2) {
@@ -30535,8 +30756,8 @@ function lodFade(sh, far) {
   sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float aFade;\nvarying float vFade;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvFade = aFade;");
   sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vFade;").replace("void main() {", "void main() {" + lodDiscard(far));
 }
-function carMat(base, key, u, o) {
-  return atmoMat(base, key, (sh) => {
+function carMat(base, key2, u, o) {
+  return atmoMat(base, key2, (sh) => {
     Object.assign(sh.uniforms, u);
     if (o.fill) sh.uniforms.uCabFill = CAB.uCabFill;
     if (o.dash) sh.uniforms.uDashK = CAB.uDash;
@@ -31008,7 +31229,7 @@ var CarModel = class {
   }
   makeMat(kind, variant) {
     const T2 = this.tex, M = this.meta.mat || {}, u = this.u;
-    const f = (g, key, dflt) => M[g] && M[g][key] !== void 0 ? M[g][key] : dflt;
+    const f = (g, key2, dflt) => M[g] && M[g][key2] !== void 0 ? M[g][key2] : dflt;
     const std = (o) => new THREE28.MeshStandardMaterial(o);
     const copy = kind.endsWith("Copy") ? 2 : 1;
     switch (kind) {
@@ -31540,9 +31761,9 @@ function makeBeamTexture() {
   const t = new THREE29.CanvasTexture(c);
   return t;
 }
-function dentMat(base, key, dim, kind) {
+function dentMat(base, key2, dim, kind) {
   const u = { uDim: { value: dim } };
-  return atmoMat(base, key, (sh) => {
+  return atmoMat(base, key2, (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vLoc; varying vec3 vGlWP; varying vec3 vGlOut;\n" + DENT_PARS).replace("#include <begin_vertex>", "#include <begin_vertex>\nvLoc = position;\n" + DENT_MAIN + (kind === "trim" ? BUMPER_MAIN : "")).replace("#include <project_vertex>", "#include <project_vertex>\n" + GLASS_VERT);
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vLoc;\n" + DENT_FRAG_PARS);
@@ -31670,14 +31891,14 @@ function fixWinding(g) {
   if (idx && flipped) idx.needsUpdate = true;
 }
 var _fwTmp = new THREE29.Vector3();
-function apertureMat(base, ap, key, dim, kind) {
+function apertureMat(base, ap, key2, dim, kind) {
   const u = {
     uAp: { value: new THREE29.Vector4(ap.z0 + 0.02, ap.z1 - 0.02, ap.y0 + 0.01, ap.y1) },
     uWin: { value: new THREE29.Vector4(ap.zw0 - 0.02, ap.zw1 + 0.02, ap.yw0 - 0.03, ap.yw1 + 0.03) },
     uApX: { value: ap.x },
     uDim: { value: dim }
   };
-  return atmoMat(base, key, (sh) => {
+  return atmoMat(base, key2, (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aDoor;\nvarying vec3 vLoc;\nvarying vec3 vLocN;\nvarying vec2 vDoor; varying vec3 vGlWP; varying vec3 vGlOut;\n" + DENT_PARS).replace("#include <begin_vertex>", "#include <begin_vertex>\nvLoc = position; vLocN = normal; vDoor = aDoor;\n" + DENT_MAIN).replace("#include <project_vertex>", "#include <project_vertex>\n" + GLASS_VERT);
     dentFrag(sh, kind);
@@ -32616,10 +32837,10 @@ var SIGHTS = {
 };
 var GEO_CACHE2 = {};
 function makeGunMesh(id, detail = true) {
-  const key = id + (detail ? "" : "_lo");
-  if (!(key in GEO_CACHE2)) {
+  const key2 = id + (detail ? "" : "_lo");
+  if (!(key2 in GEO_CACHE2)) {
     const d = gunDesign(id);
-    if (!d) GEO_CACHE2[key] = null;
+    if (!d) GEO_CACHE2[key2] = null;
     else {
       const parts = {};
       for (const k in d.mv) {
@@ -32628,10 +32849,10 @@ function makeGunMesh(id, detail = true) {
           if (r) parts[k] = r;
         } else d.mv[k].merge(d.b);
       }
-      GEO_CACHE2[key] = { main: d.b.build(), parts, pts: d.pts };
+      GEO_CACHE2[key2] = { main: d.b.build(), parts, pts: d.pts };
     }
   }
-  const D2 = GEO_CACHE2[key];
+  const D2 = GEO_CACHE2[key2];
   if (!D2) return null;
   const M = gunMats(), mats2 = (r) => r.mats.map((f) => M[f]);
   const m = new THREE30.Mesh(D2.main.geo, mats2(D2.main));
@@ -33556,17 +33777,17 @@ function roadPath(x, z, heading, tx, tz) {
   const fx = Math.sin(heading), fz = Math.cos(heading);
   const [si, sj] = nearestNode(x + fx * 25, z + fz * 25);
   const [ei, ej] = nearestNode(tx, tz);
-  const key = (i, j) => (i + 64) * 256 + (j + 64);
+  const key2 = (i, j) => (i + 64) * 256 + (j + 64);
   const prev = /* @__PURE__ */ new Map();
   const q = [[si, sj]];
-  prev.set(key(si, sj), null);
+  prev.set(key2(si, sj), null);
   while (q.length) {
     const [i, j] = q.shift();
     if (i === ei && j === ej) break;
     for (const [dx, dz] of DIRS) {
       const ni = i + dx, nj = j + dz;
-      if (!nodeValid(ni, nj) || prev.has(key(ni, nj))) continue;
-      prev.set(key(ni, nj), [i, j]);
+      if (!nodeValid(ni, nj) || prev.has(key2(ni, nj))) continue;
+      prev.set(key2(ni, nj), [i, j]);
       q.push([ni, nj]);
     }
   }
@@ -33574,7 +33795,7 @@ function roadPath(x, z, heading, tx, tz) {
   let cur = [ei, ej];
   while (cur) {
     out.unshift({ x: cur[0] * CELL, z: cur[1] * CELL });
-    cur = prev.get(key(cur[0], cur[1]));
+    cur = prev.get(key2(cur[0], cur[1]));
   }
   out.push({ x: tx, z: tz, final: true });
   return out;
@@ -34935,10 +35156,10 @@ var FX = class {
     this.cracks.put(_m7);
   }
   skid(v, lx, x, z, heading, slip) {
-    const key = v.id * 2 + (lx > 0 ? 1 : 0);
-    const last = this.skidLast.get(key);
+    const key2 = v.id * 2 + (lx > 0 ? 1 : 0);
+    const last = this.skidLast.get(key2);
     if (!last) {
-      this.skidLast.set(key, { x, z });
+      this.skidLast.set(key2, { x, z });
       return;
     }
     const dx = x - last.x, dz = z - last.z;
@@ -35134,6 +35355,9 @@ var SHELL_GEO = new THREE35.CylinderGeometry(0.0105, 0.0105, 0.066, 10).rotateX(
 var SHELL_M = null;
 var SHELL_MAT = () => SHELL_M || (SHELL_M = new THREE35.MeshStandardMaterial({ color: 11740702, roughness: 0.5, metalness: 0.1 }));
 var TANK_SHELL = { ...WEAPON_BY_ID.rpg, sound: "rpg" };
+var SIT_LABEL = { bench: "벤치에 앉기", chair: "의자에 앉기", stool: "스툴에 앉기", sofa: "소파에 앉기", booth: "부스에 앉기", barber: "이발 의자에 앉기", racer: "레이싱 게임에 앉기", bed: "침대에 걸터앉기", bus: "좌석에 앉기" };
+var SIT_IN = 0.5;
+var SIT_OUT = 0.45;
 var Player = class extends Actor {
   constructor(scene, x, z) {
     super(new Humanoid(playerPalette(), 1, { ...PLAYER_VARIANT }));
@@ -35229,6 +35453,7 @@ var Player = class extends Actor {
     if (G.hud) G.hud.hurt(Math.min(1, amount / 40));
   }
   die() {
+    this.leaveSeat();
     super.die();
     this.state = "dead";
     this.deadT = 0;
@@ -35239,6 +35464,7 @@ var Player = class extends Actor {
   }
   bust() {
     if (this.state === "dead" || this.state === "busted") return;
+    this.leaveSeat();
     this.state = "busted";
     endGrab(this);
     if (this.heldBy) release(this);
@@ -35249,6 +35475,7 @@ var Player = class extends Actor {
   }
   respawn(kind) {
     const list = kind === "busted" ? G.world.stations : G.world.hospitals;
+    this.leaveSeat();
     const p = G.world.nearest(list, this.pos.x, this.pos.z) || { x: 0, z: 40.5 };
     this.pos.set(p.x, groundHeight(p.x, p.z), p.z);
     this.vel.set(0, 0, 0);
@@ -35275,6 +35502,181 @@ var Player = class extends Actor {
   addMoney(n, quiet = false) {
     this.money = Math.max(0, this.money + n);
     if (G.hud) G.hud.moneyPulse(n, quiet);
+  }
+  // ---------------- sitting (C) ----------------
+  // the seat C would take (world/seats.js): near, free, rather in front of you than behind, and on your side of any
+  // wall - a shop's seats only from inside that shop, a bench only with nothing solid between you and it
+  findSeat() {
+    const p = this.pos, W3 = G.world;
+    return W3.seats.near(p.x, p.y, p.z, 1.7, {
+      h: this.heading,
+      who: this,
+      dy: 0.9,
+      test: (s) => {
+        const b = s.owner && s.owner.box;
+        if (b) return p.x > b.minX - 0.25 && p.x < b.maxX + 0.25 && p.z > b.minZ - 0.25 && p.z < b.maxZ + 0.25;
+        return W3.statics.los(p.x, p.y + 1.25, p.z, s.x, s.y + 1.05, s.z, true);
+      }
+    });
+  }
+  // somewhere to stand by a seat: in front of it if that is clear, else beside it (the open end of a booth), else
+  // behind it (the racing seats: their cabinet is in front)
+  standPoint(s, h) {
+    const fx = Math.sin(h), fz = Math.cos(h), sx = Math.cos(h), sz = -Math.sin(h), st = s.stand ?? 0.55;
+    const C3 = [[st, 0], [st, 0.55], [st, -0.55], [st, 1], [st, -1], [st, 1.4], [st, -1.4], [0.2, 1.2], [0.2, -1.2], [-0.75, 0]];
+    for (const [f, r] of C3) {
+      const x = s.x + fx * f + sx * r, z = s.z + fz * f + sz * r;
+      if (!this.spotBlocked(x, s.y, z)) return { x, z };
+    }
+    return { x: s.x + fx * st, z: s.z + fz * st };
+  }
+  spotBlocked(x, y, z, r = 0.22) {
+    const L4 = G.world.statics.query(x - r - 0.1, z - r - 0.1, x + r + 0.1, z + r + 0.1);
+    for (const o of L4) {
+      if (y + 0.36 > o.maxY || y + 1.6 < o.minY) continue;
+      if (o.kind === "box") {
+        const cx = Math.max(o.minX, Math.min(x, o.maxX)), cz = Math.max(o.minZ, Math.min(z, o.maxZ));
+        if ((x - cx) ** 2 + (z - cz) ** 2 < r * r) return true;
+      } else if ((x - o.x) ** 2 + (z - o.z) ** 2 < (r + o.r) ** 2) return true;
+    }
+    return false;
+  }
+  startSit(s) {
+    const h = s.h === null || s.h === void 0 ? G.cam.yaw + Math.PI : s.h;
+    const sp = this.standPoint(s, h);
+    s.taken = this;
+    if (s.link) s.link.taken = this;
+    this.seat = s;
+    this.state = "sit";
+    this.vel.set(0, 0, 0);
+    if (this.reloadT > 0) {
+      this.reloadT = 0;
+      this.holdMag(false);
+    }
+    const d = Math.hypot(sp.x - this.pos.x, sp.z - this.pos.z);
+    this.sitQ = { ph: "go", t: 0, h, sx: sp.x, sz: sp.z, x0: this.pos.x, z0: this.pos.z, y0: this.pos.y, T: clamp(d / 2.2, 0.12, 0.8), steer: 0 };
+    if (this.gun) this.gun.visible = false;
+  }
+  // walk to the seat, turn, sit down; sit (C, F, Space or a step away gets you up; being hurt too); get up. Returns
+  // false when the sitting is over this frame (the on-foot code runs instead)
+  updateSit(dt, I, ui) {
+    const s = this.seat, q = this.sitQ;
+    const gone = () => {
+      if (q) this.pos.set(q.sx, s ? s.y : this.pos.y, q.sz);
+      this.leaveSeat();
+      this.state = "foot";
+      return false;
+    };
+    if (!s || !q || s.dead) return gone();
+    if (this.dead || this.isDown || this.heldBy || this.fall) {
+      this.leaveSeat();
+      this.state = "foot";
+      return false;
+    }
+    if (q.px !== void 0 && Math.hypot(this.pos.x - q.px, this.pos.z - q.pz) > 1.5) {
+      this.leaveSeat();
+      this.state = "foot";
+      return false;
+    }
+    q.t += dt;
+    const sy = s.y + s.sh - 0.45;
+    const racer2 = s.kind === "racer";
+    let sit = false, speed = 0;
+    if (q.ph === "go") {
+      const k = Math.min(1, q.t / q.T);
+      this.pos.x = lerp(q.x0, q.sx, k);
+      this.pos.z = lerp(q.z0, q.sz, k);
+      this.pos.y = lerp(q.y0, s.y, k);
+      const walkH = Math.hypot(q.sx - q.x0, q.sz - q.z0) > 0.3 ? Math.atan2(q.sx - q.x0, q.sz - q.z0) : q.h;
+      this.heading = dampAngle(this.heading, k < 0.55 ? walkH : q.h, 14, dt);
+      speed = q.T > 0.2 && k < 0.9 ? 2.2 : 0;
+      if (k >= 1) {
+        q.ph = "down";
+        q.t = 0;
+      }
+    } else if (q.ph === "down") {
+      const k = smoothstep(0, 1, Math.min(1, q.t / SIT_IN));
+      this.heading = dampAngle(this.heading, q.h, 18, dt);
+      this.pos.x = lerp(q.sx, s.x, k);
+      this.pos.z = lerp(q.sz, s.z, k);
+      this.pos.y = lerp(s.y, sy, k);
+      sit = true;
+      if (q.t >= SIT_IN) {
+        q.ph = "idle";
+        q.t = 0;
+        this.heading = q.h;
+      }
+    } else if (q.ph === "idle") {
+      this.heading = q.h;
+      this.pos.set(s.x, sy, s.z);
+      sit = true;
+      const hurt = G.time - this.lastDamage < 0.15;
+      const step = !ui && !racer2 && (I.isDown("KeyW") || I.isDown("KeyS") || I.isDown("KeyA") || I.isDown("KeyD"));
+      if (racer2) q.steer = damp(q.steer, ui ? 0 : I.axis("KeyA", "KeyD"), 8, dt);
+      if (hurt || step || !ui && (I.hit("KeyC") || I.hit("KeyF") || I.hit("Space"))) {
+        q.ph = "up";
+        q.t = 0;
+      }
+      if (G.hud && !G.hud.missionPrompt) G.hud.actionPrompt = '<span class="kc">C</span> 일어나기' + (racer2 ? ' &nbsp; <span class="kc">A</span><span class="kc">D</span> 핸들 돌리기' : "");
+    } else {
+      const k = smoothstep(0, 1, Math.min(1, q.t / SIT_OUT));
+      this.pos.x = lerp(s.x, q.sx, k);
+      this.pos.z = lerp(s.z, q.sz, k);
+      this.pos.y = lerp(sy, s.y, k);
+      this.heading = q.h;
+      sit = k < 0.4;
+      q.steer = damp(q.steer, 0, 8, dt);
+      if (q.t >= SIT_OUT) {
+        this.leaveSeat();
+        this.state = "foot";
+        this.pos.y = s.y;
+      }
+    }
+    if (this.sitQ) {
+      q.px = this.pos.x;
+      q.pz = this.pos.z;
+    }
+    this.vel.set(0, 0, 0);
+    this.grounded = true;
+    this.speedNow = speed;
+    let wheel = null;
+    if (racer2 && sit) {
+      wheel = this.seatWheel || (this.seatWheel = { c: new THREE35.Vector3(0, 0.93, 0.6), a: new THREE35.Vector3(0, -0.42, 0.906), r: 0.15, turn: 0 });
+      wheel.turn = -q.steer * 1.1;
+    }
+    this.human.animate(dt, {
+      speed,
+      grounded: true,
+      sit,
+      bench: !racer2,
+      chair: !racer2,
+      seat: s.kind,
+      steer: racer2 ? q.steer : 0,
+      wheel,
+      look: q.ph === "idle" ? clamp(wrapAngle(G.cam.yaw + Math.PI - this.heading), -1.1, 1.1) * 0.8 : 0,
+      dbg: this.sitDbg
+    });
+    this.syncMesh();
+    if (G.fx) G.fx.charBlob(this.pos.x, s.y, this.pos.z, 0.9);
+    return true;
+  }
+  leaveSeat() {
+    const s = this.seat;
+    if (s) {
+      if (s.taken === this) s.taken = null;
+      if (s.link && s.link.taken === this) s.link.taken = null;
+    }
+    this.seat = null;
+    this.sitQ = null;
+    if (this.gun) this.gun.visible = true;
+  }
+  // the room the seat was in is gone (seats.removeOwner): stand where you'd have got up
+  onSeatGone(s) {
+    if (this.seat !== s) return;
+    const q = this.sitQ;
+    if (q) this.pos.set(q.sx, s.y, q.sz);
+    this.leaveSeat();
+    this.state = "foot";
   }
   // ---------------- vehicles ----------------
   findEnterable() {
@@ -35563,10 +35965,12 @@ var Player = class extends Actor {
       return;
     }
     if (G.hud) G.hud.actionPrompt = "";
+    this.seatPrompt = "";
     if (this.state === "loot" && this.lootSeq) {
       this.updateLoot(dt);
       return;
     }
+    if (this.state === "sit" && this.updateSit(dt, I, ui)) return;
     const cam = G.cam;
     let mx = ui ? 0 : I.axis("KeyA", "KeyD");
     let mz = ui ? 0 : I.axis("KeyS", "KeyW");
@@ -35628,6 +36032,13 @@ var Player = class extends Actor {
         if (body && G.hud && !G.hud.missionPrompt) {
           G.hud.actionPrompt = '<span class="kc">E</span> 주머니 뒤지기';
           if (!ui && I.hit("KeyE")) this.startLoot(body);
+        }
+        if (!body && !this.aiming && this.grounded && !this.swimming && hs.punch < 0 && !this.dodge && !this.blocking && G.world.seats) {
+          const st = this.findSeat();
+          if (st) {
+            this.seatPrompt = '<span class="kc">C</span> ' + (SIT_LABEL[st.kind] || "앉기");
+            if (!ui && !(G.photo && G.photo.on) && I.hit("KeyC")) this.startSit(st);
+          }
         }
         if (!ui && !G.wheelOpen) {
           for (const ww of WEAPONS) if (I.hit("Digit" + ww.key) && this.inv.has(ww.id)) this.equip(ww.id);
@@ -37423,6 +37834,7 @@ var HUD = class {
       const e = P3.findEnterable();
       if (e) prompt = `<span class="kc">F</span> ${e.driver && e.driver !== "player" ? "차량 빼앗기" : "탑승"} · ${e.spec.name}`;
     } else if (v && v.isHeli) prompt = '<span class="kc">Space</span> 상승 · <span class="kc">Shift</span> 하강 · <span class="kc">W</span><span class="kc">S</span> 전후 · <span class="kc">A</span><span class="kc">D</span> 회전';
+    if (P3.seatPrompt && !v && P3.state === "foot" && !G.uiOpen) prompt = prompt ? prompt + " &nbsp; " + P3.seatPrompt : P3.seatPrompt;
     if (this.missionPrompt) prompt = this.missionPrompt;
     if (this.actionPrompt && !v) prompt = this.actionPrompt;
     if (prompt !== this.lastPrompt) {
@@ -38923,15 +39335,15 @@ var AD_VOICES = [
   { gender: "f", pitch: 1.08, rate: 1.04, seed: 0.47, id: "ad_f", label: "📻 광고" }
 ];
 var bags = /* @__PURE__ */ new Map();
-function draw(key, list) {
-  let b = bags.get(key);
+function draw(key2, list) {
+  let b = bags.get(key2);
   if (!b || !b.length) {
     b = list.map((_, i) => i);
     for (let i = b.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [b[i], b[j]] = [b[j], b[i]];
     }
-    bags.set(key, b);
+    bags.set(key2, b);
   }
   return list[b.pop()];
 }
@@ -42529,7 +42941,7 @@ var REAL_MENUS = {
     }]
   ]
 };
-var menuFor = (key) => PEOPLE.ready && REAL_MENUS[key] || MENUS2[key] || [];
+var menuFor = (key2) => PEOPLE.ready && REAL_MENUS[key2] || MENUS2[key2] || [];
 function saveGame(quiet = false) {
   const P3 = G.player;
   const data = {
@@ -43701,9 +44113,9 @@ function birdGeo(span, len, body) {
   g.computeVertexNormals();
   return g;
 }
-function birdMat(color, key) {
+function birdMat(color, key2) {
   const m = new THREE40.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.85, side: THREE40.DoubleSide });
-  return atmoMat(m, key, (sh) => {
+  return atmoMat(m, key2, (sh) => {
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float aWing;\nattribute vec2 aFlap;\nuniform float uTime;").replace("#include <begin_vertex>", `#include <begin_vertex>
         {
           // aFlap.x phase, aFlap.y flap amount (0 = wings folded against the body)
@@ -44033,9 +44445,9 @@ var Grass = class {
   update(cam) {
     this.uC.value.set(cam.x, 0, cam.z);
     const cx = Math.floor(cam.x / C2), cz = Math.floor(cam.z / C2);
-    const key = cx + "," + cz;
-    if (key !== this.cell) {
-      this.cell = key;
+    const key2 = cx + "," + cz;
+    if (key2 !== this.cell) {
+      this.cell = key2;
       this.rebuild(cx, cz);
     }
   }
@@ -44392,8 +44804,8 @@ var WeaponWheel = class {
       const large = seg > Math.PI ? 1 : 0;
       html += `<path data-i="${i}" d="M ${p(R_IN, a0)} L ${p(R_OUT, a0)} A ${R_OUT} ${R_OUT} 0 ${large} 1 ${p(R_OUT, a1)} L ${p(R_IN, a1)} A ${R_IN} ${R_IN} 0 ${large} 0 ${p(R_IN, a0)} Z"/>`;
       const am = (a0 + a1) / 2, tr = (R_IN + R_OUT) / 2;
-      const key = w.key === null ? "" : `<tspan class="k" x="${(Math.cos(am) * tr).toFixed(1)}" dy="-0.9em">${w.key}</tspan>`;
-      html += `<text x="${(Math.cos(am) * tr).toFixed(1)}" y="${(Math.sin(am) * tr + 5).toFixed(1)}">${key}<tspan x="${(Math.cos(am) * tr).toFixed(1)}" dy="${w.key === null ? 0 : "1.25em"}">${w.name}</tspan></text>`;
+      const key2 = w.key === null ? "" : `<tspan class="k" x="${(Math.cos(am) * tr).toFixed(1)}" dy="-0.9em">${w.key}</tspan>`;
+      html += `<text x="${(Math.cos(am) * tr).toFixed(1)}" y="${(Math.sin(am) * tr + 5).toFixed(1)}">${key2}<tspan x="${(Math.cos(am) * tr).toFixed(1)}" dy="${w.key === null ? 0 : "1.25em"}">${w.name}</tspan></text>`;
     });
     this.svg.innerHTML = html;
     this.paths = [...this.svg.querySelectorAll("path")];

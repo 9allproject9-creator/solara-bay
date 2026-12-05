@@ -130,6 +130,7 @@ export function barberChair(k, a, d, s = 1, col = '#7a1f2c') {
   k.tube([a, d - s * 0.33, 1.19], [a, d - s * 0.35, 1.22], 0.012, CHROME, { seg: 5, layer: 'metal' });
   k.tube([a, d + s * 0.24, 0.45], [a, d + s * 0.4, 0.18], 0.015, CHROME, { seg: 5, layer: 'metal' });
   fb(k, a, d, s, -0.18, 0.18, 0.36, 0.5, 0.15, 0.18, CHROME, { layer: 'metal', noAO: true });
+  if (k.seat) k.seat(a, d - s * 0.06, 0.56, 0, s, 'barber', { stand: 0.78 });
 }
 // a barber's station against the back wall at a: mirror with a lit top, a counter with drawers, clippers, a spray
 // bottle, a jar of blue disinfectant with combs, a hair dryer
@@ -308,6 +309,8 @@ export function tattooStation(k, a, d, s = 1) {
   for (let i = 0; i < 5; i++) { const t = (i / 5) * 6.283; k.cyl(sa + Math.cos(t) * 0.22, sz + Math.sin(t) * 0.22, 0.025, 0, 0.04, BLACK, { seg: 6, noAO: true }); }
   k.cyl(sa, sz, 0.025, 0.06, 0.5, CHROME, { seg: 6, layer: 'metal', noAO: true });
   k.cyl(sa, sz, 0.18, 0.5, 0.58, BLACK, { seg: 14, pat: 17 });
+  // the artist's rolling stool (facing the bench), and the bench's edge on the other side
+  if (k.seat) { k.seat(sa, sz, 0.58, -1, 0, 'stool', { stand: 0.5 }); k.seat(a - 0.14, d - s * 0.3, 0.66, -1, 0, 'stool', { stand: 0.5 }); }
   const ta = a - 0.7, tz = d + s * 0.2;
   k.lathe(ta, tz, [[0.2, 0.0], [0.04, 0.04]], '#2a2b2e', { seg: 5 });
   k.cyl(ta, tz, 0.018, 0.04, 0.9, CHROME, { seg: 6, layer: 'metal', noAO: true });
@@ -404,6 +407,7 @@ export function seatRow(k, a0, a1, d, s = -1, col = '#2e3d5e') {
     const x = a0 + sp * (i + 0.5);
     k.box(x - 0.24, x + 0.24, d - 0.22, d + 0.22, 0.38, 0.45, col, { pat: 16, noAO: true });
     k.obox(x, d - s * 0.24, 0.66, [1, 0, 0], [0, -s * 0.2, 0.98], 0.24, 0.2, 0.025, col, { pat: 16 });
+    if (k.seat) k.seat(x, d - s * 0.03, 0.45, 0, s, 'chair', { stand: 0.6 });
   }
   k.shadowRect(a0, a1, d - 0.22, d + 0.22, 0.14, 0.25);
 }

@@ -879,3 +879,65 @@ window.fpLab = async (shots, name, opt = {}) => {
     shoot: (set, tag) => window.interiorLab(window.R24[set], `r24_${set}_${tag}`, set === 'guns' ? { cols: 4, W: 400, H: 300, lum: true } : set === 'bottles' ? { cols: 3, W: 480, H: 320, lum: true } : { cols: 3, W: 480, H: 300, lum: true }),
   };
 }
+
+// sitLab: the player sits down on seats (world/seats.js): placed beside one, C pressed, the sit played out, a photo
+// from in front. cases: [{ label, kind (seat kind), unit (a shop kind: its seats), legacy, n (n-th unit / seat),
+// where: 'shelter' | 'deck' | 'street' (outdoor seats), hour, cam: [ahead, up, side] (from the seat), frames }]
+// Returns per case: the state reached, how far the hips ended from the seat point, the seat.
+window.sitLab = async (cases, name, opt = {}) => {
+  const G = window.__G, r = G.renderer.r, P = G.player, ph = G.photo, I = G.input;
+  const cols = opt.cols || 3, W = opt.W || 480, H = opt.H || 360;
+  r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
+  const c = document.createElement('canvas'); c.width = cols * W; c.height = Math.ceil(cases.length / cols) * H;
+  const g = c.getContext('2d'), W0 = r.domElement.width, H0 = r.domElement.height, out = [];
+  const allSeats = () => { const l = []; for (const cell of G.world.seats.grid.values()) for (const q of cell) l.push(q); return l; };
+  for (let k = 0; k < cases.length; k++) {
+    const s0 = cases[k];
+    if (ph.on) ph.exit();
+    if (P.vehicle && P.exitVehicle) P.exitVehicle(true);
+    if (P.state === 'sit') { P.leaveSeat(); P.state = 'foot'; }
+    G.atmos.setHour(s0.hour ?? 13); G.atmos.timeFrozen = true;
+    let seat = null;
+    if (s0.unit) {
+      const us = G.world.units.units.filter((u) => u.kind === s0.unit && !!u.legacy === !!s0.legacy);
+      const u = us[s0.n || 0];
+      if (!u) { out.push({ label: s0.label, err: 'no unit' }); continue; }
+      P.pos.set(u.center.x, 0.15, u.center.z); P.vel.set(0, 0, 0);
+      for (let i = 0; i < 25; i++) window.__frame();
+      const list = (G.world.seats.owned.get(u) || []).filter((q) => (!s0.kind || q.kind === s0.kind) && G.world.seats.free(q, P));
+      seat = list[s0.i || 0];
+    } else {
+      const list = allSeats().filter((q) => (!s0.kind || q.kind === s0.kind) && (s0.where === 'shelter' ? !!q.shelter : s0.where === 'deck' ? q.y > 50 : s0.where === 'street' ? !q.shelter && !q.owner && q.y < 5 : true));
+      list.sort((a, b) => (a.x - (s0.near ? s0.near[0] : 0)) ** 2 + (a.z - (s0.near ? s0.near[1] : 0)) ** 2 - (b.x - (s0.near ? s0.near[0] : 0)) ** 2 - (b.z - (s0.near ? s0.near[1] : 0)) ** 2);
+      seat = list[s0.n || 0];
+      if (seat) { P.pos.set(seat.x, seat.y, seat.z); P.vel.set(0, 0, 0); for (let i = 0; i < 30; i++) window.__frame(); }
+    }
+    if (!seat) { out.push({ label: s0.label, err: 'no seat' }); continue; }
+    const h = seat.h ?? 0, sp = P.standPoint(seat, h);
+    const ax = sp.x - seat.x, az = sp.z - seat.z, al = Math.hypot(ax, az) || 1;
+    const back = s0.back ?? 0.15;
+    P.pos.set(sp.x + (ax / al) * back, seat.y + 0.02, sp.z + (az / al) * back); P.vel.set(0, 0, 0);
+    P.heading = Math.atan2(-ax, -az);
+    for (let i = 0; i < 8; i++) window.__frame();
+    const found = P.findSeat();
+    I.pressed.add('KeyC'); window.__frame();
+    for (let i = 0; i < (s0.frames || 80); i++) { if (s0.each) s0.each(i, P, seat); window.__frame(); }
+    const want = seat; if (P.seat) seat = P.seat;
+    const hb = P.human.bones && P.human.bones.hips ? P.human.bones.hips.getWorldPosition(new (P.pos.constructor)()) : null;
+    out.push({ label: s0.label, kind: seat.kind, state: P.state, found: found === want ? 'same' : found ? 'other' : 'none', dxz: +Math.hypot(P.pos.x - seat.x, P.pos.z - seat.z).toFixed(3), rootY: +(P.pos.y - seat.y).toFixed(3), hipY: hb ? +(hb.y - seat.y).toFixed(3) : null, sh: seat.sh });
+    const hh = seat.h ?? P.heading, cm = s0.cam || [1.9, 0.75, 0.9], fx = Math.sin(hh), fz = Math.cos(hh), rx = Math.cos(hh), rz = -Math.sin(hh);
+    ph.enter();
+    const cx = seat.x + fx * cm[0] + rx * cm[2], cz = seat.z + fz * cm[0] + rz * cm[2], cy = seat.y + cm[1] + 0.3;
+    const lx = seat.x, ly = seat.y + 0.65, lz = seat.z, dx = lx - cx, dy = ly - cy, dz = lz - cz;
+    ph.pos.set(cx, cy, cz); ph.anchor.set(cx, cy, cz);
+    ph.yaw = Math.atan2(-dx, -dz); ph.pitch = Math.atan2(dy, Math.hypot(dx, dz)); ph.roll = 0; ph.fov = s0.fov || 62;
+    for (let i = 0; i < 6; i++) window.__frame();
+    g.drawImage(r.domElement, 0, 0, W0, H0, (k % cols) * W, Math.floor(k / cols) * H, W, H);
+    g.fillStyle = '#000a'; g.fillRect((k % cols) * W, Math.floor(k / cols) * H, W, 22);
+    g.fillStyle = '#fff'; g.font = 'bold 14px sans-serif'; g.fillText(s0.label + ' · ' + P.state, (k % cols) * W + 8, Math.floor(k / cols) * H + 16);
+    if (ph.on) ph.exit();
+  }
+  G.atmos.timeFrozen = false;
+  await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.85) });
+  return out;
+};

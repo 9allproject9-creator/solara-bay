@@ -48,6 +48,8 @@ export function bed(k, a, dHead, w = 1.8, L = 2.15, duvet = '#e9e4da', accent = 
     k.obox(pa, d1 - 0.43, 0.68, [1, 0, 0], [0, 0.45, 0.893], pw / 2 - 0.11, 0.13, 0.06, i ? accent : '#d9cfc0', { pat: 16, sc: 0.4 });
   }
   k.shadowRect(a0, a1, d0, d1, 0.18, 0.35);
+  // sitting on the foot of the bed
+  if (k.seat) for (let i = 0; i < n; i++) k.seat(n > 1 ? a + (i - 0.5) * w * 0.45 : a, d0 + 0.24, 0.6, 0, -1, 'bed', { stand: 0.62 });
 }
 // a nightstand (front to -d) with a drawer
 export function nightstand(k, a, d, col = '#6b4a33') {
@@ -283,6 +285,7 @@ export function officeChair(k, a, d, f, col = '#2a2b2e') {
     k.tube([p[0], p[1], 0.48], [p[0], p[1], 0.66], 0.012, BLACK, { seg: 5 });
     k.tube([p[0], p[1], 0.67], [q[0], q[1], 0.67], 0.022, BLACK, { seg: 6, caps: true });
   }
+  if (k.seat) { const h = P(0, -0.04); k.seat(h[0], h[1], 0.51, fa, fd, 'chair', { stand: 0.5 }); }
 }
 // a desk against a wall (from p0 to p1 along it): two monitors, keyboard, mouse, a lamp, papers, a mug; the chair
 export function workDesk(k, wall, p0, p1, W2, back) {

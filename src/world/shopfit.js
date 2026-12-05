@@ -282,7 +282,9 @@ export function iceChest(k, a, d, w = 1.5, dep = 0.72) {
 }
 
 // a bar stool: round seat, chrome column, foot ring, round base
-export function barStool(k, a, d, seat = '#2a2b2e', h = 0.76) {
+// (f: the way the sitter faces, local [da, dd]; null = it turns)
+export function barStool(k, a, d, seat = '#2a2b2e', h = 0.76, f = null) {
+  if (k.seat) k.seat(a, d, h + 0.06, f ? f[0] : null, f ? f[1] : null, 'stool', { stand: 0.5 });
   k.cyl(a, d, 0.2, 0, 0.025, '#3a3c40', { seg: 14, aoK: 0.7 });
   k.cyl(a, d, 0.025, 0.025, h - 0.03, '#c9ccd0', { seg: 8, layer: 'metal', noAO: true });
   k.lathe(a, d, [[0.0, h - 0.03], [0.17, h - 0.03], [0.19, h], [0.185, h + 0.05], [0.0, h + 0.06]], seat, { seg: 14, pat: 17, top: false });
@@ -298,7 +300,7 @@ export function windowBar(k, a0, a1, top = '#d8c8a8') {
   for (const e of [a0 + 0.03, a1 - 0.07]) k.box(e, e + 0.04, 0.38, 0.76, 0, 1.02, '#2a2b2e', { aoK: 0.6 });
   for (let a = a0 + 0.6; a < a1 - 0.3; a += 1.2) k.box(a - 0.015, a + 0.015, 0.36, 0.5, 0.86, 1.02, '#2a2b2e', { noAO: true });
   const n = Math.max(1, Math.floor((a1 - a0 - 0.2) / 0.62)), sp = (a1 - a0) / n;
-  for (let i = 0; i < n; i++) barStool(k, a0 + sp * (i + 0.5), 1.12, '#3a3c40', 0.74);
+  for (let i = 0; i < n; i++) barStool(k, a0 + sp * (i + 0.5), 1.12, '#3a3c40', 0.74, [0, -1]);
 }
 
 // the microwave and hot-water corner of a convenience store (instant noodles!): a white cabinet against a side wall

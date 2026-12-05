@@ -427,6 +427,7 @@ export function racer(k, a, d, f, i) {
   R.light(0, -0.1, 1.15, '#ff9a5a', 1.3, 2.4, 0);
   R.col(-0.45, 0.45, -0.88, 0.95, 1.84);
   R.shadow(-0.45, 0.45, -0.88, 0.95, 0.12, 0.4);
+  if (k.seat) { const [ha, hd] = R.P(0, 0.56), fv = R.v(0, -1, 0); k.seat(ha, hd, 0.5, fv[0], fv[1], 'racer', { stand: -0.95 }); }
 }
 // a dance machine: the cabinet with its big screen and speakers at the back, the steel pad with four glowing arrows in
 // front, a bar behind the player (who faces -z)
@@ -586,6 +587,7 @@ export function planterIsland(k, a, d0, d1, stone = '#8a8478') {
     for (let j = 0; j < 4; j++) k.box(ba - 0.2 + j * 0.105, ba - 0.2 + j * 0.105 + 0.085, d0 + 0.15, d1 - 0.15, 0.42, 0.46, '#b98a5a', { pat: 2, sc: 0.5, noAO: true });
     for (const d of [d0 + 0.35, d1 - 0.35]) k.box(ba - 0.19, ba + 0.19, d - 0.03, d + 0.03, 0, 0.42, '#2a2b2e');
     k.colBox(ba - 0.22, ba + 0.22, d0 + 0.15, d1 - 0.15, 0.5);
+    if (k.seat) { const ns = Math.max(1, Math.floor((d1 - d0 - 0.4) / 0.6)), ss = (d1 - d0 - 0.3) / ns; for (let i = 0; i < ns; i++) k.seat(ba - s * 0.04, d0 + 0.15 + ss * (i + 0.5), 0.46, s, 0, 'bench', { stand: 0.6 }); }
   }
 }
 // a hotel luggage cart: a carpeted deck on castors, brass uprights with an arched top and a hanging rail, two

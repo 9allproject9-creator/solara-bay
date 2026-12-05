@@ -107,6 +107,7 @@ export class StreetDetail {
     this.statics = statics;
     this.chunks = new Map();
     this.shelters = [];   // bus stops {x, z, nx, nz} (used by the story / ambient peds)
+    this.seatList = [];   // the shelters' bench seats (world.seats)
     const rnd = mulberry32(8181);
     this.atlas = nameAtlas();
     const shelterSides = new Set();
@@ -222,6 +223,11 @@ export class StreetDetail {
     this.fbox(c.GL, F, a0 - w - 0.02, a0 - w + 0.02, oB, oF - 0.3, y0 + 0.2, y0 + 2.35, '#bcd6e2');          // side glass
     this.fbox(c.M, F, a0 - w + 0.3, a0 + w - 1.6, oB + 0.15, oB + 0.6, y0 + 0.44, y0 + 0.5, '#8d949b');     // bench
     for (const a of [a0 - w + 0.5, a0 + w - 1.8]) this.fbox(c.M, F, a - 0.04, a + 0.04, oB + 0.3, oB + 0.4, y0, y0 + 0.44, post);
+    // four seats on it, facing the road (every other one for the people waiting)
+    for (let i = 0; i < 4; i++) {
+      const [sx, sz] = F.P(a0 - 0.65 + (i - 1.5) * 0.6, oB + 0.36);
+      this.seatList.push({ x: sx, z: sz, y: y0, sh: 0.5, h: Math.atan2(F.nx, F.nz), kind: 'bench', ped: i % 2 === 0, stand: 0.6, shelter: this.shelters[this.shelters.length - 1] });
+    }
     // lit advertising panel at the open end
     const aA = a0 + w - 0.05;
     this.fbox(c.M, F, aA - 0.08, aA + 0.08, oB + 0.05, oF - 0.15, y0 + 0.15, y0 + 2.3, '#2b2e33');

@@ -591,6 +591,11 @@ export class Harbor {
       const ba = a + Math.PI / 8, bx = x + Math.cos(ba) * 11.5, bz = z + Math.sin(ba) * 11.5;
       S.box(bx - 0.9, yd + 0.42, bz - 0.9, bx + 0.9, yd + 0.5, bz + 0.9, '#8a6a4c');
       S.box(bx - 0.08, yd, bz - 0.08, bx + 0.08, yd + 0.42, bz + 0.08, '#3a3d42');
+      // sit on it facing the view out (or back towards the lift)
+      for (const out of [1, -1]) {
+        const c0 = Math.cos(ba), s0 = Math.sin(ba), ax = Math.abs(c0) > Math.abs(s0), ox = (ax ? Math.sign(c0) : 0) * out, oz = (ax ? 0 : Math.sign(s0)) * out, h = Math.atan2(ox, oz);   // (the bench is square to the axes: its side nearest the view)
+        for (const t of [-0.45, 0.45]) (this.seatList || (this.seatList = [])).push({ x: bx + ox * 0.6 - oz * t, z: bz + oz * 0.6 + ox * t, y: yd, sh: 0.5, h, kind: 'bench', stand: 0.6 });
+      }
     }
     this.towerLights = new THREE.Mesh(new THREE.SphereGeometry(0.7, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2020 }));
     this.towerLights.position.set(x, yd + 95.6, z);

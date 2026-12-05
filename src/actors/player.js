@@ -19,6 +19,9 @@ const SHELL_GEO = new THREE.CylinderGeometry(0.0105, 0.0105, 0.066, 10).rotateX(
 let SHELL_M = null;
 const SHELL_MAT = () => SHELL_M || (SHELL_M = new THREE.MeshStandardMaterial({ color: 0xb3261e, roughness: 0.5, metalness: 0.1 }));
 const TANK_SHELL = { ...WEAPON_BY_ID.rpg, sound: 'rpg' };
+// what the C prompt says for each kind of seat (world/seats.js)
+const SIT_LABEL = { bench: '벤치에 앉기', chair: '의자에 앉기', stool: '스툴에 앉기', sofa: '소파에 앉기', booth: '부스에 앉기', barber: '이발 의자에 앉기', racer: '레이싱 게임에 앉기', bed: '침대에 걸터앉기', bus: '좌석에 앉기' };
+const SIT_IN = 0.5, SIT_OUT = 0.45;   // seconds to sit down / get up
 
 export class Player extends Actor {
   constructor(scene, x, z) {
@@ -105,6 +108,7 @@ export class Player extends Actor {
   }
 
   die() {
+    this.leaveSeat();
     super.die();
     this.state = 'dead';
     this.deadT = 0;
@@ -116,6 +120,7 @@ export class Player extends Actor {
 
   bust() {
     if (this.state === 'dead' || this.state === 'busted') return;
+    this.leaveSeat();
     this.state = 'busted';
     endGrab(this); if (this.heldBy) release(this);
     this.deadT = 0;
@@ -126,6 +131,7 @@ export class Player extends Actor {
 
   respawn(kind) {
     const list = kind === 'busted' ? G.world.stations : G.world.hospitals;
+    this.leaveSeat();
     const p = G.world.nearest(list, this.pos.x, this.pos.z) || { x: 0, z: 40.5 };
     this.pos.set(p.x, groundHeight(p.x, p.z), p.z);
     this.vel.set(0, 0, 0);
@@ -149,6 +155,128 @@ export class Player extends Actor {
   addMoney(n, quiet = false) {
     this.money = Math.max(0, this.money + n);
     if (G.hud) G.hud.moneyPulse(n, quiet);
+  }
+
+  // ---------------- sitting (C) ----------------
+  // the seat C would take (world/seats.js): near, free, rather in front of you than behind, and on your side of any
+  // wall - a shop's seats only from inside that shop, a bench only with nothing solid between you and it
+  findSeat() {
+    const p = this.pos, W = G.world;
+    return W.seats.near(p.x, p.y, p.z, 1.7, {
+      h: this.heading, who: this, dy: 0.9,
+      test: (s) => {
+        const b = s.owner && s.owner.box;
+        if (b) return p.x > b.minX - 0.25 && p.x < b.maxX + 0.25 && p.z > b.minZ - 0.25 && p.z < b.maxZ + 0.25;
+        return W.statics.los(p.x, p.y + 1.25, p.z, s.x, s.y + 1.05, s.z, true);
+      },
+    });
+  }
+  // somewhere to stand by a seat: in front of it if that is clear, else beside it (the open end of a booth), else
+  // behind it (the racing seats: their cabinet is in front)
+  standPoint(s, h) {
+    const fx = Math.sin(h), fz = Math.cos(h), sx = Math.cos(h), sz = -Math.sin(h), st = s.stand ?? 0.55;
+    const C = [[st, 0], [st, 0.55], [st, -0.55], [st, 1.0], [st, -1.0], [st, 1.4], [st, -1.4], [0.2, 1.2], [0.2, -1.2], [-0.75, 0]];
+    for (const [f, r] of C) {
+      const x = s.x + fx * f + sx * r, z = s.z + fz * f + sz * r;
+      if (!this.spotBlocked(x, s.y, z)) return { x, z };
+    }
+    return { x: s.x + fx * st, z: s.z + fz * st };
+  }
+  spotBlocked(x, y, z, r = 0.22) {
+    const L = G.world.statics.query(x - r - 0.1, z - r - 0.1, x + r + 0.1, z + r + 0.1);
+    for (const o of L) {
+      if (y + 0.36 > o.maxY || y + 1.6 < o.minY) continue;   // (what you step over: a booth's plinth, a kerb)
+      if (o.kind === 'box') {
+        const cx = Math.max(o.minX, Math.min(x, o.maxX)), cz = Math.max(o.minZ, Math.min(z, o.maxZ));
+        if ((x - cx) ** 2 + (z - cz) ** 2 < r * r) return true;
+      } else if ((x - o.x) ** 2 + (z - o.z) ** 2 < (r + o.r) ** 2) return true;
+    }
+    return false;
+  }
+  startSit(s) {
+    // (a stool that turns: you sit facing the way the camera looks)
+    const h = s.h === null || s.h === undefined ? G.cam.yaw + Math.PI : s.h;
+    const sp = this.standPoint(s, h);
+    s.taken = this; if (s.link) s.link.taken = this;
+    this.seat = s;
+    this.state = 'sit';
+    this.vel.set(0, 0, 0);
+    if (this.reloadT > 0) { this.reloadT = 0; this.holdMag(false); }
+    const d = Math.hypot(sp.x - this.pos.x, sp.z - this.pos.z);
+    this.sitQ = { ph: 'go', t: 0, h, sx: sp.x, sz: sp.z, x0: this.pos.x, z0: this.pos.z, y0: this.pos.y, T: clamp(d / 2.2, 0.12, 0.8), steer: 0 };
+    if (this.gun) this.gun.visible = false;
+  }
+  // walk to the seat, turn, sit down; sit (C, F, Space or a step away gets you up; being hurt too); get up. Returns
+  // false when the sitting is over this frame (the on-foot code runs instead)
+  updateSit(dt, I, ui) {
+    const s = this.seat, q = this.sitQ;
+    const gone = () => { if (q) this.pos.set(q.sx, s ? s.y : this.pos.y, q.sz); this.leaveSeat(); this.state = 'foot'; return false; };
+    if (!s || !q || s.dead) return gone();
+    if (this.dead || this.isDown || this.heldBy || this.fall) { this.leaveSeat(); this.state = 'foot'; return false; }
+    // moved from outside (a teleport, a cutscene, a respawn): the seat stays behind
+    if (q.px !== undefined && Math.hypot(this.pos.x - q.px, this.pos.z - q.pz) > 1.5) { this.leaveSeat(); this.state = 'foot'; return false; }
+    q.t += dt;
+    const sy = s.y + s.sh - 0.45;   // the root while seated (the hips sit half a metre over it)
+    const racer = s.kind === 'racer';
+    let sit = false, speed = 0;
+    if (q.ph === 'go') {
+      const k = Math.min(1, q.t / q.T);
+      this.pos.x = lerp(q.x0, q.sx, k); this.pos.z = lerp(q.z0, q.sz, k); this.pos.y = lerp(q.y0, s.y, k);
+      const walkH = Math.hypot(q.sx - q.x0, q.sz - q.z0) > 0.3 ? Math.atan2(q.sx - q.x0, q.sz - q.z0) : q.h;
+      this.heading = dampAngle(this.heading, k < 0.55 ? walkH : q.h, 14, dt);
+      speed = q.T > 0.2 && k < 0.9 ? 2.2 : 0;
+      if (k >= 1) { q.ph = 'down'; q.t = 0; }
+    } else if (q.ph === 'down') {
+      const k = smoothstep(0, 1, Math.min(1, q.t / SIT_IN));
+      this.heading = dampAngle(this.heading, q.h, 18, dt);
+      this.pos.x = lerp(q.sx, s.x, k); this.pos.z = lerp(q.sz, s.z, k); this.pos.y = lerp(s.y, sy, k);
+      sit = true;
+      if (q.t >= SIT_IN) { q.ph = 'idle'; q.t = 0; this.heading = q.h; }
+    } else if (q.ph === 'idle') {
+      this.heading = q.h; this.pos.set(s.x, sy, s.z); sit = true;
+      const hurt = G.time - this.lastDamage < 0.15;
+      const step = !ui && !racer && (I.isDown('KeyW') || I.isDown('KeyS') || I.isDown('KeyA') || I.isDown('KeyD'));
+      if (racer) q.steer = damp(q.steer, ui ? 0 : I.axis('KeyA', 'KeyD'), 8, dt);
+      if (hurt || step || (!ui && (I.hit('KeyC') || I.hit('KeyF') || I.hit('Space')))) { q.ph = 'up'; q.t = 0; }
+      if (G.hud && !G.hud.missionPrompt) G.hud.actionPrompt = '<span class="kc">C</span> 일어나기' + (racer ? ' &nbsp; <span class="kc">A</span><span class="kc">D</span> 핸들 돌리기' : '');
+    } else {
+      const k = smoothstep(0, 1, Math.min(1, q.t / SIT_OUT));
+      this.pos.x = lerp(s.x, q.sx, k); this.pos.z = lerp(s.z, q.sz, k); this.pos.y = lerp(sy, s.y, k);
+      this.heading = q.h;
+      sit = k < 0.4;
+      q.steer = damp(q.steer, 0, 8, dt);
+      if (q.t >= SIT_OUT) { this.leaveSeat(); this.state = 'foot'; this.pos.y = s.y; }
+    }
+    if (this.sitQ) { q.px = this.pos.x; q.pz = this.pos.z; }
+    this.vel.set(0, 0, 0); this.grounded = true; this.speedNow = speed;
+    // a racing seat: both hands on its wheel (its rim in the body's frame: 0.6 m ahead of the hips, chest high,
+    // tilted back toward the sitter)
+    let wheel = null;
+    if (racer && sit) {
+      wheel = this.seatWheel || (this.seatWheel = { c: new THREE.Vector3(0, 0.93, 0.6), a: new THREE.Vector3(0, -0.42, 0.906), r: 0.15, turn: 0 });
+      wheel.turn = -q.steer * 1.1;
+    }
+    this.human.animate(dt, {
+      speed, grounded: true, sit, bench: !racer, chair: !racer, seat: s.kind, steer: racer ? q.steer : 0, wheel,
+      look: q.ph === 'idle' ? clamp(wrapAngle(G.cam.yaw + Math.PI - this.heading), -1.1, 1.1) * 0.8 : 0, dbg: this.sitDbg,
+    });
+    this.syncMesh();
+    if (G.fx) G.fx.charBlob(this.pos.x, s.y, this.pos.z, 0.9);
+    return true;
+  }
+  leaveSeat() {
+    const s = this.seat;
+    if (s) { if (s.taken === this) s.taken = null; if (s.link && s.link.taken === this) s.link.taken = null; }
+    this.seat = null; this.sitQ = null;
+    if (this.gun) this.gun.visible = true;
+  }
+  // the room the seat was in is gone (seats.removeOwner): stand where you'd have got up
+  onSeatGone(s) {
+    if (this.seat !== s) return;
+    const q = this.sitQ;
+    if (q) this.pos.set(q.sx, s.y, q.sz);
+    this.leaveSeat();
+    this.state = 'foot';
   }
 
   // ---------------- vehicles ----------------
@@ -383,7 +511,9 @@ export class Player extends Actor {
 
     if (this.vehicle) { this.updateDriving(dt, ui); return; }
     if (G.hud) G.hud.actionPrompt = '';
+    this.seatPrompt = '';
     if (this.state === 'loot' && this.lootSeq) { this.updateLoot(dt); return; }
+    if (this.state === 'sit' && this.updateSit(dt, I, ui)) return;
 
     // ---------- on foot ----------
     const cam = G.cam;
@@ -450,6 +580,14 @@ export class Player extends Actor {
         if (body && G.hud && !G.hud.missionPrompt) {
           G.hud.actionPrompt = '<span class="kc">E</span> 주머니 뒤지기';
           if (!ui && I.hit('KeyE')) this.startLoot(body);
+        }
+        // a chair, bench, stool or sofa in reach: C sits down on it
+        if (!body && !this.aiming && this.grounded && !this.swimming && hs.punch < 0 && !this.dodge && !this.blocking && G.world.seats) {
+          const st = this.findSeat();
+          if (st) {
+            this.seatPrompt = '<span class="kc">C</span> ' + (SIT_LABEL[st.kind] || '앉기');
+            if (!ui && !(G.photo && G.photo.on) && I.hit('KeyC')) this.startSit(st);
+          }
         }
         // weapons
         if (!ui && !G.wheelOpen) {

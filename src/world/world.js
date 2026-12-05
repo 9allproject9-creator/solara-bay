@@ -13,6 +13,7 @@ import { Landmarks } from './landmarks.js';
 import { Harbor } from './harbor.js';
 import { MoonFountain } from './fountain.js';
 import { StreetDetail } from './streetdetail.js';
+import { Seats } from './seats.js';
 import { atmoMat } from '../engine/shaderlib.js';
 import {
   planBlocks, ramps, baseGround, groundHeight, CELL, N, BT, PROM, beachHeight, LOT_HALF, CURB_H,
@@ -23,6 +24,7 @@ export class World {
     this.scene = scene;
     this.blocks = planBlocks();
     this.statics = new StaticWorld();
+    this.seats = new Seats();
   }
 
   // Build in steps so the loading bar can advance between them.
@@ -31,17 +33,28 @@ export class World {
       ['도로와 해변을 까는 중', () => { this.ground = buildGround(this.scene, this.blocks); }],
       ['루나 아일랜드로 가는 다리를 놓는 중', () => { this.bridges = new Bridges(this.scene, this.statics); }],
       ['빌딩을 올리는 중', () => { this.bdata = buildBuildings(this.scene, this.blocks, this.statics); }],
-      ['가로등과 야자수를 심는 중', () => { this.props = new Props(this.scene, this.blocks, this.statics, this.bdata); this.propPlan = planNewProps(this.blocks, this.statics, this.bdata.units); }],
+      ['가로등과 야자수를 심는 중', () => { this.props = new Props(this.scene, this.blocks, this.statics, this.bdata); this.propPlan = planNewProps(this.blocks, this.statics, this.bdata.units); this.benchSeats(); }],
       ['상점 인테리어를 꾸미는 중', () => { this.units = new Units(this.scene, this.bdata.units, this.statics); buildShopStrip(this.bdata.shopFacades, this.bdata.units, this.bdata.signs); this.interiors = new Interiors(this.scene, this.blocks, this.statics, this.units); }],
       ['주택가와 랜드마크를 짓는 중', () => { this.landmarks = new Landmarks(this.scene, this.blocks, this.statics, this.bdata); this.props.addTrees(this.landmarks.yardTrees); }],
-      ['항구와 마리나, 스카이 타워를 짓는 중', () => { this.harbor = new Harbor(this.scene, this.blocks, this.statics, this.bdata); }],
+      ['항구와 마리나, 스카이 타워를 짓는 중', () => { this.harbor = new Harbor(this.scene, this.blocks, this.statics, this.bdata); for (const q of this.harbor.seatList || []) this.seats.add(q); }],
       ['루나 광장에 달 분수를 만드는 중', () => {
         const lp = this.blocks.find((b) => b.district === 'luna' && b.type === BT.PLAZA);
         if (lp) this.fountain = new MoonFountain(this.scene, this.statics, lp.cx, lp.cz);
       }],
-      ['버스 정류장과 거리 소품을 놓는 중', () => { this.street = new StreetDetail(this.scene, this.blocks, this.statics, this.bdata); }],
+      ['버스 정류장과 거리 소품을 놓는 중', () => { this.street = new StreetDetail(this.scene, this.blocks, this.statics, this.bdata); for (const q of this.street.seatList) this.seats.add(q); }],
       ['점프대를 설치하는 중', () => { this.buildRamps(); this.buildPOI(); }],
     ];
+  }
+
+  // the street benches (props.js): three seats each; the middle one is the pedestrians' spot (props.benchSpots: they
+  // sit at it a hand's width forward), so a pedestrian and the player never end up on the same place
+  benchSeats() {
+    for (const b of this.props.benchSpots) {
+      const fx = Math.sin(b.h), fz = Math.cos(b.h), rx = Math.cos(b.h), rz = -Math.sin(b.h), y = groundHeight(b.x, b.z);
+      for (const o of [-0.6, 0, 0.6]) {
+        this.seats.add({ x: b.x + fx * 0.06 + rx * o, z: b.z + fz * 0.06 + rz * o, y, sh: 0.45, h: b.h, kind: 'bench', link: o === 0 ? b : null, stand: 0.78 });
+      }
+    }
   }
 
   buildRamps() {

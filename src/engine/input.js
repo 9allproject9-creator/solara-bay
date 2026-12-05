@@ -20,7 +20,10 @@ export class Input {
     this.lastMouse = 0;
 
     window.addEventListener('keydown', (e) => {
-      if (G.mode === 'play' && BLOCK_KEYS.has(e.code) && !(e.target instanceof HTMLInputElement)) e.preventDefault();
+      // typing in a text box (the street chat, the API key) is not game input - only Esc gets through
+      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement;
+      if (typing && e.code !== 'Escape') return;
+      if (G.mode === 'play' && BLOCK_KEYS.has(e.code)) e.preventDefault();
       if (e.repeat) return;
       this.down.add(e.code);
       this.pressed.add(e.code);

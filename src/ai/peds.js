@@ -556,6 +556,13 @@ export class Ped extends Actor {
         if (this.timer <= 0) this.resume();
         break;
       }
+      case 'chat': {
+        // talking with the player (npcchat.js): stand still, face them
+        const P = G.player;
+        this.faceH = Math.atan2(P.pos.x - p.x, P.pos.z - p.z);
+        if (!this.chatting) this.resume();
+        break;
+      }
       case 'stare': {
         const P = G.player;
         const dx = P.pos.x - p.x, dz = P.pos.z - p.z, d = Math.hypot(dx, dz) || 1;

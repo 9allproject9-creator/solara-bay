@@ -16170,12 +16170,12 @@ function drinkItem(k, t, a, d, y, i, hMax = 0.3, face = [0, -1, 0]) {
     k.decal("product", i, a + fa * 0.0335, d + fd * 0.0335, y + 0.06, 0.058, 0.08, face);
   } else if (t === "pet") {
     const H2 = Math.min(hMax, 0.25);
-    k.lathe(a, d, [[0.03, y], [0.0345, y + 0.012], [0.0345, y + H2 * 0.62], [0.03, y + H2 * 0.72], [0.016, y + H2 * 0.86], [0.0125, y + H2 * 0.92]], LIQUID[i % 8], { seg: 8, pat: 10, top: false });
+    k.lathe(a, d, [[0.03, y], [0.0345, y + 0.012], [0.0345, y + H2 * 0.62], [0.03, y + H2 * 0.72], [0.016, y + H2 * 0.86], [0.0125, y + H2 * 0.92]], LIQUID[i % 8], { seg: 10, pat: 10, top: false });
     k.cyl(a, d, 0.0135, y + H2 * 0.92, y + H2, CAPS[i % 8], { seg: 8, noAO: true });
     k.decal("product", i, a + fa * 0.0352, d + fd * 0.0352, y + H2 * 0.36, 0.056, H2 * 0.3, face);
   } else if (t === "wine") {
     const H2 = Math.min(hMax, 0.31);
-    k.lathe(a, d, [[0.034, y], [0.037, y + 0.01], [0.037, y + H2 * 0.62], [0.03, y + H2 * 0.72], [0.015, y + H2 * 0.82], [0.0135, y + H2 * 0.88]], WINE_GLASS[i % 5], { seg: 8, pat: 10, top: false });
+    k.lathe(a, d, [[0.034, y], [0.037, y + 0.01], [0.037, y + H2 * 0.62], [0.03, y + H2 * 0.72], [0.015, y + H2 * 0.82], [0.0135, y + H2 * 0.88]], WINE_GLASS[i % 5], { seg: 12, pat: 10, top: false });
     k.cyl(a, d, 0.015, y + H2 * 0.88, y + H2, WINE_FOIL[i % 5], { seg: 8, noAO: true, layer: "metal" });
     k.decal("bottle", [0, 5, 2, 0, 5][i % 5], a + fa * 0.0375, d + fd * 0.0375, y + H2 * 0.33, 0.066, 0.033, face);
   } else if (t === "whisky" || t === "gin") {
@@ -16187,7 +16187,7 @@ function drinkItem(k, t, a, d, y, i, hMax = 0.3, face = [0, -1, 0]) {
     k.decal("bottle", t === "gin" ? 4 : [1, 6, 7][i % 3], a + fa * 0.0325, d + fd * 0.0325, y + H2 * 0.36, 0.07, 0.035, face);
   } else {
     const H2 = Math.min(hMax, t === "soju" ? 0.235 : 0.27), glass = t === "soju" ? "#2f7a4a" : "#5a3412";
-    k.lathe(a, d, [[0.03, y], [0.033, y + 0.01], [0.033, y + H2 * 0.56], [0.028, y + H2 * 0.66], [0.013, y + H2 * 0.84], [0.012, y + H2 * 0.96]], glass, { seg: 8, pat: 10, top: false });
+    k.lathe(a, d, [[0.03, y], [0.033, y + 0.01], [0.033, y + H2 * 0.56], [0.028, y + H2 * 0.66], [0.013, y + H2 * 0.84], [0.012, y + H2 * 0.96]], glass, { seg: 11, pat: 10, top: false });
     k.cyl(a, d, 0.0125, y + H2 * 0.96, y + H2, t === "soju" ? "#2f8a3a" : "#c9a46a", { seg: 8, noAO: true, layer: "metal" });
     k.decal("bottle", t === "soju" ? 3 : 2, a + fa * 0.0336, d + fd * 0.0336, y + H2 * 0.3, 0.06, 0.03, face);
   }
@@ -21113,10 +21113,50 @@ function surfaceMaterial(LU) {
           float skyF = mix(0.55, 0.07, smoothstep(0.4, 7.0, dot(vWPu.xz, uFront.xy) - uFront.z));
           reflectedLight.indirectDiffuse *= skyF; reflectedLight.indirectSpecular *= skyF;
           // glossy things (bottles, lacquer, porcelain, machines) mirror the lit room, strongest at a glancing angle
-          // (Fresnel): dark glass reads as glass, not black plastic
+          // (Fresnel): dark glass reads as glass, not black plastic. What they mirror: the room's own glow, every lamp
+          // as a small bright disc (a fitting is not a point: on a bottle it draws the long highlight down its side or
+          // a spark on its shoulder) and the shop window, bright by day, its mullions across it. The pixel's footprint
+          // in reflected directions (fwidth) blurs them so a thin bottle doesn't sparkle.
+          vec3 gRv = reflect(-geometryViewDir, geometryNormal);
+          float gBlur = max(0.012, length(fwidth(gRv)) * 0.5);
+          vec3 gRw = (vec4(gRv, 0.0) * viewMatrix).xyz;
+          float gPd = dot(vWPu.xz, uFront.xy) - uFront.z, gRd = dot(gRw.xz, uFront.xy);
+          float gT = gPd / max(-gRd, 0.02);
+          float gHa = dot(vWPu.xz, uSide.xy) - uSide.z + gT * dot(gRw.xz, uSide.xy), gHy = vWPu.y - ${CURB_H.toFixed(3)} + gT * gRw.y;
+          vec2 gFw = fwidth(vec2(gHa, gHy)) + 1e-4;
           if (patGloss > 0.0) {
             float fr = pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), 5.0);
             reflectedLight.indirectSpecular += mix(vec3(0.04), vec3(1.0), fr) * uAmb * 1.6;
+            vec3 gS = vec3(0.0);
+            vec3 gDn = (viewMatrix * vec4(0.0, -1.0, 0.0, 0.0)).xyz;
+            for (int i = 0; i < ${NL_UNIT}; i++) {
+              vec4 lp = uLP[i];
+              if (lp.w <= 0.0) break;
+              vec3 lv = (viewMatrix * vec4(lp.xyz, 1.0)).xyz - geometryPosition;
+              float d2 = dot(lv, lv);
+              if (d2 >= lp.w * lp.w) continue;
+              float dl = sqrt(d2); vec3 L = lv / dl;
+              float ang = acos(clamp(dot(gRv, L), -1.0, 1.0)), al = atan(0.3, dl), rr = max(al, gBlur);
+              // the disc, and a faint halo round it (the glass is never perfectly clean)
+              float cov = (1.0 - smoothstep(rr * 0.55, rr * 1.45, ang)) * (al * al) / (rr * rr) + 0.03 * exp(-ang * ang * 22.0);
+              if (cov <= 0.001) continue;
+              vec4 lc = uLC[i];
+              float cd = dot(-L, gDn);
+              float cone = lc.w < 0.0 ? clamp(cd * 1.2 + 0.08, 0.0, 1.0) - lc.w * clamp(0.08 - cd * 1.2, 0.0, 1.0)
+                : lc.w <= 1.0 ? mix(1.0, clamp(cd * 1.2 + 0.08, 0.0, 1.0), lc.w) : pow(max(cd, 0.0), lc.w);
+              gS += lc.rgb * (cone * cov / (3.14159 * 0.09));   // the lamp's radiance: its intensity over a 0.3 m disc
+            }
+            if (gRd < -0.02 && gPd > 0.05) {
+              float q = abs(fract(gHa / 1.8 + 0.5) - 0.5) * 1.8;   // distance to the nearest mullion
+              float mull = mix(smoothstep(0.035 - gFw.x, 0.035 + gFw.x, q), 0.96, clamp(gFw.x / 0.15, 0.0, 1.0));
+              float win = (1.0 - smoothstep(uFront.w - 0.2 - gFw.x, uFront.w - 0.2 + gFw.x, abs(gHa)))
+                * smoothstep(0.35 - gFw.y, 0.35 + gFw.y, gHy) * (1.0 - smoothstep(3.05 - gFw.y, 3.05 + gFw.y, gHy));
+              // (daylight outside is many times brighter than the shop: its window is the brightest thing glass can
+              // mirror - the pavement and the cars low in it, the sky and the sunlit fronts across the street above)
+              vec3 gDay = mix(vec3(1.35, 1.38, 1.42), vec3(2.9, 3.05, 3.3), smoothstep(0.9, 2.3, gHy));
+              gS += mix(gDay, vec3(0.05, 0.05, 0.07), uNight) * win * mull;
+            }
+            reflectedLight.indirectSpecular += gS * (0.04 + 0.96 * fr);
           }
         }
 ` + LIGHT_LOOP);

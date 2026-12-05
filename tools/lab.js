@@ -834,8 +834,39 @@ window.fpLab = async (shots, name, opt = {}) => {
   // every kind with an open (exposed) ceiling, from the door looking up the room
   const ceilings = [['cafe', '카페'], ['gym', '헬스장'], ['tattoo', '타투샵'], ['surf', '서핑숍'], ['arcade', '오락실'], ['bar', '바']]
     .map(([kind, ko]) => ({ label: `${ko} 천장`, kind, n: 0, cam: ['door', 0.9, 1.6], look: [0, 'back', 3.1], hour: kind === 'arcade' || kind === 'bar' ? 21 : 13 }));
+  // R24.perf('bottles'): the same cameras as a set, frame time only (min and median of n frames: min is the one
+  // least disturbed by other tabs sharing the GPU), for A/B runs against dist/before.html
+  const perf = async (set, n = 25) => {
+    const G = window.__G, P = G.player, ph = G.photo, U = G.world.units, out = [];
+    G.renderer.r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
+    for (const s of window.R24[set]) {
+      const list = U.units.filter((u) => u.kind === s.kind && !!u.legacy === !!s.legacy), u = list[(s.n || 0) % Math.max(1, list.length)];
+      if (!u) continue;
+      if (ph.on) ph.exit();
+      G.atmos.setHour(s.hour !== undefined ? s.hour : 13); G.atmos.timeFrozen = true;
+      const st = s.stand || [u.doorA > 0 ? -u.uw / 2 + 0.8 : u.uw / 2 - 0.8, u.ud - 1.0];
+      [P.pos.x, P.pos.z] = u.P(st[0], st[1]);
+      for (let i = 0; i < 70; i++) window.__frame();
+      const fv = (v) => (typeof v === 'function' ? v(u) : v);
+      const loc = (v) => { const a = v[0] === 'door' ? u.doorA : v[0], d = v[1] === 'back' ? u.ud - 0.6 : v[1]; const [x, z] = u.P(a, d); return [x, 0.12 + (v[2] ?? 1.6), z]; };
+      const cp = loc(fv(s.cam) || ['door', 0.7, 1.65]), lp = loc(fv(s.look) || [0, 'back', 1.4]);
+      ph.enter(); ph.pos.set(...cp); ph.anchor.set(...cp);
+      ph.yaw = Math.atan2(-(lp[0] - cp[0]), -(lp[2] - cp[2])); ph.pitch = Math.atan2(lp[1] - cp[1], Math.hypot(lp[0] - cp[0], lp[2] - cp[2])); ph.roll = 0; ph.fov = s.fov || 62;
+      P.human.root.visible = false;
+      for (let i = 0; i < 12; i++) window.__frame();
+      const gl = G.renderer.r.getContext(), px = new Uint8Array(4), t = [];
+      for (let i = 0; i < n; i++) { const t0 = performance.now(); window.__frame(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); t.push(performance.now() - t0); }
+      t.sort((a, b) => a - b);
+      out.push(`${s.label}: min ${t[0].toFixed(1)} med ${t[n >> 1].toFixed(1)}`);
+      P.human.root.visible = true;
+      await new Promise((res) => setTimeout(res, 0));
+    }
+    if (ph.on) ph.exit();
+    G.atmos.timeFrozen = false;
+    return out;
+  };
   window.R24 = {
-    guns, bottles, overview, ceilings,
+    guns, bottles, overview, ceilings, perf,
     // r24shots('guns', 'after'): shoots a set (with brightness) as shots/r24_<set>_<tag>.jpg
     shoot: (set, tag) => window.interiorLab(window.R24[set], `r24_${set}_${tag}`, set === 'guns' ? { cols: 4, W: 400, H: 300, lum: true } : set === 'bottles' ? { cols: 3, W: 480, H: 320, lum: true } : { cols: 3, W: 480, H: 300, lum: true }),
   };

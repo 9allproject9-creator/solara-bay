@@ -151,12 +151,12 @@ export function drinkItem(k, t, a, d, y, i, hMax = 0.3, face = [0, -1, 0]) {
     k.decal('product', i, a + fa * 0.0335, d + fd * 0.0335, y + 0.06, 0.058, 0.08, face);
   } else if (t === 'pet') {
     const H = Math.min(hMax, 0.25);
-    k.lathe(a, d, [[0.03, y], [0.0345, y + 0.012], [0.0345, y + H * 0.62], [0.03, y + H * 0.72], [0.016, y + H * 0.86], [0.0125, y + H * 0.92]], LIQUID[i % 8], { seg: 8, pat: 10, top: false });
+    k.lathe(a, d, [[0.03, y], [0.0345, y + 0.012], [0.0345, y + H * 0.62], [0.03, y + H * 0.72], [0.016, y + H * 0.86], [0.0125, y + H * 0.92]], LIQUID[i % 8], { seg: 10, pat: 10, top: false });
     k.cyl(a, d, 0.0135, y + H * 0.92, y + H, CAPS[i % 8], { seg: 8, noAO: true });
     k.decal('product', i, a + fa * 0.0352, d + fd * 0.0352, y + H * 0.36, 0.056, H * 0.3, face);
   } else if (t === 'wine') {
     const H = Math.min(hMax, 0.31);
-    k.lathe(a, d, [[0.034, y], [0.037, y + 0.01], [0.037, y + H * 0.62], [0.03, y + H * 0.72], [0.015, y + H * 0.82], [0.0135, y + H * 0.88]], WINE_GLASS[i % 5], { seg: 8, pat: 10, top: false });
+    k.lathe(a, d, [[0.034, y], [0.037, y + 0.01], [0.037, y + H * 0.62], [0.03, y + H * 0.72], [0.015, y + H * 0.82], [0.0135, y + H * 0.88]], WINE_GLASS[i % 5], { seg: 12, pat: 10, top: false });
     k.cyl(a, d, 0.015, y + H * 0.88, y + H, WINE_FOIL[i % 5], { seg: 8, noAO: true, layer: 'metal' });
     k.decal('bottle', [0, 5, 2, 0, 5][i % 5], a + fa * 0.0375, d + fd * 0.0375, y + H * 0.33, 0.066, 0.033, face);
   } else if (t === 'whisky' || t === 'gin') {
@@ -169,7 +169,7 @@ export function drinkItem(k, t, a, d, y, i, hMax = 0.3, face = [0, -1, 0]) {
     k.decal('bottle', t === 'gin' ? 4 : [1, 6, 7][i % 3], a + fa * 0.0325, d + fd * 0.0325, y + H * 0.36, 0.07, 0.035, face);
   } else {
     const H = Math.min(hMax, t === 'soju' ? 0.235 : 0.27), glass = t === 'soju' ? '#2f7a4a' : '#5a3412';
-    k.lathe(a, d, [[0.03, y], [0.033, y + 0.01], [0.033, y + H * 0.56], [0.028, y + H * 0.66], [0.013, y + H * 0.84], [0.012, y + H * 0.96]], glass, { seg: 8, pat: 10, top: false });
+    k.lathe(a, d, [[0.03, y], [0.033, y + 0.01], [0.033, y + H * 0.56], [0.028, y + H * 0.66], [0.013, y + H * 0.84], [0.012, y + H * 0.96]], glass, { seg: 11, pat: 10, top: false });
     k.cyl(a, d, 0.0125, y + H * 0.96, y + H, t === 'soju' ? '#2f8a3a' : '#c9a46a', { seg: 8, noAO: true, layer: 'metal' });
     k.decal('bottle', t === 'soju' ? 3 : 2, a + fa * 0.0336, d + fd * 0.0336, y + H * 0.3, 0.06, 0.03, face);
   }

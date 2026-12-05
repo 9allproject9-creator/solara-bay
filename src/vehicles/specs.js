@@ -58,6 +58,11 @@ export const VTYPES = {
     noseY: 1.0, hoodY: 1.22, zWB: 0.95, beltF: 1.32, zWT: 0.72, roofY: 2.02, zRR: -1.9, zRB: -2.05, beltR: 1.34, deckY: 1.34, tailY: 1.3, taper: 0.97,
     mass: 2700, power: 12800, vmax: 46, grip: 1.0, steer: 0.55, brake: 15000, drive: 'awd', assist: 2.4, health: 2600, price: 85000, military: true,
   },
+  bus: {
+    name: '솔라라 시내버스', L: 12.0, W: 2.55, gc: 0.3, wr: 0.5, ww: 0.34, wb: 6.0, wshift: 0.3,
+    noseY: 0.9, hoodY: 1.0, zWB: 5.8, beltF: 1.16, zWT: 5.6, roofY: 3.08, zRR: -5.9, zRB: -5.95, beltR: 1.16, deckY: 1.16, tailY: 1.1, taper: 1.0,
+    mass: 11500, power: 52000, vmax: 27, grip: 0.95, steer: 0.5, brake: 62000, drive: 'rwd', assist: 3.2, health: 5000, price: 150000, bus: true,
+  },
   tank: {
     name: '주력 전차', L: 7.4, W: 3.5, gc: 0.4, wr: 0.42, ww: 0.55, wb: 4.8, wshift: 0,
     noseY: 1.15, hoodY: 1.45, zWB: 2.4, beltF: 1.62, zWT: 2.0, roofY: 1.75, zRR: -3.0, zRB: -3.3, beltR: 1.62, deckY: 1.62, tailY: 1.5, taper: 1.0,

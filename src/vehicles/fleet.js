@@ -346,6 +346,8 @@ export class Fleet {
       // night: the bodies pick up the street lamps (they were black shapes on lit roads)
       withLamps(t.paintMat, 0.32, 0.16); withLamps(t.doorPaintMat, 0.32, 0.16); withLamps(t.trimMatD, 0.25, 0.06);
       withLamps(t.glassMat, 0.0, 0.12); withLamps(t.doorGlassMat, 0.0, 0.12);
+      // the bus: lighter glass, the seats and the people inside show through it
+      if (spec.bus) for (const gm of [t.glassMat, t.doorGlassMat]) { gm.opacity = 0.5; gm.color.setRGB(0.05, 0.075, 0.09); }
       const paint = mk('paint', model.paint, t.paintMat, true);
       paint.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3).fill(1), 3);
       paint.instanceColor.setUsage(THREE.DynamicDrawUsage);
@@ -356,7 +358,7 @@ export class Fleet {
       // the procedural steering wheel's rim (a torus, tilted about x and turned about its own axis) for the driver's
       // hands; the textured models bring their own (attachModels)
       const wp = dp.wheelPos;
-      dp.rim = wp && wp.y > -1 ? { c: [wp.x, wp.y, wp.z], a: [0, -Math.sin(wp.tilt), Math.cos(wp.tilt)], r: 0.175 } : null;
+      dp.rim = wp && wp.y > -1 ? { c: [wp.x, wp.y, wp.z], a: [0, -Math.sin(wp.tilt), Math.cos(wp.tilt)], r: dp.wheelR || 0.175 } : null;
       fixWinding(dp.glass); fixWinding(dp.glassR);
       mk('interior', dp.interior, this.interiorMat, false);
       mk('cabin', dp.cabin, this.cabinMat, false);
@@ -453,6 +455,7 @@ export class Fleet {
       if (spec.taxi) col = '#f2b705';
       else if (spec.police) col = '#ffffff';
       else if (spec.tank) col = '#5b6140';
+      else if (spec.bus) col = '#178a94';
       else if (spec.military) col = '#4b5320';
       else if (typeId === 'sports' || typeId === 'super' || typeId === 'muscle') col = pick(SPORTS_PAINTS);
       else col = pick(PAINTS);

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { buildBusModel, buildBusDoorParts } from './busmodel.js';
 
 const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -310,6 +311,7 @@ function buildTankModel(s) {
 
 export function buildVehicleModel(s) {
   if (s.tank) return buildTankModel(s);
+  if (s.bus) return buildBusModel(s);
   const L2 = s.L / 2;
   const zf = s.wb / 2 + s.wshift, zr = -s.wb / 2 + s.wshift;
   const ra = s.wr + 0.1;
@@ -497,6 +499,7 @@ function cabinX(s, y, z) {
   return (Wc / 2) * (1 + (s.taper - 1) * t) * (1 - 0.05 * sm01(s.zWB - 0.5, s.zWB + 0.05, z));
 }
 export function buildDoorParts(s) {
+  if (s.bus) return buildBusDoorParts(buildBusModel(s).glowGeo);
   if (s.tank) {
     const t = tinyGeo();
     return { door: t, glass: t, opening: t, interior: t, doorIn: t, cabin: t, glow: t, wheel: t, wheelPos: { x: 0, y: -5, z: 0, tilt: 0 }, doorR: t, glassR: t, openingR: t, doorInR: t, hinge: { x: s.W / 2, z: 0 }, hingeR: { x: -s.W / 2, z: 0 }, ap: { z0: 0, z1: 0, y0: 0, y1: 0, zw0: 0, zw1: 0, yw0: 0, yw1: 0, x: 99 }, seat: { x: 0.45, y: 1.0, z: 0.9 }, doorPoint: { x: s.W / 2 + 0.7, z: 0.5 } };

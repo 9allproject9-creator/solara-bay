@@ -2754,20 +2754,39 @@ export class Units {
     }
     for (const o of k.cols) u.cols.push(this.statics.add({ ...o, building: true }));
   }
-  // the deferred shelf stock of the built units: up to budget ms a frame; a unit's stock becomes meshes when it is all
-  // made (a big shop's packs and bottles take a few frames instead of one long one)
-  stock(budget) {
+  // the deferred shelf stock of the built units: up to budget ms a frame, the shop nearest the player first; a unit's
+  // stock becomes meshes when it is all made (a big shop's packs and bottles take a few frames instead of one long one)
+  stock(budget, px, pz) {
     const t0 = performance.now();
-    for (const u of this.active) {
-      const L = u.later;
-      if (!L) continue;
-      const k = L.k, q = k.later;
+    for (;;) {
+      let u = null, bd = Infinity;
+      for (const v of this.active) if (v.later) { const d = Math.abs(v.center.x - px) + Math.abs(v.center.z - pz); if (d < bd) { bd = d; u = v; } }
+      if (!u) return;
+      const L = u.later, k = L.k, q = k.later;
       while (L.i < q.length && performance.now() - t0 < budget) { const [fn, seed] = q[L.i++]; k.runWith(fn, seed); }
       if (L.i < q.length) return;
       this.addMeshes(u, k);
       u.later = null;
       if (performance.now() - t0 >= budget) return;
     }
+  }
+  // all of a unit's stock at once (the player is in the shop: bare shelves must not be seen)
+  finishStock(u) {
+    const L = u.later, k = L.k, q = k.later;
+    while (L.i < q.length) { const [fn, seed] = q[L.i++]; k.runWith(fn, seed); }
+    this.addMeshes(u, k);
+    u.later = null;
+  }
+  // the unit whose room holds (x, z), or the nearest within pad m of it (its doorway; not the shop next door), or null
+  unitAt(x, z, pad) {
+    let best = null, bd = pad;
+    for (const u of this.units) {
+      const b = u.box;
+      if (!b || x < b.minX - pad || x > b.maxX + pad || z < b.minZ - pad || z > b.maxZ + pad) continue;
+      const d = Math.hypot(Math.max(b.minX - x, 0, x - b.maxX), Math.max(b.minZ - z, 0, z - b.maxZ));
+      if (d <= bd) { bd = d; best = u; if (d === 0) break; }
+    }
+    return best;
   }
   drop(u) {
     u.later = null;
@@ -2871,7 +2890,21 @@ export class Units {
     const P = G.player;
     if (!P) return;
     const px = P.vehicle ? P.vehicle.x : P.pos.x, pz = P.vehicle ? P.vehicle.z : P.pos.z;
-    this.stock(4);
+    // the shop the player is in or at the door of (after a teleport, a respawn, a stop right outside): its room and
+    // its stock now, in this frame - an empty room or bare shelves must never be seen from inside
+    const here = P.vehicle ? null : this.unitAt(px, pz, 2.4);   // (the box starts inside the glass)
+    if (here) {
+      if (!here.built) {
+        if (this.active.length >= MAX_ACTIVE) {
+          let far = null, fd = -1;
+          for (const u of this.active) { const d = Math.hypot(u.center.x - px, u.center.z - pz); if (d > fd) { fd = d; far = u; } }
+          if (far) this.drop(far);
+        }
+        try { this.build(here); } catch (e) { console.warn('unit build failed', here.kind, e); here.built = true; here.geo = null; }
+      }
+      if (here.later) this.finishStock(here);
+    }
+    this.stock(4, px, pz);
     this.t -= dt;
     if (this.t <= 0) {
       this.t = 0.3;

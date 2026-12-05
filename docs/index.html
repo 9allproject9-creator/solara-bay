@@ -21551,14 +21551,21 @@ var Units = class {
     }
     for (const o of k.cols) u.cols.push(this.statics.add({ ...o, building: true }));
   }
-  // the deferred shelf stock of the built units: up to budget ms a frame; a unit's stock becomes meshes when it is all
-  // made (a big shop's packs and bottles take a few frames instead of one long one)
-  stock(budget) {
+  // the deferred shelf stock of the built units: up to budget ms a frame, the shop nearest the player first; a unit's
+  // stock becomes meshes when it is all made (a big shop's packs and bottles take a few frames instead of one long one)
+  stock(budget, px, pz) {
     const t0 = performance.now();
-    for (const u of this.active) {
-      const L4 = u.later;
-      if (!L4) continue;
-      const k = L4.k, q = k.later;
+    for (; ; ) {
+      let u = null, bd = Infinity;
+      for (const v of this.active) if (v.later) {
+        const d = Math.abs(v.center.x - px) + Math.abs(v.center.z - pz);
+        if (d < bd) {
+          bd = d;
+          u = v;
+        }
+      }
+      if (!u) return;
+      const L4 = u.later, k = L4.k, q = k.later;
       while (L4.i < q.length && performance.now() - t0 < budget) {
         const [fn, seed] = q[L4.i++];
         k.runWith(fn, seed);
@@ -21568,6 +21575,31 @@ var Units = class {
       u.later = null;
       if (performance.now() - t0 >= budget) return;
     }
+  }
+  // all of a unit's stock at once (the player is in the shop: bare shelves must not be seen)
+  finishStock(u) {
+    const L4 = u.later, k = L4.k, q = k.later;
+    while (L4.i < q.length) {
+      const [fn, seed] = q[L4.i++];
+      k.runWith(fn, seed);
+    }
+    this.addMeshes(u, k);
+    u.later = null;
+  }
+  // the unit whose room holds (x, z), or the nearest within pad m of it (its doorway; not the shop next door), or null
+  unitAt(x, z, pad) {
+    let best = null, bd = pad;
+    for (const u of this.units) {
+      const b = u.box;
+      if (!b || x < b.minX - pad || x > b.maxX + pad || z < b.minZ - pad || z > b.maxZ + pad) continue;
+      const d = Math.hypot(Math.max(b.minX - x, 0, x - b.maxX), Math.max(b.minZ - z, 0, z - b.maxZ));
+      if (d <= bd) {
+        bd = d;
+        best = u;
+        if (d === 0) break;
+      }
+    }
+    return best;
   }
   drop(u) {
     u.later = null;
@@ -21688,7 +21720,31 @@ var Units = class {
     const P3 = G.player;
     if (!P3) return;
     const px = P3.vehicle ? P3.vehicle.x : P3.pos.x, pz = P3.vehicle ? P3.vehicle.z : P3.pos.z;
-    this.stock(4);
+    const here = P3.vehicle ? null : this.unitAt(px, pz, 2.4);
+    if (here) {
+      if (!here.built) {
+        if (this.active.length >= MAX_ACTIVE) {
+          let far = null, fd = -1;
+          for (const u of this.active) {
+            const d = Math.hypot(u.center.x - px, u.center.z - pz);
+            if (d > fd) {
+              fd = d;
+              far = u;
+            }
+          }
+          if (far) this.drop(far);
+        }
+        try {
+          this.build(here);
+        } catch (e) {
+          console.warn("unit build failed", here.kind, e);
+          here.built = true;
+          here.geo = null;
+        }
+      }
+      if (here.later) this.finishStock(here);
+    }
+    this.stock(4, px, pz);
     this.t -= dt;
     if (this.t <= 0) {
       this.t = 0.3;

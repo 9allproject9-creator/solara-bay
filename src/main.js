@@ -25,6 +25,7 @@ import { Missions } from './game/missions.js';
 import { Calls } from './game/calls.js';
 import { Story, CHAPTERS } from './game/story.js';
 import { Speech } from './audio/speech.js';
+import { NpcChat } from './game/npcchat.js';
 import { ShopUI, loadGame } from './ui/shop.js';
 import { Loader } from './ui/loader.js';
 import { Theme } from './audio/theme.js';
@@ -81,6 +82,7 @@ G.openUI = (kind) => {
   if (kind === 'map') { $('mapView').hidden = false; G.hud.openMap(); G.paused = true; }
   if (kind === 'pause') { $('pause').hidden = false; G.paused = true; if (G.audio) G.audio.suspend(true); }
   if (kind === 'shop') G.shop.show();
+  if (kind === 'chat') G.npcChat.show();
   G.input.unlock();
 };
 G.closeUI = (silent = false) => {
@@ -89,6 +91,7 @@ G.closeUI = (silent = false) => {
   G.uiOpen = null;
   G.phone.hide();
   if (G.shop) G.shop.hide();
+  if (G.npcChat) G.npcChat.hide();
   $('mapView').hidden = true;
   $('pause').hidden = true;
   G.paused = false;
@@ -220,6 +223,7 @@ function frameInner() {
   if (G.birds) G.birds.update(dt, G.camera.position);
   if (G.grass) G.grass.update(G.camera.position);
   if (G.propModels) G.propModels.update(G.camera.position);
+  if (G.mode === 'play' && G.npcChat) G.npcChat.update(raw);
   if (G.mode === 'play') { G.hud.update(raw); if (G.calls) G.calls.update(raw); }
   if (G.audio) G.audio.update(raw);
   const gu = R.gradeU;
@@ -457,6 +461,7 @@ async function boot() {
   G.hud.init(world);
   G.phone = new Phone();
   G.speech = new Speech();
+  G.npcChat = new NpcChat();
   G.shop = new ShopUI();
   G.interiors = world.interiors;
   G.units = world.units;

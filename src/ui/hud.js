@@ -2,11 +2,11 @@
 // speedometer, prompts, toasts, big messages, crosshair & hit markers, full-screen map.
 import { G } from '../core/state.js';
 import { clamp, fmtMoney, lerp } from '../core/math.js';
-import { CELL, N, COAST, PROM, BT, districtName, groundHeight, PORT_Q, SHIP, MARINA, LIGHTHOUSE, TOWER, LAKE, GRIDS, LUNA, BRIDGE, EDGE, gridAt } from '../world/layout.js';
+import { CELL, N, COAST, PROM, BT, districtName, groundHeight, PORT_Q, SHIP, MARINA, LIGHTHOUSE, TOWER, LAKE, GRIDS, LUNA, COVE, COVE_SQ, BRIDGE, BRIDGES, EDGE, gridAt } from '../world/layout.js';
 import { roadPath } from '../ai/police.js';
 
 const $ = (id) => document.getElementById(id);
-const MAPW = 1700, MAPO = 850, MAPH = 2300, MAPOZ = 1450; // map image covers x [-850, 850], z [-1450, 850] at 1px/m
+const MAPW = 1700, MAPO = 850, MAPH = 2900, MAPOZ = 1450; // map image covers x [-850, 850], z [-1450, 1450] at 1px/m
 
 function buildMapImage(world) {
   const c = document.createElement('canvas');
@@ -25,9 +25,9 @@ function buildMapImage(world) {
   ring(80, 120, '#12475a'); ring(42, 42, '#b8a27a'); ring(0, 0, '#7a6a58'); ring(-(EDGE - (COAST - 700)), 0, '#9aa3ad');
   // the bridges over the channel
   g.fillStyle = '#9aa3ad';
-  for (const bx of BRIDGE.xs) g.fillRect(X(bx - BRIDGE.hw), Z(BRIDGE.z1), BRIDGE.hw * 2, BRIDGE.len);
+  for (const b of BRIDGES) g.fillRect(X(b.x - BRIDGE.hw), Z(b.zN), BRIDGE.hw * 2, b.len);
   g.fillStyle = 'rgba(255,226,176,0.55)';
-  for (const bx of BRIDGE.xs) { g.fillRect(X(bx - BRIDGE.hw), Z(BRIDGE.z1), 1.5, BRIDGE.len); g.fillRect(X(bx + BRIDGE.hw - 1.5), Z(BRIDGE.z1), 1.5, BRIDGE.len); }
+  for (const b of BRIDGES) { g.fillRect(X(b.x - BRIDGE.hw), Z(b.zN), 1.5, b.len); g.fillRect(X(b.x + BRIDGE.hw - 1.5), Z(b.zN), 1.5, b.len); }
   // blocks
   for (const b of world.blocks) {
     g.fillStyle = b.type === BT.PARK ? '#3d6b3f' : b.type === BT.PLAZA || b.type === BT.TOWER ? '#5a5650' : b.type === BT.PARKING ? '#3f4349' : b.type === BT.PORT ? '#55524d' : b.type === BT.HOUSES ? '#34413a' : '#2b3038';
@@ -57,7 +57,7 @@ function buildMapImage(world) {
     for (let i = R.i0; i <= R.i1; i++) { g.beginPath(); g.moveTo(X(i * CELL), Z(R.z0 - e)); g.lineTo(X(i * CELL), Z(R.z1 + e)); g.stroke(); }
     for (let j = R.j0; j <= R.j1; j++) { g.beginPath(); g.moveTo(X(R.x0 - e), Z(j * CELL)); g.lineTo(X(R.x1 + e), Z(j * CELL)); g.stroke(); }
   }
-  for (const bx of BRIDGE.xs) { g.beginPath(); g.moveTo(X(bx), Z(BRIDGE.z0)); g.lineTo(X(bx), Z(BRIDGE.z1)); g.stroke(); }
+  for (const b of BRIDGES) { g.beginPath(); g.moveTo(X(b.x), Z(b.zS)); g.lineTo(X(b.x), Z(b.zN)); g.stroke(); }
   // district labels
   const labels = [
     ['솔라라 다운타운', 0, 40, 26], ['올드타운', -360, -260, 24], ['아트 디스트릭트', -360, 260, 24], ['하이츠', 360, -260, 24], ['마리나 디스트릭트', 360, 260, 24],
@@ -65,7 +65,8 @@ function buildMapImage(world) {
     ['선라이즈 호수공원', LAKE.x, LAKE.z + 34, 18], ['선셋 비치', -770, -120, 20], ['코랄 비치', 770, -200, 20], ['노스 쇼어', 0, -770, 20],
     ['웨스트 빌리지', -560, 40, 18], ['이스트 빌리지', 560, 40, 18], ['노스 게이트', 0, -560, 18], ['사우스 게이트', -120, 560, 18],
     ['루나 아일랜드', LUNA.cx, LUNA.cz, 26], ['루나 비치', LUNA.cx, LUNA.z0 - 52, 20],
-    [BRIDGE.names[0], BRIDGE.xs[0] - 78, (BRIDGE.z0 + BRIDGE.z1) / 2, 16], [BRIDGE.names[1], BRIDGE.xs[1] + 84, (BRIDGE.z0 + BRIDGE.z1) / 2, 16],
+    ['팜 코브', COVE.cx, COVE.cz - 62, 26], ['코브 스퀘어', COVE_SQ.x, COVE_SQ.z + 30, 16], ['팜 코브 비치', COVE.cx, COVE.z1 + 52, 20], ['코브 리조트', COVE.cx + 120, COVE.z0 + 52, 16],
+    ...BRIDGES.map((b, k) => [b.name, b.x + (k % 2 ? 84 : -78), (b.zN + b.zS) / 2, 16]),
   ];
   g.textAlign = 'center'; g.textBaseline = 'middle';
   for (const [t, x, z, size] of labels) {

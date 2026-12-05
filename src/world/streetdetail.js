@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { atmoMat } from '../engine/shaderlib.js';
 import { Acc } from './landmarks.js';
-import { BT, CELL, N, CURB_H, PROM, LAMP_POLE, HALF_ROAD, LANE_OFF, LUNA, gridAt, blockOf } from './layout.js';
+import { BT, CELL, N, CURB_H, PROM, LAMP_POLE, HALF_ROAD, LANE_OFF, LUNA, COVE, gridAt, blockOf } from './layout.js';
 import { mulberry32 } from '../core/math.js';
 import { busServices, edgeKey, rightBlock, shelterEdge } from './busroutes.js';
 
@@ -29,6 +29,8 @@ const EW_NAMES = [
 ];
 // Luna Island's cross streets, north to south (its avenues carry on the city's names)
 const LUNA_EW = [['노스포인트 로', 'NORTH POINT RD'], ['루나 스트립', 'LUNA STRIP'], ['문라이트 애비뉴', 'MOONLIGHT AVE'], ['루나 하버 로', 'LUNA HARBOR RD']];
+// Palm Cove's, north (the channel) to south (the beach)
+const COVE_EW = [['코브 채널 로', 'COVE CHANNEL RD'], ['팜 코브 애비뉴', 'PALM COVE AVE'], ['비치하우스 로', 'BEACHHOUSE RD'], ['라군 쇼어 로', 'LAGOON SHORE RD']];
 export function streetNameAt(x, z) {
   // nearest road: returns the Korean name of the street the point is on (for the HUD / story)
   const i = Math.round(x / CELL), j = Math.round(z / CELL);
@@ -36,14 +38,15 @@ export function streetNameAt(x, z) {
   if (dx < dz && i >= -N && i <= N) return NS_NAMES[i + N][0];
   if (j >= -N && j <= N) return EW_NAMES[j + N][0];
   if (j >= LUNA.j0 && j <= LUNA.j1) return LUNA_EW[j - LUNA.j0][0];
+  if (j >= COVE.j0 && j <= COVE.j1) return COVE_EW[j - COVE.j0][0];
   return null;
 }
 
 function nameAtlas() {
-  const cw = 512, chh = 128, cols = 2, rows = 17;
+  const cw = 512, chh = 128, cols = 2, rows = 19;
   const c = document.createElement('canvas'); c.width = cw * cols; c.height = chh * rows;
   const x = c.getContext('2d');
-  const all = [...NS_NAMES, ...EW_NAMES, ...LUNA_EW];
+  const all = [...NS_NAMES, ...EW_NAMES, ...LUNA_EW, ...COVE_EW];
   all.forEach(([ko, en], k) => {
     const ox = (k % cols) * cw, oy = Math.floor(k / cols) * chh;
     x.fillStyle = '#17643f'; x.fillRect(ox, oy, cw, chh);
@@ -294,6 +297,7 @@ export class StreetDetail {
     const at = [];
     for (let i = -N + 1; i <= N - 1; i++) for (let j = -N + 1; j <= N - 1; j++) at.push([i, j, 15 + (j + N)]);
     for (let i = LUNA.i0 + 1; i <= LUNA.i1 - 1; i++) for (let j = LUNA.j0 + 1; j <= LUNA.j1 - 1; j++) at.push([i, j, 30 + (j - LUNA.j0)]);
+    for (let i = COVE.i0 + 1; i <= COVE.i1 - 1; i++) for (let j = COVE.j0 + 1; j <= COVE.j1 - 1; j++) at.push([i, j, 34 + (j - COVE.j0)]);
     for (const [i, j, ewK] of at) {
       const cx = i * CELL, cz = j * CELL;
       const px = cx + 9.2, pz = cz + 9.2;
@@ -493,6 +497,10 @@ export class StreetDetail {
     for (let k = 0; k < 2; k++) {
       for (let i = LUNA.i0; i <= LUNA.i1; i++) for (let j = LUNA.j0; j < LUNA.j1; j++) pts.push([i * CELL + lane(), j * CELL + 20 + rl() * 60]);
       for (let j = LUNA.j0; j <= LUNA.j1; j++) for (let i = LUNA.i0; i < LUNA.i1; i++) pts.push([i * CELL + 20 + rl() * 60, j * CELL + lane()]);
+    }
+    for (let k = 0; k < 2; k++) {
+      for (let i = COVE.i0; i <= COVE.i1; i++) for (let j = COVE.j0; j < COVE.j1; j++) pts.push([i * CELL + lane(), j * CELL + 20 + rl() * 60]);
+      for (let j = COVE.j0; j <= COVE.j1; j++) for (let i = COVE.i0; i < COVE.i1; i++) pts.push([i * CELL + 20 + rl() * 60, j * CELL + lane()]);
     }
     const g = new THREE.CircleGeometry(0.42, 18).rotateX(-Math.PI / 2);
     const tex = (() => {

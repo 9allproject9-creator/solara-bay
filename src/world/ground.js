@@ -2,7 +2,7 @@
 // plazas, parking), promenade, sand beach with rounded corners, ocean and distant islands.
 import * as THREE from 'three';
 import { atmoMat, GLSL_NOISE, GLSL_LAMPS, GLSL_SHOPS, GLSL_WET, GLSL_LAND } from '../engine/shaderlib.js';
-import { CELL, HALF_ROAD, N, COAST, PROM, BLOCK_HALF, CURB_H, BT, beachHeight, SEA_LEVEL, GRIDS, LUNA, BRIDGE, EDGE } from './layout.js';
+import { CELL, HALF_ROAD, N, COAST, PROM, BLOCK_HALF, CURB_H, BT, beachHeight, SEA_LEVEL, GRIDS, BRIDGE, BRIDGES, EDGE, bridgesOn } from './layout.js';
 import { mulberry32 } from '../core/math.js';
 
 const VWP_VERT = (sh) => {
@@ -20,8 +20,8 @@ SurfOut roadSurface(vec3 wp){
   float ax = abs(d.x), az = abs(d.y);
   bool ns = ax < 8.0;
   bool ew = az < 8.0;
-  // the bridges to Luna Island: one long road, no cross streets
-  if (p.y < ${BRIDGE.z0.toFixed(1)} && p.y > ${BRIDGE.z1.toFixed(1)}) { ew = false; az = 50.0; d.y = 50.0; }
+  // the bridges over the channels: one long road, no cross streets
+  if (${[...new Set(BRIDGES.map((b) => `(p.y < ${b.zS.toFixed(1)} && p.y > ${b.zN.toFixed(1)})`))].join(' || ')}) { ew = false; az = 50.0; d.y = 50.0; }
   float n = fbm3(p * 0.33);
   float n2 = vnoise(p * 3.3);
   // sun-bleached asphalt: a touch lighter and warmer than fresh tar, so shaded streets aren't black-navy
@@ -367,18 +367,18 @@ function buildSlabs(blocks) {
   for (const b of blocks) {
     slab(pos, nrm, idx, blk, b.cx - BLOCK_HALF, b.cz - BLOCK_HALF, b.cx + BLOCK_HALF, b.cz + BLOCK_HALF, 0, CURB_H, b.type, (b.seed % 1000) / 10);
   }
-  // promenade rings (the city's north side and the island's south side open where the bridges cross them)
+  // promenade rings (open where a bridge lands on them)
   const P = BT.PROMENADE, y0 = 0.0, y1 = CURB_H;
   for (const R of GRIDS) {
     const X0 = R.x0 - EDGE, X1 = R.x1 + EDGE, Z0 = R.z0 - EDGE, Z1 = R.z1 + EDGE;
     const cx0 = R.x0 - HALF_ROAD, cx1 = R.x1 + HALF_ROAD, cz0 = R.z0 - HALF_ROAD, cz1 = R.z1 + HALF_ROAD;
     const side = (za, zb, cut) => {
       let x = X0;
-      if (cut) for (const bx of BRIDGE.xs) { slab(pos, nrm, idx, blk, x, za, bx - BRIDGE.hw, zb, y0, y1, P, 0); x = bx + BRIDGE.hw; }
+      for (const b of cut) { slab(pos, nrm, idx, blk, x, za, b.x - BRIDGE.hw, zb, y0, y1, P, 0); x = b.x + BRIDGE.hw; }
       slab(pos, nrm, idx, blk, x, za, X1, zb, y0, y1, P, 0);
     };
-    side(cz1, Z1, R === LUNA);
-    side(Z0, cz0, R !== LUNA);
+    side(cz1, Z1, bridgesOn(R, 1));
+    side(Z0, cz0, bridgesOn(R, -1));
     slab(pos, nrm, idx, blk, cx1, cz0, X1, cz1, y0, y1, P, 0);
     slab(pos, nrm, idx, blk, X0, cz0, cx0, cz1, y0, y1, P, 0);
   }
@@ -413,7 +413,7 @@ function buildBeach() {
       [(u, d) => [ox + Lx + d, oz + u], Lz], [(u, d) => [ox - Lx - d, oz - u], Lz], [(u, d) => [ox - u, oz + Lz + d], Lx], [(u, d) => [ox + u, oz - Lz - d], Lx],
     ];
     for (const [s, L] of sides) {
-      const seg = R === LUNA ? Math.max(8, Math.round(L / 6)) : 120;
+      const seg = R !== GRIDS[0] ? Math.max(8, Math.round(L / 6)) : 120;
       grid((i, j) => { const u = -L + (2 * L * i) / seg; const d = ds[j]; const [x, z] = s(u, d); return [x, z, d]; }, seg + 1, ds.length);
     }
     const corners = [[ox + Lx, oz + Lz, 0], [ox - Lx, oz + Lz, Math.PI / 2], [ox - Lx, oz - Lz, Math.PI], [ox + Lx, oz - Lz, Math.PI * 1.5]];

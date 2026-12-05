@@ -42,4 +42,4 @@ export function pickKind(district, rnd) {
   for (const k in t) { r -= t[k]; if (r <= 0) return k; }
   return 'store';
 }
-export const LOBBY_FOR = (style, district) => ((district === 'coast' || district === 'luna') && style === 4 ? 'hotel' : style === 2 ? 'apartment' : 'office');
+export const LOBBY_FOR = (style, district) => ((district === 'coast' || district === 'luna' || district === 'cove') && style === 4 ? 'hotel' : style === 2 ? 'apartment' : 'office');

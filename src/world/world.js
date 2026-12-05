@@ -12,6 +12,7 @@ import { Units } from './units.js';
 import { Landmarks } from './landmarks.js';
 import { Harbor } from './harbor.js';
 import { MoonFountain } from './fountain.js';
+import { CoveSquare } from './cove.js';
 import { StreetDetail } from './streetdetail.js';
 import { Seats } from './seats.js';
 import { atmoMat } from '../engine/shaderlib.js';
@@ -40,6 +41,10 @@ export class World {
       ['루나 광장에 달 분수를 만드는 중', () => {
         const lp = this.blocks.find((b) => b.district === 'luna' && b.type === BT.PLAZA);
         if (lp) this.fountain = new MoonFountain(this.scene, this.statics, lp.cx, lp.cz);
+      }],
+      ['팜 코브 광장에 종탑을 세우는 중', () => {
+        const cp = this.blocks.find((b) => b.district === 'cove' && b.type === BT.PLAZA);
+        if (cp) this.coveSquare = new CoveSquare(this.scene, this.statics, cp.cx, cp.cz);
       }],
       ['버스 정류장과 거리 소품을 놓는 중', () => { this.street = new StreetDetail(this.scene, this.blocks, this.statics, this.bdata); for (const q of this.street.seatList) this.seats.add(q); }],
       ['점프대를 설치하는 중', () => { this.buildRamps(); this.buildPOI(); }],
@@ -151,6 +156,7 @@ export class World {
     if (this.landmarks) this.landmarks.update(dt);
     if (this.harbor) this.harbor.update(dt);
     if (this.fountain) this.fountain.update(dt);
+    if (this.coveSquare) this.coveSquare.update(dt);
     if (this.street) this.street.update(dt);
   }
 }

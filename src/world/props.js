@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { atmoMat, ATMO, GLSL_SIGNAL, GLSL_FOG_FN, GLSL_NOISE } from '../engine/shaderlib.js';
-import { CELL, N, CURB_H, LAMP_POLE, PROM, COAST, BT, sigOffset, BLOCK_HALF, groundHeight, PORT_Q, MARINA, LAKE, GRIDS, LUNA, BRIDGE, inProm } from './layout.js';
+import { CELL, N, CURB_H, LAMP_POLE, PROM, COAST, BT, sigOffset, BLOCK_HALF, groundHeight, PORT_Q, MARINA, LAKE, GRIDS, LUNA, COVE, ISLANDS, BRIDGE, BRIDGES, bridgesOn, inProm } from './layout.js';
 import { mulberry32, clamp } from '../core/math.js';
 import { G } from '../core/state.js';
 import { makeSignAtlas, makeAdAtlas, makeFrondTexture, makeLeafTexture, SIGN_COLS, SIGN_ROWS, AD_COLS, AD_ROWS, SIGN_SPECIAL, SIGN_NEON, GLOW, signMaterial } from './textures.js';
@@ -436,22 +436,24 @@ export class Props {
         }
       }
     }
-    // Luna Island's streets, and the bridges over the channel (lamps along their decks only)
+    // the islands' streets, and the bridges over the channels (lamps along their decks only)
     for (const k of [-1, 0, 1]) {
-      for (let i = LUNA.i0; i <= LUNA.i1; i++) for (let j = LUNA.j0; j < LUNA.j1; j++) {
-        const along = j * CELL + CELL / 2 + k * 30;
-        addBreakable('lamp', i * CELL + LAMP_POLE, along, 0.18, 7.6, Math.PI, [lamps, bulbs, cones]);
-        addBreakable('lamp', i * CELL - LAMP_POLE, along, 0.18, 7.6, 0, [lamps, bulbs, cones]);
+      for (const L of ISLANDS) {
+        for (let i = L.i0; i <= L.i1; i++) for (let j = L.j0; j < L.j1; j++) {
+          const along = j * CELL + CELL / 2 + k * 30;
+          addBreakable('lamp', i * CELL + LAMP_POLE, along, 0.18, 7.6, Math.PI, [lamps, bulbs, cones]);
+          addBreakable('lamp', i * CELL - LAMP_POLE, along, 0.18, 7.6, 0, [lamps, bulbs, cones]);
+        }
+        for (let j = L.j0; j <= L.j1; j++) for (let i = L.i0; i < L.i1; i++) {
+          const along = i * CELL + CELL / 2 + k * 30;
+          addBreakable('lamp', along, j * CELL + LAMP_POLE, 0.18, 7.6, Math.PI / 2, [lamps, bulbs, cones]);
+          addBreakable('lamp', along, j * CELL - LAMP_POLE, 0.18, 7.6, -Math.PI / 2, [lamps, bulbs, cones]);
+        }
       }
-      for (let j = LUNA.j0; j <= LUNA.j1; j++) for (let i = LUNA.i0; i < LUNA.i1; i++) {
-        const along = i * CELL + CELL / 2 + k * 30;
-        addBreakable('lamp', along, j * CELL + LAMP_POLE, 0.18, 7.6, Math.PI / 2, [lamps, bulbs, cones]);
-        addBreakable('lamp', along, j * CELL - LAMP_POLE, 0.18, 7.6, -Math.PI / 2, [lamps, bulbs, cones]);
-      }
-      for (const bx of BRIDGE.xs) for (let j = LUNA.j1; j < -N; j++) {
+      for (const b of BRIDGES) for (let j = Math.round(b.zN / CELL); j < Math.round(b.zS / CELL); j++) {
         const along = j * CELL + CELL / 2 + k * 30;
-        addBreakable('lamp', bx + LAMP_POLE, along, 0.18, 7.6, Math.PI, [lamps, bulbs, cones]);
-        addBreakable('lamp', bx - LAMP_POLE, along, 0.18, 7.6, 0, [lamps, bulbs, cones]);
+        addBreakable('lamp', b.x + LAMP_POLE, along, 0.18, 7.6, Math.PI, [lamps, bulbs, cones]);
+        addBreakable('lamp', b.x - LAMP_POLE, along, 0.18, 7.6, 0, [lamps, bulbs, cones]);
       }
     }
 
@@ -463,9 +465,9 @@ export class Props {
     const lampLocal = [new THREE.Vector3(5.2, 5.28, -0.17), new THREE.Vector3(5.2, 4.95, -0.17), new THREE.Vector3(5.2, 4.62, -0.17)];
     const sigAt = [];
     for (let i = -N; i <= N; i++) for (let j = -N; j <= N; j++) if (!(Math.abs(i) === N && Math.abs(j) === N)) sigAt.push([i, j, GRIDS[0]]);
-    for (let i = LUNA.i0; i <= LUNA.i1; i++) for (let j = LUNA.j0; j <= LUNA.j1; j++) {
-      if ((i === LUNA.i0 || i === LUNA.i1) && (j === LUNA.j0 || j === LUNA.j1)) continue;
-      sigAt.push([i, j, LUNA]);
+    for (const L of ISLANDS) for (let i = L.i0; i <= L.i1; i++) for (let j = L.j0; j <= L.j1; j++) {
+      if ((i === L.i0 || i === L.i1) && (j === L.j0 || j === L.j1)) continue;
+      sigAt.push([i, j, L]);
     }
     for (const [i, j, R] of sigAt) {
       const cx = i * CELL, cz = j * CELL;
@@ -497,7 +499,7 @@ export class Props {
         const pts = [[u, 712], [u, -712], [712, u], [-712, u]];
         const [x, z] = pts[side];
         if (side === 0 && x > PORT_Q.x0 - 8 && x < PORT_Q.x1 + 8) continue; // container quay
-        if (side === 1 && BRIDGE.xs.some((bx) => Math.abs(x - bx) < BRIDGE.hw + 2)) { rnd(); rnd(); continue; } // a bridge leaves here
+        if (side < 2 && bridgesOn(GRIDS[0], side ? -1 : 1).some((b) => Math.abs(x - b.x) < BRIDGE.hw + 2)) { rnd(); rnd(); continue; } // a bridge leaves here
         treeAt(x, z, 'palm');
         if ((Math.round(u) % 42) === 0) {
           const ry = side === 0 ? 0 : side === 1 ? Math.PI : side === 2 ? Math.PI / 2 : -Math.PI / 2;
@@ -514,13 +516,15 @@ export class Props {
       const pts = [[u, d], [u, -d], [d, u], [-d, u]];
       if (side === 0 && u > PORT_Q.x0 - 10 && u < PORT_Q.x1 + 10) continue;
       if (side === 2 && u > MARINA.z0 - 12 && u < MARINA.z1 + 12) continue;
-      if (side === 1 && BRIDGE.xs.some((bx) => Math.abs(u - bx) < BRIDGE.hw + 4)) { rnd(); rnd(); rnd(); continue; }
+      if (side < 2 && bridgesOn(GRIDS[0], side ? -1 : 1).some((b) => Math.abs(u - b.x) < BRIDGE.hw + 4)) { rnd(); rnd(); rnd(); continue; }
       treeAt(pts[side][0], pts[side][1], 'palm', 0.9 + rnd() * 0.25);
     }
-    // Luna Island: palms along its promenade (a bench now and then) and out on its sand (its own random stream)
-    {
-      const rl = mulberry32(5150), L = LUNA, e = 12, sd = 728 - 700;
-      const nearB = (x, w) => BRIDGE.xs.some((bx) => Math.abs(x - bx) < BRIDGE.hw + w);
+    // the islands: palms along the promenade (a bench now and then) and out on the sand (each its own random stream)
+    for (const [L, seed] of [[LUNA, 5150], [COVE, 6161]]) {
+      const rl = mulberry32(seed), e = 12, sd = 728 - 700;
+      const onS = bridgesOn(L, 1), onN = bridgesOn(L, -1);
+      const nearB = (x, w) => onS.some((b) => Math.abs(x - b.x) < BRIDGE.hw + w);
+      const nearN = (x, w) => onN.some((b) => Math.abs(x - b.x) < BRIDGE.hw + w);
       const palm = (x, z, ry, bench) => {
         treeAt(x, z, 'palm', 1, rl);
         if (!bench) return;
@@ -532,7 +536,7 @@ export class Props {
       let n = 0;
       for (let x = L.x0 - 6; x <= L.x1 + 6; x += 14) {
         if (!nearB(x, 2)) palm(x, L.z1 + e, 0, n % 3 === 1);
-        palm(x, L.z0 - e, Math.PI, n % 3 === 2);
+        if (!nearN(x, 2)) palm(x, L.z0 - e, Math.PI, n % 3 === 2);
         n++;
       }
       for (let z = L.z0 - 6; z <= L.z1 + 6; z += 14) { palm(L.x1 + e, z, Math.PI / 2, n % 3 === 1); palm(L.x0 - e, z, -Math.PI / 2, n % 3 === 2); n++; }
@@ -540,13 +544,13 @@ export class Props {
         const side = k % 4, d = sd + rl() * 14;
         const u = side < 2 ? L.x0 + 10 + rl() * (L.x1 - L.x0 - 20) : L.z0 + 10 + rl() * (L.z1 - L.z0 - 20);
         const pts = [[u, L.z1 + d], [u, L.z0 - d], [L.x1 + d, u], [L.x0 - d, u]];
-        if (side === 0 && nearB(u, 4)) continue;
+        if ((side === 0 && nearB(u, 4)) || (side === 1 && nearN(u, 4))) continue;
         treeAt(pts[side][0], pts[side][1], 'palm', 0.9 + rl() * 0.25, rl);
       }
     }
     for (const b of blocks) {
       const r2 = mulberry32(b.seed + 7);
-      const coast = b.district === 'coast' || b.district === 'luna';
+      const coast = b.district === 'coast' || b.district === 'luna' || b.district === 'cove';
       const downtown = b.district === 'downtown';
       // sidewalk trees
       const sideP = b.type === BT.PORT ? 0 : coast ? 0.75 : downtown ? 0.25 : 0.5;
@@ -598,7 +602,7 @@ export class Props {
           treeAt(b.cx + Math.cos(a) * 19, b.cz + Math.sin(a) * 19, 'palm');
         }
         // Luna's plaza: benches round the Moon Fountain (world/fountain.js), facing it
-        if (b.district === 'luna') for (let t = 0; t < 8; t++) {
+        if (b.district === 'luna' || b.district === 'cove') for (let t = 0; t < 8; t++) {
           const a = (t / 8) * Math.PI * 2 + Math.PI / 8;
           const x = b.cx + Math.cos(a) * 15.4, z = b.cz + Math.sin(a) * 15.4;
           benches.add(mat4(x, CURB_H, z, -a - Math.PI / 2));

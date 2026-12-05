@@ -1,6 +1,6 @@
 // Shared shader pieces: global uniforms, height fog with sun glow, noise, street light pools, signals.
 import * as THREE from 'three';
-import { CELL, LAMP_HEAD, LAMP_H, SIG_CYCLE, CURB_H, GRIDS, EDGE, BRIDGE } from '../world/layout.js';
+import { CELL, LAMP_HEAD, LAMP_H, SIG_CYCLE, CURB_H, GRIDS, EDGE, BRIDGE, BRIDGES } from '../world/layout.js';
 
 // Uniform objects shared by reference across every material.
 export const ATMO = {
@@ -150,7 +150,7 @@ float aaband(float x, float a, float b){ return aastep(a, x) * (1.0 - aastep(b, 
 // ---------- the land (world/layout.js): the promenades, the bridge decks, where the street lamps stand ----------
 const f1 = (v) => v.toFixed(1);
 export const GLSL_LAND = /* glsl */`
-// signed distance outside the nearest promenade (the city's, Luna Island's)
+// signed distance outside the nearest promenade (the city's, the islands')
 float islandD(vec2 p){
   float d = 1e9;
 ${GRIDS.map((R) => `  { vec2 q = abs(p - vec2(${f1(R.cx)}, ${f1(R.cz)})) - vec2(${f1(R.hx + EDGE)}, ${f1(R.hz + EDGE)}); d = min(d, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0)); }`).join('\n')}
@@ -158,10 +158,8 @@ ${GRIDS.map((R) => `  { vec2 q = abs(p - vec2(${f1(R.cx)}, ${f1(R.cz)})) - vec2(
 }
 // the height of the bridge deck at p (near a bridge; 0 elsewhere)
 float deckY(vec2 p){
-  if (p.y >= ${f1(BRIDGE.z0)} || p.y <= ${f1(BRIDGE.z1)}) return 0.0;
-  float k = ${BRIDGE.xs.map((x) => `abs(p.x - (${f1(x)}))`).reduce((a, b) => `min(${a}, ${b})`)};
-  if (k > ${f1(BRIDGE.hw + 30)}) return 0.0;
-  return ${f1(BRIDGE.H)} * sin(3.14159265 * (${f1(BRIDGE.z0)} - p.y) / ${f1(BRIDGE.len)});
+${BRIDGES.map((b) => `  if (p.y < ${f1(b.zS)} && p.y > ${f1(b.zN)} && abs(p.x - (${f1(b.x)})) < ${f1(BRIDGE.hw + 30)}) return ${f1(BRIDGE.H)} * sin(3.14159265 * (${f1(b.zS)} - p.y) / ${f1(b.len)});`).join('\n')}
+  return 0.0;
 }
 // which street lamps stand round p: 1 a street grid's (along and across its roads), 2 a bridge's (only along it), 0 none
 float lampZone(vec2 p){
@@ -207,7 +205,7 @@ vec3 streetLight(vec3 wp){
 // One row of texels per street front (the line 12.5 m off each street centre where the shop fronts stand), a texel a
 // metre along it; bands: 0 the lit shop windows (alpha: the front's setback / 8 m), 1 the signs and neon tubes over
 // them, 2 tall vertical neon (alpha: its top / 80 m). Colours are stored / SCALE.
-export const SHOP_MAP = { W: 2560, LAT0: -1280, J0: 13, BANDS: 3, SCALE: 4 };   // streets j = -13..13 (Luna Island's north road)
+export const SHOP_MAP = { W: 2640, LAT0: -1320, J0: 13, BANDS: 3, SCALE: 4 };   // streets j = -13..13 (Luna Island's north road, Palm Cove's south one)
 SHOP_MAP.PER_O = (2 * SHOP_MAP.J0 + 1) * 2;
 SHOP_MAP.LINES = SHOP_MAP.PER_O * 2;
 SHOP_MAP.H = SHOP_MAP.LINES * SHOP_MAP.BANDS;

@@ -540,7 +540,7 @@ export class Buses {
   drawMap(g, zoom) {
     g.save();
     g.lineJoin = 'round'; g.lineCap = 'round';
-    const shift = (L) => (L.id - 2.5) * 5;   // (side by side where two lines share a street)
+    const shift = (L) => (L.id - 3) * 4.5;   // (side by side where two lines share a street)
     for (const svc of this.services) {
       if (svc.dir) continue;
       const L = svc.line, o = shift(L), c = L.corners;

@@ -7,7 +7,7 @@ import { G } from '../core/state.js';
 import { atmoMat, ATMO } from '../engine/shaderlib.js';
 import { Acc } from './landmarks.js';
 import { GeoAcc, STYLE } from './buildings.js';
-import { BT, CURB_H, PROM, pads, ramps, PORT_Q, SHIP, MARINA, LIGHTHOUSE, TOWER, LAKE, LUNA, EDGE, BRIDGE, islandDist, beachHeight } from './layout.js';
+import { BT, CURB_H, PROM, pads, ramps, PORT_Q, SHIP, MARINA, LIGHTHOUSE, TOWER, LAKE, LUNA, COVE, GRIDS, EDGE, BRIDGE, bridgesOn, islandDist, beachHeight } from './layout.js';
 import { mulberry32 } from '../core/math.js';
 
 const _c = new THREE.Color();
@@ -661,11 +661,14 @@ export class Harbor {
     const sides = [
       { f: (u, d) => [-PROM - d, u], ry: Math.PI / 2, uMin: -640, uMax: 640 },          // Sunset Beach (west)
       { f: (u, d) => [PROM + d, u], ry: -Math.PI / 2, uMin: -640, uMax: 250 },           // Coral Beach (east, south of the marina)
-      { f: (u, d) => [u, -PROM - d], ry: 0, uMin: -620, uMax: 620, bridges: true },      // North Shore
+      { f: (u, d) => [u, -PROM - d], ry: 0, uMin: -620, uMax: 620, bridges: bridgesOn(GRIDS[0], -1) },      // North Shore
       { f: (u, d) => [u, LUNA.z0 - EDGE - d], ry: 0, uMin: LUNA.x0 - 10, uMax: LUNA.x1 + 10 },              // Luna Beach (north)
-      { f: (u, d) => [u, LUNA.z1 + EDGE + d], ry: Math.PI, uMin: LUNA.x0 - 10, uMax: LUNA.x1 + 10, bridges: true }, // Luna's channel side
+      { f: (u, d) => [u, LUNA.z1 + EDGE + d], ry: Math.PI, uMin: LUNA.x0 - 10, uMax: LUNA.x1 + 10, bridges: bridgesOn(LUNA, 1) }, // Luna's channel side
+      { f: (u, d) => [u, COVE.z1 + EDGE + d], ry: Math.PI, uMin: COVE.x0 - 10, uMax: COVE.x1 + 10 },        // Palm Cove Beach (south)
+      { f: (u, d) => [COVE.x0 - EDGE - d, u], ry: Math.PI / 2, uMin: COVE.z0 - 10, uMax: COVE.z1 + 10 },    // West Cove beach
+      { f: (u, d) => [u, COVE.z0 - EDGE - d], ry: 0, uMin: COVE.x0 - 10, uMax: COVE.x1 + 10, bridges: bridgesOn(COVE, -1) }, // Cove's channel side
     ];
-    const nearBridge = (sd, u) => sd.bridges && BRIDGE.xs.some((bx) => Math.abs(u - bx) < BRIDGE.hw + 12);
+    const nearBridge = (sd, u) => sd.bridges && sd.bridges.some((b) => Math.abs(u - b.x) < BRIDGE.hw + 12);
     const tcols = ['#f2c14e', '#4fb3bf', '#f28b82', '#9ad0a5'];
     let t = 0;
     for (const sd of sides) {

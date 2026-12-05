@@ -11,6 +11,8 @@ export const BUS_LINES = [
   { id: 2, name: '해안 일주', sign: 'COASTLINE', color: '#1f7fc4', corners: [[-7, -7], [7, -7], [7, 7], [-7, 7]], per: 4, dirs: [0] },
   { id: 3, name: '루나 아일랜드', sign: 'LUNA ISLE', color: '#8a55e0', corners: [[-3, -4], [-3, -11], [2, -11], [2, -4]], per: 2 },
   { id: 4, name: '크로스타운', sign: 'CROSSTOWN', color: '#2b9a52', corners: [[-6, 0], [6, 0], [6, 3], [-6, 3]], per: 2 },
+  // over the Cove Bridge to Palm Cove's square and back by the Sunset Causeway
+  { id: 5, name: '팜 코브', sign: 'PALM COVE', color: '#ef8a17', corners: [[-5, 4], [-5, 11], [-2, 11], [-2, 4]], per: 2 },
 ];
 
 // the directed edges of a loop: { i, j, d } from node (i, j) one block along DIRS[d]

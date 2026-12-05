@@ -22,36 +22,48 @@ export const LAMP_HEAD = 7.0;               // lamp head offset (over the curb l
 export const LAMP_H = 7.6;
 export const SIG_CYCLE = 26;
 
-// ---- the street grids: the city, and Luna Island across the channel to the north ----
+// ---- the street grids: the city, Luna Island across the channel to the north, Palm Cove across the one to the
+// south-west ----
 // A grid's roads run along x = 100 i (i0..i1) and z = 100 j (j0..j1); its perimeter road is edged by an 8 m promenade,
 // then the beach. Blocks sit between the roads.
 export const GRIDS = [
   { name: 'city', i0: -N, i1: N, j0: -N, j1: N },
   { name: 'luna', i0: -4, i1: 3, j0: -13, j1: -10 },
+  { name: 'cove', i0: -7, i1: -1, j0: 10, j1: 13 },
 ];
 for (const R of GRIDS) {
   R.x0 = R.i0 * CELL; R.x1 = R.i1 * CELL; R.z0 = R.j0 * CELL; R.z1 = R.j1 * CELL;   // outermost road centre lines
   R.cx = (R.x0 + R.x1) / 2; R.cz = (R.z0 + R.z1) / 2; R.hx = (R.x1 - R.x0) / 2; R.hz = (R.z1 - R.z0) / 2;
 }
 export const LUNA = GRIDS[1];
+export const COVE = GRIDS[2];
+export const ISLANDS = GRIDS.slice(1);
 export const EDGE = PROM - CITY_HALF;   // 16: from the outermost road centre line to the promenade's outer edge
 // within grid R's promenade (shrunk by m) / within its perimeter road's outer edge
 export const inProm = (R, x, z, m = 0) => Math.abs(x - R.cx) < R.hx + EDGE - m && Math.abs(z - R.cz) < R.hz + EDGE - m;
 export const inCoast = (R, x, z) => Math.abs(x - R.cx) <= R.hx + HALF_ROAD && Math.abs(z - R.cz) <= R.hz + HALF_ROAD;
 export function gridAt(x, z, m = 0) { for (const R of GRIDS) if (inProm(R, x, z, m)) return R; return null; }
-// the bridges: decks along x = 100 i from the city's north road (its outer edge) to the island's south road, arching
-// up to H at mid-span; road +-8 m, then a walkway each side to the parapet's outer face at hw
-export const BRIDGE = { is: [-3, 2], z0: -COAST, z1: GRIDS[1].z1 + HALF_ROAD, H: 8, hw: 11.3, names: ['문게이트 브리지', '스타라이트 브리지'] };
-BRIDGE.xs = BRIDGE.is.map((i) => i * CELL);
-BRIDGE.len = BRIDGE.z0 - BRIDGE.z1;
-export const deckHeight = (z) => BRIDGE.H * Math.sin(Math.PI * Math.min(1, Math.max(0, (BRIDGE.z0 - z) / BRIDGE.len)));
+// the bridges: decks along x = 100 i over a channel, from the outer edge of one grid's perimeter road to the next
+// one's (zN: the north end, zS: the south end), arching up to H at mid-span; road +-8 m, then a walkway each side to
+// the parapet's outer face at hw
+export const BRIDGE = { H: 8, hw: 11.3 };
+export const BRIDGES = [
+  { i: -3, zN: LUNA.z1 + HALF_ROAD, zS: -COAST, name: '문게이트 브리지' },
+  { i: 2, zN: LUNA.z1 + HALF_ROAD, zS: -COAST, name: '스타라이트 브리지' },
+  { i: -5, zN: COAST, zS: COVE.z0 - HALF_ROAD, name: '코브 브리지' },
+  { i: -2, zN: COAST, zS: COVE.z0 - HALF_ROAD, name: '선셋 코즈웨이' },
+];
+for (const b of BRIDGES) { b.x = b.i * CELL; b.len = b.zS - b.zN; }
+// the deck's height at z on bridge k
+export const deckHeight = (z, k) => { const b = BRIDGES[k]; return BRIDGE.H * Math.sin(Math.PI * Math.min(1, Math.max(0, (b.zS - z) / b.len))); };
 export function bridgeAt(x, z) {
-  if (z >= BRIDGE.z0 || z <= BRIDGE.z1) return -1;
-  for (let k = 0; k < BRIDGE.xs.length; k++) if (Math.abs(x - BRIDGE.xs[k]) < BRIDGE.hw) return k;
+  for (let k = 0; k < BRIDGES.length; k++) { const b = BRIDGES[k]; if (z > b.zN && z < b.zS && Math.abs(x - b.x) < BRIDGE.hw) return k; }
   return -1;
 }
 // the bridges' mid-span nodes: no cross streets, no signals
-export const bridgeNode = (i, j) => j < -N && j > GRIDS[1].j1 && BRIDGE.is.includes(i);
+export const bridgeNode = (i, j) => BRIDGES.some((b) => b.i === i && j * CELL > b.zN && j * CELL < b.zS);
+// the bridges that land on grid R's north (side -1) or south (side +1) promenade
+export const bridgesOn = (R, side) => BRIDGES.filter((b) => (side < 0 ? b.zS === R.z0 - HALF_ROAD : b.zN === R.z1 + HALF_ROAD));
 
 export const BT = { BUILD: 0, PARK: 1, PLAZA: 2, PARKING: 3, PROMENADE: 4, HOUSES: 5, GAS: 6, SITE: 7, STADIUM: 8, PORT: 9, TOWER: 10 };
 export const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]]; // +X, +Z, -X, -Z
@@ -62,7 +74,15 @@ export function gridDist(R, x, z) {
   return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0);
 }
 export function islandDist(x, z) {
-  return Math.min(gridDist(GRIDS[0], x, z), gridDist(GRIDS[1], x, z));
+  let d = Infinity;
+  for (const R of GRIDS) d = Math.min(d, gridDist(R, x, z));
+  return d;
+}
+// the grid nearest to (x, z)
+export function nearestGrid(x, z) {
+  let best = GRIDS[0], bd = Infinity;
+  for (const R of GRIDS) { const d = gridDist(R, x, z); if (d < bd) { bd = d; best = R; } }
+  return best;
 }
 export function beachHeight(d) {
   if (d < 70) return 0.12 - 0.017 * d;
@@ -112,7 +132,7 @@ export const UNDER_DECK = 1.0;
 export function baseGround(x, z, y = Infinity) {
   const bk = bridgeAt(x, z);
   if (bk >= 0) {
-    const d = deckHeight(z) + (Math.abs(x - BRIDGE.xs[bk]) > HALF_ROAD ? CURB_H : 0);
+    const d = deckHeight(z, bk) + (Math.abs(x - BRIDGES[bk].x) > HALF_ROAD ? CURB_H : 0);
     if (y > d - UNDER_DECK) return d;
   }
   const R = gridAt(x, z);
@@ -133,7 +153,7 @@ export function groundHeight(x, z, y = Infinity) {
 
 export function isRoad(x, z) {
   const bk = bridgeAt(x, z);
-  if (bk >= 0) return Math.abs(x - BRIDGE.xs[bk]) < HALF_ROAD;
+  if (bk >= 0) return Math.abs(x - BRIDGES[bk].x) < HALF_ROAD;
   const R = gridAt(x, z);
   if (!R || !inCoast(R, x, z)) return false;
   const lx = x - Math.round(x / CELL) * CELL;
@@ -152,17 +172,16 @@ export function signalState(i, j, axis, t) {
   return c >= 14 && c < 24 ? 0 : c >= 24 ? 1 : 2;
 }
 
-export const nodeValid = (i, j) => (i >= -N && i <= N && j >= -N && j <= N)
-  || (i >= GRIDS[1].i0 && i <= GRIDS[1].i1 && j >= GRIDS[1].j0 && j <= GRIDS[1].j1) || bridgeNode(i, j);
+export const nodeValid = (i, j) => GRIDS.some((R) => i >= R.i0 && i <= R.i1 && j >= R.j0 && j <= R.j1) || bridgeNode(i, j);
 // the nearest road node of the grid nearest to (x, z)
 export function nearestNode(x, z) {
-  const R = gridDist(GRIDS[1], x, z) < gridDist(GRIDS[0], x, z) ? GRIDS[1] : GRIDS[0];
+  const R = nearestGrid(x, z);
   return [Math.max(R.i0, Math.min(R.i1, Math.round(x / CELL))), Math.max(R.j0, Math.min(R.j1, Math.round(z / CELL)))];
 }
 
 // ---------- districts ----------
 export function blockDistrict(bx, bz) {
-  if (bx < -N || bx >= N || bz < -N || bz >= N) return 'luna';
+  if (bx < -N || bx >= N || bz < -N || bz >= N) return bz > 0 ? 'cove' : 'luna';
   const u = bx + 0.5, v = bz + 0.5;
   const re = Math.hypot(u, v), r = Math.max(Math.abs(u), Math.abs(v));
   if (re < 2.6) return 'downtown';
@@ -200,12 +219,22 @@ export function districtName(x, z) {
   if (Math.abs(x - TOWER.x) < 50 && Math.abs(z - TOWER.z) < 50) return '스카이 타워 광장';
   if (Math.abs(x - LAKE.x) < 50 && Math.abs(z - LAKE.z) < 50) return '선라이즈 호수공원';
   const bk = bridgeAt(x, z);
-  if (bk >= 0) return BRIDGE.names[bk];
-  const L = GRIDS[1], dl = gridDist(L, x, z);
-  if (dl < gridDist(GRIDS[0], x, z)) {
+  if (bk >= 0) return BRIDGES[bk].name;
+  const NG = nearestGrid(x, z);
+  if (NG === LUNA) {
+    const L = LUNA, dl = gridDist(L, x, z);
     if (dl > 4) return '루나 비치';
     if (!inCoast(L, x, z)) return '루나 프롬나드';
     return z > L.z1 - CELL ? '루나 하버프런트' : z < L.z0 + CELL ? '루나 노스엔드' : '루나 스트립';
+  }
+  if (NG === COVE) {
+    const C = COVE, dc = gridDist(C, x, z);
+    if (dc > 4) return z > C.z1 ? '팜 코브 비치' : x < C.x0 ? '웨스트 코브 해변' : x > C.x1 ? '코브 포인트' : '코브 채널';
+    if (!inCoast(C, x, z)) return '코브 프롬나드';
+    if (Math.abs(x - COVE_SQ.x) < 50 && Math.abs(z - COVE_SQ.z) < 50) return '코브 스퀘어';
+    if (z < C.z0 + CELL) return '코브 리조트';
+    if (z > C.z1 - CELL) return '팜 코브 힐스';
+    return x < -400 ? '웨스트 코브' : '팜 코브';
   }
   const d = islandDist(x, z);
   if (d > 4) {
@@ -282,14 +311,37 @@ export function planBlocks(seed = 20261126) {
       });
     }
   }
+  // Palm Cove: white resort blocks facing the city across the channel, a square and a park in the middle, villas
+  // with pools on the quiet south side (its own random stream too)
+  const rc = mulberry32(seed + 6160);
+  const C = GRIDS[2];
+  for (let bx = C.i0; bx < C.i1; bx++) {
+    for (let bz = C.j0; bz < C.j1; bz++) {
+      const key = `${bx},${bz}`;
+      const type = COVE_TYPES.get(key) ?? (bz === C.j1 - 1 ? BT.HOUSES : BT.BUILD);
+      blocks.push({
+        bx, bz, key, district: 'cove', type,
+        cx: (bx + 0.5) * CELL, cz: (bz + 0.5) * CELL, seed: Math.floor(rc() * 1e9), special: null, shop: null,
+        gas: type === BT.GAS ? { face: 'N' } : null,
+      });
+    }
+  }
   return blocks;
 }
 export const LUNA_PLAZA = new Set(['-1,-12']);
+// Palm Cove's own blocks (the rest: resort and town blocks, villas along the south road)
+export const COVE_TYPES = new Map([['-4,11', BT.PLAZA], ['-5,11', BT.PARK], ['-7,11', BT.HOUSES], ['-2,11', BT.HOUSES], ['-3,12', BT.BUILD], ['-6,12', BT.PARK]]);
+export const COVE_SQ = { x: -350, z: 1150 };
 
+// where each extra grid's blocks start in the block list (the city's 4 N^2 first)
+const GRID_BASE = [0];
+for (let k = 1, n = 4 * N * N; k < GRIDS.length; k++) { GRID_BASE.push(n); n += (GRIDS[k].i1 - GRIDS[k].i0) * (GRIDS[k].j1 - GRIDS[k].j0); }
 export function blockOf(blocks, bx, bz) {
   if (bx >= -N && bx < N && bz >= -N && bz < N) return blocks[(bx + N) * (2 * N) + (bz + N)];
-  const L = GRIDS[1];
-  if (bx >= L.i0 && bx < L.i1 && bz >= L.j0 && bz < L.j1) return blocks[4 * N * N + (bx - L.i0) * (L.j1 - L.j0) + (bz - L.j0)] || null;
+  for (let k = 1; k < GRIDS.length; k++) {
+    const L = GRIDS[k];
+    if (bx >= L.i0 && bx < L.i1 && bz >= L.j0 && bz < L.j1) return blocks[GRID_BASE[k] + (bx - L.i0) * (L.j1 - L.j0) + (bz - L.j0)] || null;
+  }
   return null;
 }
 export function blockAt(blocks, x, z) {

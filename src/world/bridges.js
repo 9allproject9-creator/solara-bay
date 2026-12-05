@@ -1,18 +1,18 @@
-// The two bridges to Luna Island. Each deck arches over the channel (layout.js deckHeight: the ground height there,
+// The bridges to Luna Island and Palm Cove. Each deck arches over the channel (layout.js deckHeight: the ground height there,
 // so cars, people and lamps simply follow it), on a box girder with a pier pair over each side span, and is held at
 // mid-span by stay cables fanning from an A-frame pylon. Lamps line both edges (props.js; the street-light shader
 // knows them). At night a light line runs along each deck edge, the cables are lit from their deck anchors, the
-// pylon is washed with light and a red aviation light blinks on top: warm gold on the west bridge, cool white on
-// the east one.
+// pylon is washed with light and a red aviation light blinks on top: warm gold and cool white on Luna's, coral pink
+// and aqua on Palm Cove's.
 import * as THREE from 'three';
 import { atmoMat, GLSL_LAMPS } from '../engine/shaderlib.js';
-import { BRIDGE, HALF_ROAD, SEA_LEVEL, deckHeight } from './layout.js';
+import { BRIDGE, BRIDGES, HALF_ROAD, SEA_LEVEL, deckHeight } from './layout.js';
 import { roadMaterial } from './ground.js';
 
 const SEG = 4;                       // deck segment length (m)
 const WALK = 10.9, HW = BRIDGE.hw;   // walkway outer edge, parapet outer face (from the deck centre line)
 const PAR = 0.95, FASCIA = 1.0, GIRD = 2.6;
-const LIGHTS = [[1.0, 0.78, 0.45], [0.78, 0.88, 1.0]];   // west: warm gold, east: cool white
+const LIGHTS = [[1.0, 0.78, 0.45], [0.78, 0.88, 1.0], [1.0, 0.5, 0.62], [0.45, 1.0, 0.88]];   // (per bridge, BRIDGES order)
 const _c = new THREE.Color();
 const rgb = (hex) => { _c.set(hex); return [_c.r, _c.g, _c.b]; };
 const CONC = rgb('#cfccc5'), WALKC = rgb('#b8b4ac'), UNDER = rgb('#8f8c86'), GIRDC = rgb('#a19e97'), STEEL = rgb('#5b6168');
@@ -92,7 +92,7 @@ export class Acc {
   }
 }
 
-function structMaterial() {
+export function structMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.05 });
   return atmoMat(m, 'bridge', (sh) => {
     sh.vertexShader = sh.vertexShader
@@ -111,7 +111,7 @@ export class Bridges {
     this.world = statics;
     const road = { pos: [], nrm: [], idx: [] };
     const S = new Acc();
-    BRIDGE.xs.forEach((bx, k) => this.build(bx, LIGHTS[k], road, S));
+    BRIDGES.forEach((b, k) => this.build(b, k, LIGHTS[k], road, S));
     const rg = new THREE.BufferGeometry();
     rg.setAttribute('position', new THREE.Float32BufferAttribute(road.pos, 3));
     rg.setAttribute('normal', new THREE.Float32BufferAttribute(road.nrm, 3));
@@ -126,10 +126,10 @@ export class Bridges {
     this.meshes = [rm, sm];
   }
 
-  build(bx, L, road, S) {
-    const { z0, z1 } = BRIDGE;
+  build(B, bk, L, road, S) {
+    const bx = B.x, z0 = B.zS, z1 = B.zN;
     const n = Math.ceil((z0 - z1) / SEG);
-    const Y = deckHeight;
+    const Y = (z) => deckHeight(z, bk);
     const gl = (k) => [L[0] * k, L[1] * k, L[2] * k, 0];
     // ---- the deck, segment by segment ----
     for (let k = 0; k < n; k++) {
@@ -176,7 +176,7 @@ export class Bridges {
     }
     // ---- piers under the side spans ----
     for (const t of [0.2, 0.8]) {
-      const zp = z0 - t * BRIDGE.len, yb = Y(zp) - GIRD;
+      const zp = z0 - t * B.len, yb = Y(zp) - GIRD;
       for (const sd of [-1, 1]) {
         S.cyl(bx + sd * 3.2, zp, 1.0, SEA_LEVEL - 6, yb - 1.1, PIER, NOGLOW, gl(0.35));
         this.world.add({ kind: 'cyl', x: bx + sd * 3.2, z: zp, r: 1.0, minY: SEA_LEVEL - 6, maxY: yb - 1.1, building: true });

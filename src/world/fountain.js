@@ -50,7 +50,9 @@ function moonMaterial(glow, twinkle) {
 }
 
 // the water: dark teal glass that ripples, foams where the jets land, rings under rain; lights below it at night
-function waterMaterial(cx, cz) {
+// (o: another basin's jets, landing radius, plinth radius and rim radius; the Moon Fountain's by default)
+export function waterMaterial(cx, cz, o = {}) {
+  const JETS_ = o.jets || JETS, LAND_ = o.land || LAND, PL_R_ = o.plR || PL_R, RIN_ = o.rin || RIN;
   const m = new THREE.MeshStandardMaterial({ color: 0x1d4f5c, roughness: 0.07, metalness: 0.0 });
   return atmoMat(m, 'fountainWater', (sh) => {
     sh.vertexShader = sh.vertexShader
@@ -68,11 +70,11 @@ function waterMaterial(cx, cz) {
         float waterH(vec2 p) {
           float t = uTime;
           float h = (vnoise(p * 1.7 + vec2(t * 0.6, t * 0.4)) + vnoise(p * 2.9 - vec2(t * 0.5, -t * 0.7))) * 0.018;
-          float a = atan(p.y, p.x), st = ${(TAU / JETS).toFixed(5)};
+          float a = atan(p.y, p.x), st = ${(TAU / JETS_).toFixed(5)};
           float aj = (floor(a / st + 0.5)) * st;
-          float dl = length(p - ${LAND.toFixed(2)} * vec2(cos(aj), sin(aj)));
+          float dl = length(p - ${LAND_.toFixed(2)} * vec2(cos(aj), sin(aj)));
           h += sin(dl * 9.0 - t * 7.0) * 0.022 * exp(-dl * 0.9);
-          float dr = abs(length(p) - ${(PL_R + 0.4).toFixed(2)});
+          float dr = abs(length(p) - ${(PL_R_ + 0.4).toFixed(2)});
           h += sin(dr * 10.0 - t * 6.0) * 0.012 * exp(-dr * 1.2);
           if (uWet > 0.05) {
             vec2 c = floor(p * 1.6), f = fract(p * 1.6) - 0.5;
@@ -92,11 +94,11 @@ function waterMaterial(cx, cz) {
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
           vec2 lp = vWaWP.xz - vec2(${cx.toFixed(2)}, ${cz.toFixed(2)});
-          float a = atan(lp.y, lp.x), st = ${(TAU / JETS).toFixed(5)};
+          float a = atan(lp.y, lp.x), st = ${(TAU / JETS_).toFixed(5)};
           float aj = (floor(a / st + 0.5)) * st;
-          float dl = length(lp - ${LAND.toFixed(2)} * vec2(cos(aj), sin(aj)));
+          float dl = length(lp - ${LAND_.toFixed(2)} * vec2(cos(aj), sin(aj)));
           float foam = exp(-dl * dl * 1.6) * (0.55 + 0.45 * vnoise(lp * 6.0 + uTime * 3.0));
-          float dr = abs(length(lp) - ${(PL_R + 0.25).toFixed(2)});
+          float dr = abs(length(lp) - ${(PL_R_ + 0.25).toFixed(2)});
           foam = max(foam, exp(-dr * dr * 9.0) * 0.6 * vnoise(lp * 7.0 - uTime * 2.5));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.96, 0.97), clamp(foam, 0.0, 1.0) * 0.75);
         }`)
@@ -104,7 +106,7 @@ function waterMaterial(cx, cz) {
         {
           vec2 lp = vWaWP.xz - vec2(${cx.toFixed(2)}, ${cz.toFixed(2)});
           float r = length(lp);
-          float rimL = exp(-(${RIN.toFixed(2)} - r) * 0.55), plL = exp(-max(r - ${PL_R.toFixed(2)}, 0.0) * 0.7);
+          float rimL = exp(-(${RIN_.toFixed(2)} - r) * 0.55), plL = exp(-max(r - ${PL_R_.toFixed(2)}, 0.0) * 0.7);
           vec3 glow = vec3(0.45, 0.8, 1.0) * rimL * 0.9 + vec3(1.0, 0.85, 0.6) * plL * 0.55;
           totalEmissiveRadiance += glow * smoothstep(0.05, 0.5, uNight) * (0.8 + 0.2 * vnoise(lp * 1.3 + uTime * 0.7));
         }`);
@@ -112,7 +114,7 @@ function waterMaterial(cx, cz) {
 }
 
 // the jets: camera-facing ribbons along a parabola (worked out in the shader, so the jets can breathe)
-function jetMaterial(cx, cy, cz) {
+export function jetMaterial(cx, cy, cz) {
   const u = THREE.UniformsUtils.clone(THREE.UniformsLib.fog);
   Object.assign(u, {
     uNight: ATMO.uNight, uTime: ATMO.uTime, uFogSunDir: ATMO.uFogSunDir, uFogSunColor: ATMO.uFogSunColor,

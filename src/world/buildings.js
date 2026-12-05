@@ -1010,6 +1010,26 @@ function pickArch(b, dist, quarter, re, w, d, rnd) {
     }
     return s;
   }
+  if (dist === 'cove') {
+    // Palm Cove, the Spanish-revival seaside town: white resort hotels with round corners along the channel, warm
+    // stucco walk-ups under terracotta hip roofs, and a shopping street of pastel fronts with awnings in the middle;
+    // nothing tall (the city's skyline is the view across the water)
+    const r = rnd(), front = b.bz === 10;
+    if (front && r < 0.5) {
+      set({ arch: 'marina', style: STYLE.RESI, fh: 3.2, cw: 3.2, mat: [5, rnd() < 0.6 ? 0 : 1], col: pickC(rnd, WHITE) });
+      s.h = 16 + rnd() * 18;
+      if (narrow > 15 && rnd() < 0.7) { s.corner = 'round'; s.cr = 3 + rnd() * 4; }
+    } else if (!front && r < 0.45) {
+      set({ arch: 'shoprow', style: STYLE.SHOP, fh: 3.4, cw: 3.0, mat: [Math.max(w, d) > 22 ? 7 : 5, 0], col: pickC(rnd, MED) });
+      s.h = 4.6 + 3.4 * Math.floor(rnd() * 2) + 0.6;
+      s.awnings = true;
+    } else {
+      set({ arch: 'med', style: STYLE.RESI, fh: 3.2, cw: 2.6, mat: [Math.max(w, d) > 20 ? 7 : 5, 5], col: pickC(rnd, rnd() < 0.5 ? WHITE : MED), tint: pickC(rnd, SHUTTER) });
+      s.h = 4.6 + 3.2 * (1 + Math.floor(rnd() * (front ? 4 : 3)));
+      s.roof = rnd() < 0.9 ? 'hip' : 'flat';
+    }
+    return s;
+  }
   if (dist === 'luna') {
     // Luna Island, the nightlife strip: pastel Art Deco hotels (a share of them with neon), white resort blocks and a
     // few sleek mid-rises, taller than the coast's

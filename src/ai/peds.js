@@ -850,9 +850,11 @@ export class Ped extends Actor {
       else if (this.state !== 'fight') { this.state = 'flee'; this.timer = rand(5, 9); if (!this.threat) this.threat = { x: G.player.pos.x, z: G.player.pos.z }; }
     }
     const seated = (this.state === 'sit' || (this.state === 'patron' && this.home && this.home.sit)) && !this.isDown;
-    if (seated) {
+    // (a runner is held on the treadmill's belt the same way: the machine's collision box would push them off it)
+    const onBelt = this.state === 'patron' && this.home && this.home.run && !this.isDown;
+    if (seated || onBelt) {
       if (this.state === 'patron') { this.pos.x = this.home.x; this.pos.z = this.home.z; this.heading = this.home.heading; }
-      this.pos.y = groundHeight(this.pos.x, this.pos.z);
+      this.pos.y = groundHeight(this.pos.x, this.pos.z) + (onBelt ? 0.2 : 0);
       this.vel.set(0, 0, 0); this.speedNow = 0; this.grounded = true;
     } else if (grap) {
       // (held: straight to the hold point - walls still stop it; holding: standing to it)

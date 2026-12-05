@@ -573,3 +573,147 @@ export function displayStand(k, a, d) {
     for (let i = 0; i < n; i++) { const t = (i / n) * Math.PI * 2, pi = 16 + Math.floor(k.rnd() * 16); k.lathe(a + Math.cos(t) * (r - 0.06), d + Math.sin(t) * (r - 0.06), [[0.025, y + 0.012], [0.027, y + 0.09], [0.015, y + 0.11]], PRODUCT_BG[pi] || '#888888', { seg: 8, pat: 10 }); }
   }
 }
+
+// ---------- an empty shop to let ----------
+// What the last tenant left and the fit-out crew brought: taped cardboard boxes stacked in the back corner on the far
+// side from the door and a short row along that wall, flattened cartons leaning on the back wall, a stepladder under
+// the bare wires of a removed light, a drop cloth with a paint bucket and a roller tray, filler patches on the door-side
+// wall, the shadows and screw holes of the shelving that hung on the far wall, the outline of the old counter on the
+// floor, a broom in a corner, post piled up inside the door. Every collision box keeps clear of the others.
+const KRAFT = ['#b08a5a', '#a8804e', '#c09a68', '#9a7448', '#b8956a'];
+// a carton w long (along yaw from +a) by dd deep by h high standing at y0; open: no tape, the dark inside showing (the
+// caller adds the flaps)
+function carton(k, a, d, y0, w, dd, h, yaw, col, label, open = false) {
+  const c = Math.cos(yaw), s = Math.sin(yaw), U = [c, s, 0], V = [0, 0, 1];
+  k.obox(a, d, y0 + h / 2, U, V, w / 2, h / 2, dd / 2, col, { pat: 2, sc: 2.5 });
+  if (open) { k.obox(a, d, y0 + h + 0.001, U, V, w / 2 - 0.012, 0.001, dd / 2 - 0.012, '#2e2418'); return; }
+  // the tape along the top seam and down both ends
+  k.obox(a, d, y0 + h + 0.0015, U, V, w / 2 + 0.002, 0.0015, 0.026, '#7d6040');
+  for (const e of [-1, 1]) k.obox(a + c * e * (w / 2 + 0.0015), d + s * e * (w / 2 + 0.0015), y0 + h - 0.06, U, V, 0.0015, 0.06, 0.026, '#7d6040');
+  // a shipping label on the long face that looks towards -d at yaw 0 (the room side of a stack on the back wall)
+  if (label) k.obox(a + s * (dd / 2 + 0.002), d - c * (dd / 2 + 0.002), y0 + h * 0.62, U, V, 0.07, 0.05, 0.0015, '#f2efe8');
+}
+export function vacantRoom(k, u, back, HC) {
+  const W2 = u.uw / 2, D = u.ud, dA = u.doorA;
+  const sg = dA > 0 ? -1 : 1, wF = sg * (W2 - 0.12), X = (x) => wF - sg * x, xMax = u.uw - 0.24;
+  const span = (x0, x1) => [Math.min(X(x0), X(x1)), Math.max(X(x0), X(x1))];
+  const sideF = sg > 0 ? 'right' : 'left', sideD = sg > 0 ? 'left' : 'right';
+  // the stack in the back corner: 2 x 2 columns of 1-3 cartons, nudged and turned a little
+  let top = 0;
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+    const n = 1 + Math.floor(k.rnd() * 3) - (i + j === 2 ? 1 : 0);
+    let y = 0;
+    for (let q = 0; q < Math.max(1, n); q++) {
+      const w = k.r(0.5, 0.58), dd = k.r(0.4, 0.48), h = k.r(0.34, 0.44);
+      carton(k, X(0.2 + w / 2 + i * 0.64 + k.r(-0.02, 0.02)), back - 0.2 - dd / 2 - j * 0.54 + k.r(-0.02, 0.02), y, w, dd, h, k.r(-0.08, 0.08) * (q ? 1 : 0.4), k.pick(KRAFT), j === 1 && k.rnd() < 0.6);
+      y += h;
+    }
+    top = Math.max(top, y);
+  }
+  k.colBox(...span(0.15, 1.5), back - 1.3, back - 0.12, Math.min(top, 1.4));
+  k.shadowRect(...span(0.15, 1.5), back - 1.3, back - 0.12, 0.2, 0.4);
+  k.wallTake('back', ...span(0.0, 1.55)); k.wallTake(sideF, back - 1.35, back);
+  // a short row along the far wall half way in, one carton open with its flaps up
+  const rd = Math.max(2.6, D * 0.48);
+  for (let i = 0; i < 2; i++) {
+    const w = 0.56, dd = 0.44, h = k.r(0.36, 0.42), d = rd - 0.33 + i * 0.66, a = X(0.18 + dd / 2);
+    carton(k, a, d, 0, w, dd, h, i === 1 ? Math.PI / 2 : Math.PI / 2 + k.r(-0.06, 0.06), k.pick(KRAFT), false, i === 1);
+    // the flaps of the opened one, folded back out over its long sides
+    if (i === 1) for (const e of [-1, 1]) k.obox(a + e * (dd / 2 + 0.066), d, h + 0.088, [e * 0.6, 0, 0.8], [0, 1, 0], 0.11, w / 2 - 0.01, 0.003, '#a07a4c', { pat: 2, sc: 2.5 });
+  }
+  k.colBox(...span(0.12, 0.7), rd - 0.66, rd + 0.66, 0.45);
+  k.wallTake(sideF, rd - 0.7, rd + 0.7);
+  // flattened cartons leaning on the back wall (wide rooms)
+  if (u.uw >= 6.5) {
+    const t = 0.2, ct = Math.cos(t), st = Math.sin(t);
+    for (let i = 0; i < 3; i++) {
+      const w = k.r(0.8, 1.0), h = k.r(0.6, 0.78), x = 1.95 + i * 0.42;
+      k.obox(X(x + w / 2), back - 0.04 - (h / 2) * st - i * 0.018, (h / 2) * ct, [1, 0, 0], [0, st, ct], w / 2, h / 2, 0.005, k.pick(KRAFT), { pat: 2, sc: 2.5 });
+    }
+    k.colBox(...span(1.9, 3.85), back - 0.26, back - 0.12, 0.8);
+    k.wallTake('back', ...span(1.9, 3.85));
+  }
+  // the stepladder under the bare wires of a removed light, a paint can on its top
+  const la = X(Math.min(u.uw * 0.5, xMax - 2.4)), ld = Math.max(3.0, D * 0.42);
+  const AL = '#b9bdc2';
+  for (const e of [-1, 1]) {
+    k.tube([la + e * 0.23, ld - 0.34, 0], [la + e * 0.19, ld - 0.02, 1.22], 0.018, AL, { seg: 6, layer: 'metal' });
+    k.tube([la + e * 0.23, ld + 0.36, 0], [la + e * 0.19, ld + 0.03, 1.18], 0.016, AL, { seg: 6, layer: 'metal' });
+    k.cyl(la + e * 0.23, ld - 0.34, 0.024, 0, 0.03, '#2a2b2e', { seg: 6, noAO: true });
+    k.cyl(la + e * 0.23, ld + 0.36, 0.022, 0, 0.03, '#2a2b2e', { seg: 6, noAO: true });
+  }
+  for (const [y, z] of [[0.3, -0.27], [0.6, -0.19], [0.9, -0.11]]) k.box(la - 0.21, la + 0.21, ld + z - 0.05, ld + z + 0.05, y - 0.02, y, AL, { layer: 'metal', noAO: true });
+  k.box(la - 0.2, la + 0.2, ld - 0.12, ld + 0.12, 1.2, 1.23, '#3a3c40', { noAO: true });
+  for (const e of [-1, 1]) k.tube([la + e * 0.21, ld - 0.08, 0.62], [la + e * 0.21, ld + 0.24, 0.62], 0.006, '#2a2b2e', { seg: 4 });   // the spreader bars
+  k.lathe(la + 0.06, ld, [[0.085, 1.23], [0.085, 1.35], [0.0, 1.355]], '#e9e6df', { seg: 12, layer: 'metal' });
+  k.box(la + 0.06 - 0.05, la + 0.06 + 0.05, ld - 0.086, ld - 0.084, 1.26, 1.33, '#c8452e', { noAO: true });
+  k.colBox(la - 0.26, la + 0.26, ld - 0.38, ld + 0.4, 1.25);
+  k.shadowRect(la - 0.25, la + 0.25, ld - 0.36, ld + 0.38, 0.12, 0.25);
+  k.cyl(la, ld, 0.07, HC - 0.03, HC, '#f2f0ea', { seg: 10, noAO: true });   // the blanked-off box in the ceiling
+  for (const [e, c] of [[-0.02, '#2a2b2e'], [0.02, '#8a5a2e'], [0.0, '#4a8a4a']]) k.tube([la + e, ld + e * 0.5, HC - 0.03], [la + e * 3, ld + 0.04 + e, HC - 0.34 - Math.abs(e) * 2], 0.005, c, { seg: 4 });
+  // a drop cloth by the door-side wall with a paint bucket and a roller tray, filler patches on the wall above
+  const cd0 = Math.max(3.4, D * 0.55), cx0 = xMax - 1.55;
+  if (cd0 + 1.1 < back - 0.8) {
+    k.box(...span(cx0, xMax - 0.05), cd0, cd0 + 1.05, 0.002, 0.008, '#e6e0d4', { pat: 16, sc: 0.6, noAO: true });
+    for (let i = 0; i < 7; i++) { const a = X(k.r(cx0 + 0.1, xMax - 0.15)), d = k.r(cd0 + 0.08, cd0 + 0.97); k.cyl(a, d, k.r(0.012, 0.035), 0.008, 0.0095, k.pick(['#f4f2ec', '#c9d6dc', '#f4f2ec']), { seg: 7, noAO: true }); }
+    const ba = X(xMax - 0.38), bd = cd0 + 0.32;
+    k.lathe(ba, bd, [[0.135, 0.008], [0.15, 0.36], [0.158, 0.37], [0.158, 0.385], [0.0, 0.388]], '#f4f3ef', { seg: 16, col: true, ao: [0.15, 0.05, 0.35] });
+    k.box(ba - 0.07, ba + 0.07, bd - 0.153, bd - 0.151, 0.14, 0.26, '#2e6aa8', { noAO: true });   // the brand label
+    k.tube([ba - 0.155, bd, 0.33], [ba, bd + 0.02, 0.47], 0.004, '#2a2b2e', { seg: 4 });
+    k.tube([ba, bd + 0.02, 0.47], [ba + 0.155, bd, 0.33], 0.004, '#2a2b2e', { seg: 4 });
+    const ta = X(xMax - 0.95), td = cd0 + 0.62;
+    k.box(ta - 0.18, ta + 0.18, td - 0.21, td + 0.21, 0.008, 0.06, '#8a8d92', { layer: 'metal' });
+    k.box(ta - 0.15, ta + 0.15, td - 0.02, td + 0.18, 0.06, 0.063, '#efe8d8', { noAO: true });   // paint in the well
+    k.tube([ta - 0.12, td - 0.1, 0.1], [ta + 0.12, td - 0.1, 0.1], 0.042, '#efe6d0', { seg: 10, caps: true });
+    k.tube([ta + 0.12, td - 0.1, 0.1], [ta + 0.17, td - 0.1, 0.14], 0.006, '#c9ccd0', { seg: 4, layer: 'metal' });
+    k.tube([ta + 0.17, td - 0.1, 0.14], [ta + 0.17, td - 0.42, 0.2], 0.014, '#1d1d1f', { seg: 6, caps: true });
+    k.colBox(...span(xMax - 1.2, xMax - 0.7), td - 0.25, td + 0.25, 0.15);
+    const wa = sg > 0 ? -W2 + 0.12 : W2 - 0.12, f = sg > 0 ? 1 : -1;
+    for (let i = 0; i < 4; i++) { const d = k.r(cd0 - 0.2, cd0 + 1.4), y = k.r(0.7, 2.1), w = k.r(0.12, 0.34), h = k.r(0.08, 0.26); k.box(wa, wa + f * 0.004, d - w / 2, d + w / 2, y - h / 2, y + h / 2, '#efebe4', { noAO: true }); }
+    k.take(...span(cx0, xMax), cd0, cd0 + 1.05); k.wallTake(sideD, cd0 - 0.4, cd0 + 1.6);
+    // the crew's tripod work light aimed at that wall (the power is on, the shop's own lights are out), its cable
+    // running to a socket
+    const wa2 = X(xMax - 2.05), wd = cd0 + 0.55, f2 = sg > 0 ? -1 : 1;   // f2: towards the door-side wall
+    for (let i = 0; i < 3; i++) { const t = (i / 3) * Math.PI * 2 + 0.5; k.tube([wa2 + Math.cos(t) * 0.36, wd + Math.sin(t) * 0.36, 0.0], [wa2, wd, 0.55], 0.012, '#d8a21e', { seg: 5 }); }
+    k.tube([wa2, wd, 0.5], [wa2, wd, 1.62], 0.016, '#2a2b2e', { seg: 6, layer: 'metal' });
+    k.tube([wa2, wd - 0.26, 1.62], [wa2, wd + 0.26, 1.62], 0.014, '#2a2b2e', { seg: 6, layer: 'metal' });
+    for (const e of [-0.2, 0.2]) {
+      const n = [f2 * 0.94, 0, -0.34];
+      k.obox(wa2 + f2 * 0.03, wd + e, 1.66, [0, 1, 0], [-n[2] * f2, 0, Math.abs(n[0])], 0.12, 0.09, 0.05, '#d8a21e');
+      k.obox(wa2 + f2 * 0.082, wd + e, 1.645, [0, 1, 0], [-n[2] * f2, 0, Math.abs(n[0])], 0.1, 0.07, 0.002, '#fffaf0', { layer: 'glow', k: 1.6 });
+    }
+    k.light(wa2 + f2 * 1.15, wd, 1.5, '#f1f4ff', 8, 7.5, 0.3);   // (out towards the wall it lights, not on the stand)
+    k.colBox(wa2 - 0.3, wa2 + 0.3, wd - 0.3, wd + 0.3, 1.7);
+    k.tube([wa2, wd, 0.01], [X(xMax - 0.02), wd + 0.9, 0.01], 0.006, '#1d1d1f', { seg: 4 });
+    k.tube([X(xMax - 0.02), wd + 0.9, 0.01], [X(xMax - 0.02), wd + 0.9, 0.3], 0.006, '#1d1d1f', { seg: 4 });
+    k.box(...span(xMax - 0.012, xMax), wd + 0.84, wd + 0.96, 0.27, 0.39, '#f2f0ea', { noAO: true });
+  }
+  // where the shelving hung on the far wall: paler panels, screw holes in pairs
+  const sw = sg > 0 ? W2 - 0.12 : -W2 + 0.12, sf = -sg;
+  for (let i = 0; i < 3; i++) {
+    const d0 = 1.7 + i * 1.25;
+    if (d0 + 1.0 > rd - 0.8 && d0 < rd + 0.8) continue;
+    if (d0 + 1.0 > back - 1.4) break;
+    k.box(sw, sw + sf * 0.003, d0, d0 + 1.0, 0.25, 2.1, '#e2dfd8', { noAO: true });
+    k.wallTake(sideF, d0, d0 + 1.0);
+    for (const d of [d0 + 0.06, d0 + 0.94]) for (let y = 0.5; y < 2.05; y += 0.5) k.box(sw + sf * 0.003, sw + sf * 0.0045, d - 0.006, d + 0.006, y - 0.006, y + 0.006, '#3a3836', { noAO: true });
+  }
+  // the old counter's outline on the floor (a paler, cleaner patch, bolt holes at its corners)
+  {
+    const [o0, o1] = span(0.9, Math.min(3.5, xMax * 0.4)), q0 = 1.9, q1 = 2.55;
+    k.box(o0, o1, q0, q1, 0.0, 0.003, '#a9a7a2', { pat: 8, noAO: true });
+    for (const a of [o0 + 0.06, o1 - 0.06]) for (const d of [q0 + 0.06, q1 - 0.06]) k.cyl(a, d, 0.008, 0.003, 0.004, '#2a2a2a', { seg: 6, noAO: true });
+  }
+  // a broom against the wall in the back corner on the door side
+  {
+    const a0 = X(xMax - 0.1), a1 = X(xMax - 0.32), d = back - 0.45;
+    k.tube([a1, d, 0.1], [a0, d + 0.02, 1.3], 0.012, '#8a6a42', { seg: 6 });
+    k.obox(a1 - (a0 - a1) * 0.02, d, 0.05, [0, 1, 0], [-(a0 - a1) / Math.abs(a0 - a1) * 0.2, 0, 0.98], 0.15, 0.05, 0.03, '#2a2b2e');
+    k.take(...span(xMax - 0.4, xMax), d - 0.2, d + 0.2); k.wallTake(sideD, d - 0.25, d + 0.25);
+  }
+  // post on the door mat inside the door
+  for (let i = 0; i < 6; i++) {
+    const a = dA + k.r(-0.55, 0.55), d = k.r(0.45, 0.95), t = k.r(-0.8, 0.8);
+    k.obox(a, d, 0.036 + i * 0.0015, [Math.cos(t), Math.sin(t), 0], [0, 0, 1], k.r(0.09, 0.12), 0.0012, k.r(0.05, 0.07), k.pick(['#f4f2ec', '#f4f2ec', '#e8dcc0', '#dfe8f0']), { noAO: true });
+  }
+}

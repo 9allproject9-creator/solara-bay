@@ -27,6 +27,13 @@ window.startFree = async () => {
   for (let i = 0; i < 30; i++) window.__frame();
 };
 window.restoreLoop = () => { const G = window.__G; G.__fixedDt = 0; G.renderer.r.setAnimationLoop(() => window.__frame()); };
+// frameMs(n): n frames, each waited out on the GPU too (a one-pixel read), median and longest in ms
+window.frameMs = (n = 7) => {
+  const gl = window.__G.renderer.r.getContext(), px = new Uint8Array(4), t = [];
+  for (let i = 0; i < n; i++) { const t0 = performance.now(); window.__frame(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); t.push(performance.now() - t0); }
+  t.sort((a, b) => a - b);
+  return { med: t[Math.floor(n / 2)], max: t[n - 1] };
+};
 
 // camLab: free-camera shots of the city (architecture checks), through photo mode with its limits lifted.
 // shots: [{ label, pos: [x, y, z], look: [x, y, z], hour, rain, fov, player: [x, z] (default under the camera) }]
@@ -87,25 +94,330 @@ window.interiorLab = async (shots, name, opt = {}) => {
     P.pos.x = sx; P.pos.z = sz; if (P.vel) P.vel.set(0, 0, 0);
     for (let i = 0; i < 70; i++) window.__frame();
     const loc = (v) => { const a = v[0] === 'door' ? u.doorA : v[0], d = v[1] === 'back' ? u.ud - 0.6 : v[1]; const [x, z] = u.P(a, d); return [x, 0.12 + (v[2] ?? 1.6), z]; };
-    const cp = loc(s.cam || ['door', 0.7, 1.65]), lp = loc(s.look || [0, 'back', 1.4]);
+    const fv = (v) => (typeof v === 'function' ? v(u) : v);   // cam / look may be worked out from the unit: (u) => [a, d, y]
+    const cp = loc(fv(s.cam) || ['door', 0.7, 1.65]), lp = loc(fv(s.look) || [0, 'back', 1.4]);
     ph.enter();
     ph.pos.set(cp[0], cp[1], cp[2]); ph.anchor.set(cp[0], cp[1], cp[2]);
     const dx = lp[0] - cp[0], dy = lp[1] - cp[1], dz = lp[2] - cp[2];
     ph.yaw = Math.atan2(-dx, -dz); ph.pitch = Math.atan2(dy, Math.hypot(dx, dz)); ph.roll = 0; ph.fov = s.fov || 62;
     if (opt.hidePlayer !== false) P.human.root.visible = false;
     for (let i = 0; i < 12; i++) window.__frame();
-    const t0 = performance.now(); window.__frame(); const ms = performance.now() - t0;
+    const fm = window.frameMs(opt.frames || 7);
     const inf = r.info.render;
-    log.push(`${s.label}: ${u.kind} '${u.name}' ${u.uw.toFixed(1)}x${u.ud.toFixed(1)} calls ${inf.calls} tris ${(inf.triangles / 1e6).toFixed(2)}M frame ${ms.toFixed(1)}ms`);
+    let line = `${s.label}: ${u.kind} '${u.name}' ${u.uw.toFixed(1)}x${u.ud.toFixed(1)} calls ${inf.calls} tris ${(inf.triangles / 1e6).toFixed(2)}M frame ${fm.med.toFixed(1)}ms (max ${fm.max.toFixed(1)})`;
     g.drawImage(r.domElement, 0, 0, W0, H0, (k % cols) * W, Math.floor(k / cols) * H, W, H);
+    if (opt.lum) {
+      // mean brightness (sRGB luma, 0-255) of the picture and of its top third (the ceiling)
+      const px = g.getImageData((k % cols) * W, Math.floor(k / cols) * H, W, H).data;
+      let sum = 0, top = 0, nt = 0;
+      for (let i = 0; i < px.length; i += 4) { const l = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]; sum += l; if (i / 4 < W * Math.floor(H / 3)) { top += l; nt++; } }
+      line += ` lum ${(sum / (px.length / 4)).toFixed(1)} top ${(top / nt).toFixed(1)}`;
+    }
+    log.push(line);
     g.fillStyle = '#000a'; g.fillRect((k % cols) * W, Math.floor(k / cols) * H, W, 22);
     g.fillStyle = '#fff'; g.font = 'bold 14px sans-serif'; g.fillText(s.label, (k % cols) * W + 8, Math.floor(k / cols) * H + 16);
     P.human.root.visible = true;
+    await new Promise((res) => setTimeout(res, 0));
   }
   if (ph.on) ph.exit();
   G.atmos.timeFrozen = false;
   await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', opt.q || 0.86) });
   return log;
+};
+
+// ---------- room layout checks (world/units.js and the fit modules) ----------
+// roomScan(u): what stands in a built unit's room, in its own frame (a along the storefront, d inward): the furniture
+// and the building as shapes, a floor grid (10 cm) of where a person (radius r) can stand, what can be walked to
+// from the street outside the door, and whether the room can be got into any other way than the door
+window.roomScan = (u, opt = {}) => {
+  const G = window.__G, S = G.world.statics, F = u.F, R = opt.r ?? 0.33, cs = 0.1, yF = 0.15;
+  const W2 = u.uw / 2, D = u.ud, back = D - 0.12;
+  const loc = (x, z) => { const dx = x - F.ox, dz = z - F.oz; return [dx * F.rx + dz * F.rz, dx * F.ix + dz * F.iz]; };
+  const P = (a, d) => [F.ox + F.rx * a + F.ix * d, F.oz + F.rz * a + F.iz * d];
+  const toL = (o) => {
+    if (o.kind === 'cyl') { const p = loc(o.x, o.z); return { c: true, a: p[0], d: p[1], r: o.r, o, why: o.why || (o.glass ? 'glass' : 'building') }; }
+    const p = loc(o.minX, o.minZ), q = loc(o.maxX, o.maxZ);
+    return { c: false, a0: Math.min(p[0], q[0]), a1: Math.max(p[0], q[0]), d0: Math.min(p[1], q[1]), d1: Math.max(p[1], q[1]), o, why: o.why || (o.glass ? 'glass' : 'building') };
+  };
+  const mine = new Set(u.cols || []);
+  const furn = (u.cols || []).filter((o) => !o.dead).map(toL);
+  const c0 = P(-W2 - 1.5, -3), c1 = P(W2 + 1.5, D + 1.5);
+  const bld = S.query(Math.min(c0[0], c1[0]), Math.min(c0[1], c1[1]), Math.max(c0[0], c1[0]), Math.max(c0[1], c1[1]), [])
+    .filter((o) => !mine.has(o) && o.maxY > yF + 0.1 && o.minY < yF + 1.7).map(toL);
+  const dist = (s, a, d) => (s.c ? Math.hypot(a - s.a, d - s.d) - s.r : Math.hypot(Math.max(s.a0 - a, 0, a - s.a1), Math.max(s.d0 - d, 0, d - s.d1)));
+  // the floor grid: margins outside the side / back walls and the sidewalk in front
+  const a0g = -W2 - 1.0, d0g = -2.6, nx = Math.ceil((u.uw + 2.0) / cs), nz = Math.ceil((D + 3.6) / cs);
+  const A = (i) => a0g + (i + 0.5) * cs, Dd = (j) => d0g + (j + 0.5) * cs;
+  const blocked = new Uint8Array(nx * nz);
+  for (const s of furn.concat(bld)) {
+    const ea0 = (s.c ? s.a - s.r : s.a0) - R, ea1 = (s.c ? s.a + s.r : s.a1) + R, ed0 = (s.c ? s.d - s.r : s.d0) - R, ed1 = (s.c ? s.d + s.r : s.d1) + R;
+    const i0 = Math.max(0, Math.floor((ea0 - a0g) / cs)), i1 = Math.min(nx - 1, Math.floor((ea1 - a0g) / cs));
+    const j0 = Math.max(0, Math.floor((ed0 - d0g) / cs)), j1 = Math.min(nz - 1, Math.floor((ed1 - d0g) / cs));
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) if (!blocked[i * nz + j] && dist(s, A(i), Dd(j)) < R) blocked[i * nz + j] = 1;
+  }
+  const inRoom = (a, d) => a > -W2 + 0.12 && a < W2 - 0.12 && d > 0.3 && d < back;
+  // flood from the street in front of the door (8-way, no cutting corners); shut: the door gap closed off
+  const flood = (shut) => {
+    const seen = new Uint8Array(nx * nz), q = [];
+    const ok = (i, j) => i >= 0 && j >= 0 && i < nx && j < nz && !blocked[i * nz + j] && !(shut && Math.abs(A(i) - u.doorA) < 1.0 && Dd(j) > -0.2 && Dd(j) < 0.45);
+    let si = Math.floor((u.doorA - a0g) / cs), sj = Math.floor((-1.3 - d0g) / cs);
+    if (!ok(si, sj)) { let best = null, bd = 1e9; for (let i = 0; i < nx; i++) for (let j = 0; j < Math.floor((-0.4 - d0g) / cs); j++) if (ok(i, j)) { const e = Math.hypot(A(i) - u.doorA, Dd(j) + 1.3); if (e < bd) { bd = e; best = [i, j]; } } if (!best || bd > 2.5) return { seen, start: null }; [si, sj] = best; }
+    seen[si * nz + sj] = 1; q.push(si * nz + sj);
+    for (let h = 0; h < q.length; h++) {
+      const i = Math.floor(q[h] / nz), j = q[h] % nz;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const ii = i + di, jj = j + dj;
+        if (!ok(ii, jj) || seen[ii * nz + jj]) continue;
+        if (di && dj && (!ok(i + di, j) || !ok(i, j + dj))) continue;
+        seen[ii * nz + jj] = 1; q.push(ii * nz + jj);
+      }
+    }
+    return { seen, start: [si, sj] };
+  };
+  const open = flood(false), shut = flood(true);
+  return { u, R, cs, W2, D, back, furn, bld, dist, nx, nz, a0g, d0g, A, Dd, blocked, inRoom, reach: open.seen, start: open.start, shutReach: shut.seen };
+};
+
+// layoutCheck({ kinds, legacy, per, ids, alt, r, tol, pocket }): builds rooms away from the player - every unit, or
+// only these kinds / the old shops (legacy) / the first `per` of each kind / ids (indexes into units) - and checks
+// the layout. alt: n other seeds per unit as well (layout bugs that the map's own seeds happen not to show). Kinds of
+// finding:
+//  overlap  two pieces of furniture whose collision boxes overlap more than tol (2 cm)
+//  wall     furniture poking into the building (walls, the storefront glass)
+//  door     the way in from the street is blocked outside the door
+//  counter  no walking from the door to the counter's prompt spot (counter.a, counter.d - 1)
+//  spot     a standing customer inside furniture or a wall, a seated one outside the room
+//  staff    the clerk's spot inside furniture
+//  leak     the room can be got into other than through the door (a gap in the building's collision)
+//  pocket   free floor of pocket m² (1.0) or more that cannot be walked to from the door (not staff-only floor the
+//           room shuts off on purpose: u.closed)
+// Returns { checked, ms, counts, issues: [{ id, kind, seed, size, type, msg, at }] }.
+window.layoutCheck = async (opt = {}) => {
+  const G = window.__G, U = G.world.units;
+  const tol = opt.tol ?? 0.02, pocketMin = opt.pocket ?? 1.0;
+  let list = U.units.filter((u) => (!opt.kinds || opt.kinds.includes(u.kind)) && (opt.legacy === undefined || !!u.legacy === !!opt.legacy));
+  if (opt.ids) list = list.filter((u) => opt.ids.includes(U.units.indexOf(u)));
+  if (opt.per) { const n = {}; list = list.filter((u) => { const key = u.kind + (u.legacy ? 'L' : ''); n[key] = (n[key] || 0) + 1; return n[key] <= opt.per; }); }
+  const issues = [], counts = {}, t0 = performance.now();
+  let checked = 0, built = 0;
+  const f2 = (v) => v.toFixed(2);
+  U.dbg.tag = true;
+  try {
+    for (const u of list) {
+      const seeds = [u.seed];
+      if (!u.built) for (let i = 0; i < (opt.alt || 0); i++) seeds.push((u.seed * 7919 + 104729 * (i + 1)) % 1000000007);
+      for (const seed of seeds) {
+        const was = u.built, snap = was ? null : Object.assign({}, u);
+        const add = (type, msg, at) => { counts[type] = (counts[type] || 0) + 1; issues.push({ id: U.units.indexOf(u), kind: u.kind + (u.legacy ? '(old)' : ''), seed, size: u.uw.toFixed(1) + 'x' + u.ud.toFixed(1), type, msg, at }); };
+        try {
+          if (!was) { u.seed = seed; U.build(u); built++; }
+          while (u.later) U.stock(1e9);
+          const s = window.roomScan(u, opt), { furn, bld, dist, inRoom, nz, A, Dd, reach, shutReach, blocked, nx, W2, back } = s;
+          checked++;
+          // furniture against furniture / the building
+          const over = (p, q) => {
+            if (!p.c && !q.c) { const oa = Math.min(p.a1, q.a1) - Math.max(p.a0, q.a0), od = Math.min(p.d1, q.d1) - Math.max(p.d0, q.d0); return oa > 0 && od > 0 ? Math.min(oa, od) : 0; }
+            if (p.c && q.c) return p.r + q.r - Math.hypot(p.a - q.a, p.d - q.d);
+            const c = p.c ? p : q, b = p.c ? q : p;
+            if (c.a > b.a0 && c.a < b.a1 && c.d > b.d0 && c.d < b.d1) return c.r + Math.min(c.a - b.a0, b.a1 - c.a, c.d - b.d0, b.d1 - c.d);
+            return c.r - Math.hypot(c.a - Math.max(b.a0, Math.min(c.a, b.a1)), c.d - Math.max(b.d0, Math.min(c.d, b.d1)));
+          };
+          const mid = (p) => (p.c ? [p.a, p.d] : [(p.a0 + p.a1) / 2, (p.d0 + p.d1) / 2]);
+          for (let i = 0; i < furn.length; i++) {
+            for (let j = i + 1; j < furn.length; j++) {
+              const o = over(furn[i], furn[j]);
+              if (o > tol) add('overlap', `${furn[i].why} [${mid(furn[i]).map(f2)}] x ${furn[j].why} [${mid(furn[j]).map(f2)}] by ${f2(o)}`, mid(furn[i]));
+            }
+            for (const b of bld) { const o = over(furn[i], b); if (o > tol) add('wall', `${furn[i].why} [${mid(furn[i]).map(f2)}] into ${b.why} by ${f2(o)}`, mid(furn[i])); }
+          }
+          if (!s.start) add('door', 'nowhere to stand in front of the door');
+          // the counter's prompt spot
+          if (u.counter && s.start) {
+            const ta = u.counter.a, td = u.counter.d - 1.0;
+            let bd = 1e9;
+            for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) if (reach[i * nz + j]) bd = Math.min(bd, Math.hypot(A(i) - ta, Dd(j) - td));
+            if (bd > 0.6) add('counter', `counter prompt spot [${f2(ta)}, ${f2(td)}] ${bd > 100 ? 'unreachable' : f2(bd) + ' m from where one can walk'}`, [ta, td]);
+          }
+          // customers and the clerk
+          const clear = (a, d) => { let m = 1e9, w = ''; for (const sh of furn.concat(bld)) { const e = dist(sh, a, d); if (e < m) { m = e; w = sh.why; } } return [m, w]; };
+          for (const sp of u.spots || []) {
+            const inside = sp.a > -W2 + 0.27 && sp.a < W2 - 0.27 && sp.d > 0.45 && sp.d < back - 0.15;
+            if (!inside) { add('spot', `${sp.sit ? 'seated' : 'standing'} customer (${sp.pose || '-'}) outside the room [${f2(sp.a)}, ${f2(sp.d)}]`, [sp.a, sp.d]); continue; }
+            if (sp.sit || sp.run) continue;   // (a runner is held on the treadmill's belt like a seated one on the seat)
+            const [m, w] = clear(sp.a, sp.d);
+            if (m < s.R - 0.06) add('spot', `standing customer (${sp.pose || '-'}${sp.run ? ', run' : ''}) [${f2(sp.a)}, ${f2(sp.d)}] ${f2(m)} m from ${w}`, [sp.a, sp.d]);
+          }
+          if (u.staff) { const [m, w] = clear(u.staff.a, u.staff.d); if (m < s.R - 0.08) add('staff', `clerk spot [${f2(u.staff.a)}, ${f2(u.staff.d)}] ${f2(m)} m from ${w}`, [u.staff.a, u.staff.d]); }
+          // other ways in; floor nobody can walk to
+          let leak = null;
+          for (let i = 0; i < nx && !leak; i++) for (let j = 0; j < nz; j++) if (shutReach[i * nz + j] && inRoom(A(i), Dd(j))) { leak = [A(i), Dd(j)]; break; }
+          if (leak) add('leak', `the room can be walked into at [${leak.map(f2)}] with the door shut`, leak);
+          const seen = new Uint8Array(nx * nz);
+          for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+            const k0 = i * nz + j;
+            if (seen[k0] || blocked[k0] || reach[k0] || !inRoom(A(i), Dd(j))) continue;
+            const q = [k0]; seen[k0] = 1; let sa = 0, sd = 0;
+            for (let h = 0; h < q.length; h++) {
+              const ii = Math.floor(q[h] / nz), jj = q[h] % nz; sa += A(ii); sd += Dd(jj);
+              for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                const a = ii + di, b = jj + dj, kk = a * nz + b;
+                if (a < 0 || b < 0 || a >= nx || b >= nz || seen[kk] || blocked[kk] || reach[kk] || !inRoom(A(a), Dd(b))) continue;
+                seen[kk] = 1; q.push(kk);
+              }
+            }
+            const area = q.length * s.cs * s.cs;
+            // (staff-only floor the room closes off on purpose - u.closed rects - doesn't count)
+            let shut = 0;
+            for (const kk of q) { const a = A(Math.floor(kk / nz)), d = Dd(kk % nz); if ((u.closed || []).some((c) => a >= c[0] && a <= c[1] && d >= c[2] && d <= c[3])) shut++; }
+            if (area >= pocketMin && shut < q.length * 0.8) add('pocket', `${area.toFixed(1)} m² of floor round [${f2(sa / q.length)}, ${f2(sd / q.length)}] cannot be walked to`, [sa / q.length, sd / q.length]);
+          }
+        } catch (e) { add('error', String(e && e.stack || e).split('\n').slice(0, 3).join(' | ')); }
+        if (!was && u.built) U.drop(u);
+        if (snap) { for (const key of Object.keys(u)) if (!(key in snap)) delete u[key]; Object.assign(u, snap); }
+      }
+      if (checked % 12 === 0) await new Promise((r) => setTimeout(r, 0));
+    }
+  } finally { U.dbg.tag = false; }
+  return { checked, built, ms: Math.round(performance.now() - t0), counts, issues };
+};
+
+// layoutMap(ids, name, { cols, px, alt }): top-down maps of built rooms (units[id]) from roomScan - floor that can be
+// walked to (green), free but cut off (orange), furniture (grey, labelled overlaps red), the building (dark), customers
+// (blue, hollow = seated), the clerk (purple), the counter prompt spot (red cross), the door (yellow)
+window.layoutMap = async (ids, name, opt = {}) => {
+  const G = window.__G, U = G.world.units, px = opt.px || 28, cols = opt.cols || 3;
+  const items = ids.map((x) => (Array.isArray(x) ? x : [x, null]));
+  const cw = 22 * px + 20, ch = 17 * px + 34, rows = Math.ceil(items.length / cols);
+  const c = document.createElement('canvas'); c.width = cols * cw; c.height = rows * ch;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  U.dbg.tag = true;
+  try {
+    for (let n = 0; n < items.length; n++) {
+      const [id, seed] = items[n], u = U.units[id];
+      const was = u.built, snap = was ? null : Object.assign({}, u);
+      try {
+        if (!was) { if (seed !== null) u.seed = seed; U.build(u); }
+        while (u.later) U.stock(1e9);
+        const s = window.roomScan(u, opt), ox = (n % cols) * cw + 10, oy = Math.floor(n / cols) * ch + 26;
+        // a to the right, d downward (the street at the top); nothing drawn outside this map's own cell
+        const X = (a) => ox + (a - s.a0g) * px, Y = (d) => oy + (d - s.d0g) * px;
+        g.save(); g.beginPath(); g.rect((n % cols) * cw, Math.floor(n / cols) * ch, cw, ch); g.clip();
+        for (let i = 0; i < s.nx; i++) for (let j = 0; j < s.nz; j++) {
+          const k = i * s.nz + j, a = s.A(i), d = s.Dd(j);
+          g.fillStyle = s.blocked[k] ? (s.inRoom(a, d) ? '#e4e4e4' : '#f4f4f4') : s.reach[k] ? '#bfe8b0' : s.inRoom(a, d) ? '#ffb347' : '#fafafa';
+          g.fillRect(X(a - s.cs / 2), Y(d - s.cs / 2), s.cs * px + 0.5, s.cs * px + 0.5);
+        }
+        const shape = (sh, fill, stroke) => {
+          g.beginPath();
+          if (sh.c) g.arc(X(sh.a), Y(sh.d), sh.r * px, 0, Math.PI * 2); else g.rect(X(sh.a0), Y(sh.d0), (sh.a1 - sh.a0) * px, (sh.d1 - sh.d0) * px);
+          if (fill) { g.fillStyle = fill; g.fill(); }
+          if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1; g.stroke(); }
+        };
+        for (const b of s.bld) shape(b, b.why === 'glass' ? '#9ac7dbaa' : '#555', null);
+        for (const f of s.furn) shape(f, '#8a8a8acc', '#333');
+        g.strokeStyle = '#000'; g.lineWidth = 1; g.strokeRect(X(-s.W2 + 0.12), Y(0.3), (s.W2 * 2 - 0.24) * px, (s.back - 0.3) * px);
+        g.fillStyle = '#f5c400'; g.fillRect(X(u.doorA - 0.95), Y(0.0), 1.9 * px, 0.3 * px);
+        for (const sp of u.spots || []) { g.beginPath(); g.arc(X(sp.a), Y(sp.d), 0.25 * px, 0, Math.PI * 2); if (sp.sit) { g.strokeStyle = '#1f5fd1'; g.lineWidth = 2; g.stroke(); } else { g.fillStyle = '#1f5fd1'; g.fill(); } }
+        if (u.staff) { g.beginPath(); g.arc(X(u.staff.a), Y(u.staff.d), 0.25 * px, 0, Math.PI * 2); g.fillStyle = '#9b30d9'; g.fill(); }
+        if (u.counter) { const ta = u.counter.a, td = u.counter.d - 1; g.strokeStyle = '#e00'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(ta) - 6, Y(td) - 6); g.lineTo(X(ta) + 6, Y(td) + 6); g.moveTo(X(ta) + 6, Y(td) - 6); g.lineTo(X(ta) - 6, Y(td) + 6); g.stroke(); }
+        if (opt.mark) for (const m of opt.mark.filter((m) => m.id === id && (seed === null || m.seed === seed))) if (m.at) { g.strokeStyle = '#e00'; g.lineWidth = 2; g.beginPath(); g.arc(X(m.at[0]), Y(m.at[1]), 0.5 * px, 0, Math.PI * 2); g.stroke(); }
+        g.fillStyle = '#000'; g.font = 'bold 13px sans-serif';
+        g.fillText(`#${id} ${u.kind}${u.legacy ? '(old)' : ''} ${u.uw.toFixed(1)}x${u.ud.toFixed(1)} seed ${u.seed}`, ox, oy - 8);
+        g.restore();
+      } catch (e) { console.warn('layoutMap', id, e); }
+      if (!was && u.built) U.drop(u);
+      if (snap) { for (const key of Object.keys(u)) if (!(key in snap)) delete u[key]; Object.assign(u, snap); }
+    }
+  } finally { U.dbg.tag = false; }
+  await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.9) });
+  return name;
+};
+
+// ---------- room build timing ----------
+const bigShops = (U, kinds, per) => {
+  const n = {}, out = [];
+  for (const u of U.units) { if (!kinds.includes(u.kind) || u.built) continue; const k = u.kind + (u.legacy ? 'L' : ''); n[k] = (n[k] || 0) + 1; if (n[k] <= per) out.push(u); }
+  return out;
+};
+const stats = (a) => { const s = a.slice().sort((x, y) => x - y), q = (p) => s[Math.min(s.length - 1, Math.floor(p * s.length))] || 0; return { n: s.length, med: +q(0.5).toFixed(1), p95: +q(0.95).toFixed(1), p99: +q(0.99).toFixed(1), max: +(s[s.length - 1] || 0).toFixed(1), over33: s.filter((v) => v > 33).length, over16: s.filter((v) => v > 16.7).length }; };
+
+// buildStress({ kinds, per, rounds }): the unit system alone (no drawing), the way the game drives it - a frame runs
+// the stock (4 ms), every 18th frame (0.3 s) one room is built or dropped - over big shops again and again: the time
+// of each frame's unit work, garbage collection pauses included
+window.buildStress = async (opt = {}) => {
+  const U = window.__G.world.units, kinds = opt.kinds || ['liquor', 'store', 'arcade', 'guns', 'pharmacy'];
+  const list = bigShops(U, kinds, opt.per || 3), frames = [], builds = [], drops = [], slow = [];
+  const heap0 = performance.memory ? performance.memory.usedJSHeapSize : 0, t00 = performance.now();
+  let f = 0;
+  const frame = (what, fn) => { const t0 = performance.now(); fn(); U.stock(4); const ms = performance.now() - t0; frames.push(ms); if (ms > 33) slow.push(`${what} ${ms.toFixed(0)}`); f++; return ms; };
+  for (let r = 0; r < (opt.rounds || 3); r++) {
+    for (const u of list) {
+      builds.push(frame('build ' + u.kind + (u.legacy ? '(old)' : ''), () => U.build(u)));
+      for (let i = 0; i < 17; i++) frame('stock', () => {});
+      while (u.later) frame('stock', () => {});
+      const drop = U.active.find((v) => v !== u && list.includes(v));
+      if (drop) drops.push(frame('drop', () => U.drop(drop)));
+      for (let i = 0; i < 17; i++) frame('idle', () => {});
+      if (f % 60 < 36) await new Promise((res) => setTimeout(res, 0));
+    }
+  }
+  for (const u of list) if (u.built) U.drop(u);
+  return { shops: list.length, frames: stats(frames), builds: stats(builds), drops: stats(drops), slow: slow.slice(0, 30), heapMB: performance.memory ? Math.round((performance.memory.usedJSHeapSize - heap0) / 1e6) : null, s: Math.round((performance.now() - t00) / 1000) };
+};
+
+// hopStress({ kinds, per, hops, frames }): the whole game, frame by frame (fixed dt), the player put down outside one
+// big shop after another (each far from the last): every frame's time and the unit system's own part of it
+window.hopStress = async (opt = {}) => {
+  const G = window.__G, U = G.world.units, P = G.player;
+  G.renderer.r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
+  const list = bigShops(U, opt.kinds || ['liquor', 'store', 'arcade', 'guns', 'pharmacy'], opt.per || 4);
+  // order: each next one far from the last
+  const order = [list.shift()];
+  while (list.length) { const l = order[order.length - 1]; list.sort((a, b) => Math.hypot(b.center.x - l.center.x, b.center.z - l.center.z) - Math.hypot(a.center.x - l.center.x, a.center.z - l.center.z)); order.push(list.shift()); }
+  const orig = U.update; let uMs = 0;
+  U.update = function (dt) { const t0 = performance.now(); orig.call(this, dt); uMs += performance.now() - t0; };
+  const all = [], unit = [], settled = [], slow = [];
+  try {
+    for (let h = 0; h < Math.min(opt.hops || 16, order.length); h++) {
+      const u = order[h], [x, z] = u.P(u.doorA, -2.2);
+      P.pos.set(x, 0.3, z); P.vel.set(0, 0, 0);
+      for (let i = 0; i < (opt.frames || 90); i++) {
+        uMs = 0; const t0 = performance.now(); window.__frame(); const ms = performance.now() - t0;
+        all.push(ms); unit.push(uMs); if (i >= 20) settled.push(ms);
+        if (uMs > 33) slow.push(`${u.kind}${u.legacy ? '(old)' : ''} f${i} unit ${uMs.toFixed(0)} / frame ${ms.toFixed(0)}`);
+        if (i % 30 === 29) await new Promise((res) => setTimeout(res, 0));   // (long runs: let the page breathe)
+      }
+    }
+  } finally { U.update = orig; }
+  return { hops: Math.min(opt.hops || 16, order.length), frame: stats(all), frameAfter20: stats(settled), unit: stats(unit), slow: slow.slice(0, 30) };
+};
+
+// arriveLab(cases): the player turns up at a shop at once - a save loaded inside it, a teleport, a car pulling up at
+// the door: frames until its room is built and until all its stock is on the shelves, the longest frame meanwhile.
+// cases: [{ label, kind, legacy, n, at: 'inside' | 'door' }]
+window.arriveLab = async (cases) => {
+  const G = window.__G, U = G.world.units, P = G.player;
+  G.renderer.r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
+  const out = [];
+  for (const c of cases) {
+    const list = U.units.filter((u) => u.kind === c.kind && !!u.legacy === !!c.legacy), u = list[(c.n || 0) % list.length];
+    P.pos.set(u.center.x + 300, 0.3, u.center.z + 300); P.vel.set(0, 0, 0);
+    for (let i = 0; i < 200 && u.built; i++) window.__frame();
+    for (let i = 0; i < 30; i++) window.__frame();
+    const [x, z] = c.at === 'door' ? u.P(u.doorA, -1.6) : u.P(u.doorA * 0.5, u.ud * 0.45);
+    P.pos.set(x, 0.3, z); P.vel.set(0, 0, 0);
+    let fRoom = -1, fStock = -1, maxMs = 0, maxEmpty = 0;
+    for (let f = 0; f < 400 && fStock < 0; f++) {
+      const t0 = performance.now(); window.__frame(); const ms = performance.now() - t0;
+      maxMs = Math.max(maxMs, ms);
+      if (fRoom < 0 && u.built) fRoom = f;
+      else if (fRoom >= 0) maxEmpty = Math.max(maxEmpty, ms);
+      if (fRoom >= 0 && !u.later) fStock = f;
+    }
+    await new Promise((res) => setTimeout(res, 0));
+    out.push(`${c.label}: room at frame ${fRoom}, stock done at ${fStock} (${fStock - fRoom} frames of empty shelves), longest frame ${maxMs.toFixed(0)} ms`);
+  }
+  return out;
 };
 
 // poses: [label, Pm, prep(h, P), steps, view ('side'|'front'|'back'|'diag'), dist, who (actor, default player)]

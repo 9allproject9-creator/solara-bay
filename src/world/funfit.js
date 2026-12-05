@@ -464,7 +464,7 @@ export function danceMachine(k, a, d, f) {
 }
 // the prize counter: a glass-topped case lit inside with toys and boxed prizes
 export function prizeCounter(k, a0, a1, d0, d1) {
-  k.box(a0, a1, d0, d1, 0, 0.62, '#2a1a3a', { col: true });
+  k.box(a0, a1, d0, d1, 0, 0.62, '#2a1a3a');
   k.box(a0, a1, d0 - 0.004, d0, 0.56, 0.6, '#ff3dd8', { layer: 'glow', k: 1.0, noAO: true });
   k.box(a0 + 0.02, a1 - 0.02, d0 + 0.02, d1 - 0.02, 0.62, 0.64, '#f2f2f2', { noAO: true });
   k.box(a0 + 0.02, a1 - 0.02, d0 + 0.02, d1 - 0.02, 0.64, 1.0, '#ffffff', { layer: 'glass' });

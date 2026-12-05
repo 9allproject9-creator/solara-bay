@@ -1717,10 +1717,25 @@ export function buildBuildings(scene, blocks, world) {
           rects = [[t[0] + rr, t[1], t[2] - rr, t[3]], [t[0], t[1] + rr, t[0] + rr, t[3] - rr], [t[2] - rr, t[1] + rr, t[2], t[3] - rr]];
           posts = [[t[0] + rr, t[1] + rr, pr], [t[2] - rr, t[1] + rr, pr], [t[2] - rr, t[3] - rr, pr], [t[0] + rr, t[3] - rr, pr]];
         }
-        for (const [px, pz, pr] of posts) world.add({ kind: 'cyl', x: px, z: pz, r: pr, minY, maxY: t[5], building: true });
+        const holes = ti === 0 && myUnits.length ? myUnits.map((un) => unitAABB(un, -un.uw / 2, un.uw / 2, 0, un.ud)) : null;
+        for (const [px, pz, pr] of posts) {
+          // a post fills a rounded corner, but its circle runs far past the corner's own square: where a shop's room
+          // reaches into it (the rooms sit between the arcs) it would be an invisible round wall in the room. There the
+          // corner is a staircase of boxes inside its square up to the shops' ceilings (the post above them)
+          const into = holes && rects.length && holes.some((h) => Math.max(h[0] - px, 0, px - h[2]) ** 2 + Math.max(h[1] - pz, 0, pz - h[3]) ** 2 < pr * pr);
+          if (!into) { world.add({ kind: 'cyl', x: px, z: pz, r: pr, minY, maxY: t[5], building: true }); continue; }
+          const yU = y0 + UNIT_H;
+          world.add({ kind: 'cyl', x: px, z: pz, r: pr, minY: yU, maxY: t[5], building: true });
+          const sx = px < (t[0] + t[2]) / 2 ? -1 : 1, sz = pz < (t[1] + t[3]) / 2 ? -1 : 1, N = 6;
+          for (let i = 0; i < N; i++) {
+            const dx = ((i + 0.5) / N) * rr, e = ck === 'chamfer' ? rr - dx : Math.sqrt(Math.max(0, rr * rr - dx * dx));
+            const xa = px + sx * (i / N) * rr, xb = px + sx * ((i + 1) / N) * rr, za = pz, zb = pz + sz * e;
+            const box = [Math.min(xa, xb), Math.min(za, zb), Math.max(xa, xb), Math.max(za, zb)];
+            for (const r of subtractRects(box, holes)) world.add({ kind: 'box', minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3], minY, maxY: yU, building: true });
+          }
+        }
         if (ti === 0 && myUnits.length) {
           const yU = y0 + UNIT_H;
-          const holes = myUnits.map((un) => unitAABB(un, -un.uw / 2, un.uw / 2, 0, un.ud));
           for (const R of rects) {
             world.add({ kind: 'box', minX: R[0], minZ: R[1], maxX: R[2], maxZ: R[3], minY: yU, maxY: t[5], building: true });
             for (const r of subtractRects(R, holes)) world.add({ kind: 'box', minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3], minY: -1, maxY: yU, building: true });

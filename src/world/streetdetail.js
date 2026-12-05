@@ -110,6 +110,8 @@ export class StreetDetail {
     const rnd = mulberry32(8181);
     this.atlas = nameAtlas();
     const shelterSides = new Set();
+    // shop doors (world x, z on the storefront): a shelter must not stand right in front of one
+    this.doors = (bdata.units || []).filter((u) => u.F && u.doorA !== undefined).map((u) => [u.F.ox + u.doorA * u.F.rx, u.F.oz + u.doorA * u.F.rz]);
     for (const b of blocks) this.blockDetail(b, rnd, shelterSides);
     this.nameSigns();
     this.dumpsters(bdata.list, rnd);
@@ -154,9 +156,8 @@ export class StreetDetail {
       const pShelter = b.type === BT.HOUSES ? 0.12 : urban ? 0.32 : dist === 'coast' ? 0.28 : 0.18;
       let shelter = false;
       if (b.type !== BT.GAS && r2() < pShelter) {
-        shelter = true;
-        const a0 = r2() < 0.5 ? 15 : -15;
-        this.shelter(c, F, a0);
+        const a0 = this.shelterSpot(b, F, r2() < 0.5 ? 15 : -15);
+        if (a0 !== null) { shelter = true; this.shelter(c, F, a0); }
       }
       // ---- downtown planters ----
       if (dist === 'downtown' && b.type === BT.BUILD) {
@@ -194,6 +195,20 @@ export class StreetDetail {
         }
       }
     }
+  }
+
+  // where along the side the shelter goes: the wanted spot, else the other end or a bit along, so that its back glass
+  // never closes off a shop door that stands less than ~1.6 m behind it; null = no free spot on this side
+  shelterSpot(b, F, want) {
+    const near = [];
+    for (const [x, z] of this.doors) {
+      const dx = x - b.cx, dz = z - b.cz, o = dx * F.nx + dz * F.nz;
+      if (o > 36.75 && o < 40.5) near.push(dx * F.tx + dz * F.tz);
+    }
+    for (const a0 of [want, -want, want * 1.35, -want * 1.35, want * 0.65, -want * 0.65]) {
+      if (!near.some((a) => Math.abs(a - a0) < 3.4)) return a0;
+    }
+    return null;
   }
 
   shelter(c, F, a0) {

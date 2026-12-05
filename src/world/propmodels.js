@@ -74,8 +74,11 @@ export async function loadPropModels(onProgress) {
 const mat4 = (x, y, z, ry) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(_v2.set(0, 1, 0), ry), new THREE.Vector3(1, 1, 1));
 
 // where the new kinds stand (computed at world build so their colliders exist from the start)
-export function planNewProps(blocks, statics) {
+export function planNewProps(blocks, statics, units = []) {
   const out = { vending: [], payphone: [], newsbox: [] };
+  // shop doors (where they meet the storefront): nothing may stand in front of one
+  const doors = units.filter((u) => u.F && u.doorA !== undefined).map((u) => [u.F.ox + u.doorA * u.F.rx, u.F.oz + u.doorA * u.F.rz]);
+  const clearOfDoors = (x, z, r) => !doors.some(([dx, dz]) => Math.hypot(dx - x, dz - z) < r + 1.7);
   // a spot is free when no lamp, tree, bin, bench, shelter or earlier prop stands there (shop walls don't count: the
   // vending machines lean on them)
   const free = (kind, x, z) => {
@@ -102,7 +105,11 @@ export function planNewProps(blocks, statics) {
       // a vending machine against the shop fronts (one side in three)
       if (b.type === BT.BUILD && r() < 0.34) {
         const a = (r() - 0.5) * 50, off = 37.9 * sgn;
-        put('vending', b.cx + (alongX ? a : off), b.cz + (alongX ? off : a), face);
+        // (slid along the front when it would block a shop door)
+        for (const s of [0, 2.6, -2.6, 5.2, -5.2]) {
+          const x = b.cx + (alongX ? a + s : off), z = b.cz + (alongX ? off : a + s);
+          if (clearOfDoors(x, z, PROP_SPEC.vending.r) && free('vending', x, z)) { add('vending', x, z, face); break; }
+        }
       }
       // a payphone near the corner, out by the kerb, facing the pavement (between the street tree at 22.5 and the
       // lamp at 30)

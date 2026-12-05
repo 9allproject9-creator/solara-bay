@@ -5274,10 +5274,25 @@ function buildBuildings(scene, blocks, world) {
           rects = [[t[0] + rr2, t[1], t[2] - rr2, t[3]], [t[0], t[1] + rr2, t[0] + rr2, t[3] - rr2], [t[2] - rr2, t[1] + rr2, t[2], t[3] - rr2]];
           posts = [[t[0] + rr2, t[1] + rr2, pr], [t[2] - rr2, t[1] + rr2, pr], [t[2] - rr2, t[3] - rr2, pr], [t[0] + rr2, t[3] - rr2, pr]];
         }
-        for (const [px, pz, pr] of posts) world.add({ kind: "cyl", x: px, z: pz, r: pr, minY, maxY: t[5], building: true });
+        const holes = ti === 0 && myUnits.length ? myUnits.map((un) => unitAABB(un, -un.uw / 2, un.uw / 2, 0, un.ud)) : null;
+        for (const [px, pz, pr] of posts) {
+          const into = holes && rects.length && holes.some((h2) => Math.max(h2[0] - px, 0, px - h2[2]) ** 2 + Math.max(h2[1] - pz, 0, pz - h2[3]) ** 2 < pr * pr);
+          if (!into) {
+            world.add({ kind: "cyl", x: px, z: pz, r: pr, minY, maxY: t[5], building: true });
+            continue;
+          }
+          const yU = y0 + UNIT_H;
+          world.add({ kind: "cyl", x: px, z: pz, r: pr, minY: yU, maxY: t[5], building: true });
+          const sx = px < (t[0] + t[2]) / 2 ? -1 : 1, sz = pz < (t[1] + t[3]) / 2 ? -1 : 1, N2 = 6;
+          for (let i = 0; i < N2; i++) {
+            const dx = (i + 0.5) / N2 * rr2, e = ck === "chamfer" ? rr2 - dx : Math.sqrt(Math.max(0, rr2 * rr2 - dx * dx));
+            const xa = px + sx * (i / N2) * rr2, xb = px + sx * ((i + 1) / N2) * rr2, za = pz, zb = pz + sz * e;
+            const box2 = [Math.min(xa, xb), Math.min(za, zb), Math.max(xa, xb), Math.max(za, zb)];
+            for (const r of subtractRects(box2, holes)) world.add({ kind: "box", minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3], minY, maxY: yU, building: true });
+          }
+        }
         if (ti === 0 && myUnits.length) {
           const yU = y0 + UNIT_H;
-          const holes = myUnits.map((un) => unitAABB(un, -un.uw / 2, un.uw / 2, 0, un.ud));
           for (const R2 of rects) {
             world.add({ kind: "box", minX: R2[0], minZ: R2[1], maxX: R2[2], maxZ: R2[3], minY: yU, maxY: t[5], building: true });
             for (const r of subtractRects(R2, holes)) world.add({ kind: "box", minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3], minY: -1, maxY: yU, building: true });
@@ -12504,13 +12519,14 @@ var Ped = class extends Actor {
       }
     }
     const seated = (this.state === "sit" || this.state === "patron" && this.home && this.home.sit) && !this.isDown;
-    if (seated) {
+    const onBelt = this.state === "patron" && this.home && this.home.run && !this.isDown;
+    if (seated || onBelt) {
       if (this.state === "patron") {
         this.pos.x = this.home.x;
         this.pos.z = this.home.z;
         this.heading = this.home.heading;
       }
-      this.pos.y = groundHeight(this.pos.x, this.pos.z);
+      this.pos.y = groundHeight(this.pos.x, this.pos.z) + (onBelt ? 0.2 : 0);
       this.vel.set(0, 0, 0);
       this.speedNow = 0;
       this.grounded = true;
@@ -17167,6 +17183,142 @@ function displayStand(k, a, d) {
     }
   }
 }
+var KRAFT = ["#b08a5a", "#a8804e", "#c09a68", "#9a7448", "#b8956a"];
+function carton(k, a, d, y0, w, dd, h, yaw, col, label, open = false) {
+  const c = Math.cos(yaw), s = Math.sin(yaw), U = [c, s, 0], V2 = [0, 0, 1];
+  k.obox(a, d, y0 + h / 2, U, V2, w / 2, h / 2, dd / 2, col, { pat: 2, sc: 2.5 });
+  if (open) {
+    k.obox(a, d, y0 + h + 1e-3, U, V2, w / 2 - 0.012, 1e-3, dd / 2 - 0.012, "#2e2418");
+    return;
+  }
+  k.obox(a, d, y0 + h + 15e-4, U, V2, w / 2 + 2e-3, 15e-4, 0.026, "#7d6040");
+  for (const e of [-1, 1]) k.obox(a + c * e * (w / 2 + 15e-4), d + s * e * (w / 2 + 15e-4), y0 + h - 0.06, U, V2, 15e-4, 0.06, 0.026, "#7d6040");
+  if (label) k.obox(a + s * (dd / 2 + 2e-3), d - c * (dd / 2 + 2e-3), y0 + h * 0.62, U, V2, 0.07, 0.05, 15e-4, "#f2efe8");
+}
+function vacantRoom(k, u, back, HC3) {
+  const W23 = u.uw / 2, D2 = u.ud, dA = u.doorA;
+  const sg = dA > 0 ? -1 : 1, wF = sg * (W23 - 0.12), X = (x) => wF - sg * x, xMax = u.uw - 0.24;
+  const span = (x0, x1) => [Math.min(X(x0), X(x1)), Math.max(X(x0), X(x1))];
+  const sideF = sg > 0 ? "right" : "left", sideD = sg > 0 ? "left" : "right";
+  let top = 0;
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+    const n = 1 + Math.floor(k.rnd() * 3) - (i + j === 2 ? 1 : 0);
+    let y = 0;
+    for (let q = 0; q < Math.max(1, n); q++) {
+      const w = k.r(0.5, 0.58), dd = k.r(0.4, 0.48), h = k.r(0.34, 0.44);
+      carton(k, X(0.2 + w / 2 + i * 0.64 + k.r(-0.02, 0.02)), back - 0.2 - dd / 2 - j * 0.54 + k.r(-0.02, 0.02), y, w, dd, h, k.r(-0.08, 0.08) * (q ? 1 : 0.4), k.pick(KRAFT), j === 1 && k.rnd() < 0.6);
+      y += h;
+    }
+    top = Math.max(top, y);
+  }
+  k.colBox(...span(0.15, 1.5), back - 1.3, back - 0.12, Math.min(top, 1.4));
+  k.shadowRect(...span(0.15, 1.5), back - 1.3, back - 0.12, 0.2, 0.4);
+  k.wallTake("back", ...span(0, 1.55));
+  k.wallTake(sideF, back - 1.35, back);
+  const rd = Math.max(2.6, D2 * 0.48);
+  for (let i = 0; i < 2; i++) {
+    const w = 0.56, dd = 0.44, h = k.r(0.36, 0.42), d = rd - 0.33 + i * 0.66, a = X(0.18 + dd / 2);
+    carton(k, a, d, 0, w, dd, h, i === 1 ? Math.PI / 2 : Math.PI / 2 + k.r(-0.06, 0.06), k.pick(KRAFT), false, i === 1);
+    if (i === 1) for (const e of [-1, 1]) k.obox(a + e * (dd / 2 + 0.066), d, h + 0.088, [e * 0.6, 0, 0.8], [0, 1, 0], 0.11, w / 2 - 0.01, 3e-3, "#a07a4c", { pat: 2, sc: 2.5 });
+  }
+  k.colBox(...span(0.12, 0.7), rd - 0.66, rd + 0.66, 0.45);
+  k.wallTake(sideF, rd - 0.7, rd + 0.7);
+  if (u.uw >= 6.5) {
+    const t = 0.2, ct = Math.cos(t), st = Math.sin(t);
+    for (let i = 0; i < 3; i++) {
+      const w = k.r(0.8, 1), h = k.r(0.6, 0.78), x = 1.95 + i * 0.42;
+      k.obox(X(x + w / 2), back - 0.04 - h / 2 * st - i * 0.018, h / 2 * ct, [1, 0, 0], [0, st, ct], w / 2, h / 2, 5e-3, k.pick(KRAFT), { pat: 2, sc: 2.5 });
+    }
+    k.colBox(...span(1.9, 3.85), back - 0.26, back - 0.12, 0.8);
+    k.wallTake("back", ...span(1.9, 3.85));
+  }
+  const la = X(Math.min(u.uw * 0.5, xMax - 2.4)), ld = Math.max(3, D2 * 0.42);
+  const AL = "#b9bdc2";
+  for (const e of [-1, 1]) {
+    k.tube([la + e * 0.23, ld - 0.34, 0], [la + e * 0.19, ld - 0.02, 1.22], 0.018, AL, { seg: 6, layer: "metal" });
+    k.tube([la + e * 0.23, ld + 0.36, 0], [la + e * 0.19, ld + 0.03, 1.18], 0.016, AL, { seg: 6, layer: "metal" });
+    k.cyl(la + e * 0.23, ld - 0.34, 0.024, 0, 0.03, "#2a2b2e", { seg: 6, noAO: true });
+    k.cyl(la + e * 0.23, ld + 0.36, 0.022, 0, 0.03, "#2a2b2e", { seg: 6, noAO: true });
+  }
+  for (const [y, z] of [[0.3, -0.27], [0.6, -0.19], [0.9, -0.11]]) k.box(la - 0.21, la + 0.21, ld + z - 0.05, ld + z + 0.05, y - 0.02, y, AL, { layer: "metal", noAO: true });
+  k.box(la - 0.2, la + 0.2, ld - 0.12, ld + 0.12, 1.2, 1.23, "#3a3c40", { noAO: true });
+  for (const e of [-1, 1]) k.tube([la + e * 0.21, ld - 0.08, 0.62], [la + e * 0.21, ld + 0.24, 0.62], 6e-3, "#2a2b2e", { seg: 4 });
+  k.lathe(la + 0.06, ld, [[0.085, 1.23], [0.085, 1.35], [0, 1.355]], "#e9e6df", { seg: 12, layer: "metal" });
+  k.box(la + 0.06 - 0.05, la + 0.06 + 0.05, ld - 0.086, ld - 0.084, 1.26, 1.33, "#c8452e", { noAO: true });
+  k.colBox(la - 0.26, la + 0.26, ld - 0.38, ld + 0.4, 1.25);
+  k.shadowRect(la - 0.25, la + 0.25, ld - 0.36, ld + 0.38, 0.12, 0.25);
+  k.cyl(la, ld, 0.07, HC3 - 0.03, HC3, "#f2f0ea", { seg: 10, noAO: true });
+  for (const [e, c] of [[-0.02, "#2a2b2e"], [0.02, "#8a5a2e"], [0, "#4a8a4a"]]) k.tube([la + e, ld + e * 0.5, HC3 - 0.03], [la + e * 3, ld + 0.04 + e, HC3 - 0.34 - Math.abs(e) * 2], 5e-3, c, { seg: 4 });
+  const cd0 = Math.max(3.4, D2 * 0.55), cx0 = xMax - 1.55;
+  if (cd0 + 1.1 < back - 0.8) {
+    k.box(...span(cx0, xMax - 0.05), cd0, cd0 + 1.05, 2e-3, 8e-3, "#e6e0d4", { pat: 16, sc: 0.6, noAO: true });
+    for (let i = 0; i < 7; i++) {
+      const a = X(k.r(cx0 + 0.1, xMax - 0.15)), d = k.r(cd0 + 0.08, cd0 + 0.97);
+      k.cyl(a, d, k.r(0.012, 0.035), 8e-3, 95e-4, k.pick(["#f4f2ec", "#c9d6dc", "#f4f2ec"]), { seg: 7, noAO: true });
+    }
+    const ba = X(xMax - 0.38), bd = cd0 + 0.32;
+    k.lathe(ba, bd, [[0.135, 8e-3], [0.15, 0.36], [0.158, 0.37], [0.158, 0.385], [0, 0.388]], "#f4f3ef", { seg: 16, col: true, ao: [0.15, 0.05, 0.35] });
+    k.box(ba - 0.07, ba + 0.07, bd - 0.153, bd - 0.151, 0.14, 0.26, "#2e6aa8", { noAO: true });
+    k.tube([ba - 0.155, bd, 0.33], [ba, bd + 0.02, 0.47], 4e-3, "#2a2b2e", { seg: 4 });
+    k.tube([ba, bd + 0.02, 0.47], [ba + 0.155, bd, 0.33], 4e-3, "#2a2b2e", { seg: 4 });
+    const ta = X(xMax - 0.95), td = cd0 + 0.62;
+    k.box(ta - 0.18, ta + 0.18, td - 0.21, td + 0.21, 8e-3, 0.06, "#8a8d92", { layer: "metal" });
+    k.box(ta - 0.15, ta + 0.15, td - 0.02, td + 0.18, 0.06, 0.063, "#efe8d8", { noAO: true });
+    k.tube([ta - 0.12, td - 0.1, 0.1], [ta + 0.12, td - 0.1, 0.1], 0.042, "#efe6d0", { seg: 10, caps: true });
+    k.tube([ta + 0.12, td - 0.1, 0.1], [ta + 0.17, td - 0.1, 0.14], 6e-3, "#c9ccd0", { seg: 4, layer: "metal" });
+    k.tube([ta + 0.17, td - 0.1, 0.14], [ta + 0.17, td - 0.42, 0.2], 0.014, "#1d1d1f", { seg: 6, caps: true });
+    k.colBox(...span(xMax - 1.2, xMax - 0.7), td - 0.25, td + 0.25, 0.15);
+    const wa = sg > 0 ? -W23 + 0.12 : W23 - 0.12, f = sg > 0 ? 1 : -1;
+    for (let i = 0; i < 4; i++) {
+      const d = k.r(cd0 - 0.2, cd0 + 1.4), y = k.r(0.7, 2.1), w = k.r(0.12, 0.34), h = k.r(0.08, 0.26);
+      k.box(wa, wa + f * 4e-3, d - w / 2, d + w / 2, y - h / 2, y + h / 2, "#efebe4", { noAO: true });
+    }
+    k.take(...span(cx0, xMax), cd0, cd0 + 1.05);
+    k.wallTake(sideD, cd0 - 0.4, cd0 + 1.6);
+    const wa2 = X(xMax - 2.05), wd = cd0 + 0.55, f2 = sg > 0 ? -1 : 1;
+    for (let i = 0; i < 3; i++) {
+      const t = i / 3 * Math.PI * 2 + 0.5;
+      k.tube([wa2 + Math.cos(t) * 0.36, wd + Math.sin(t) * 0.36, 0], [wa2, wd, 0.55], 0.012, "#d8a21e", { seg: 5 });
+    }
+    k.tube([wa2, wd, 0.5], [wa2, wd, 1.62], 0.016, "#2a2b2e", { seg: 6, layer: "metal" });
+    k.tube([wa2, wd - 0.26, 1.62], [wa2, wd + 0.26, 1.62], 0.014, "#2a2b2e", { seg: 6, layer: "metal" });
+    for (const e of [-0.2, 0.2]) {
+      const n = [f2 * 0.94, 0, -0.34];
+      k.obox(wa2 + f2 * 0.03, wd + e, 1.66, [0, 1, 0], [-n[2] * f2, 0, Math.abs(n[0])], 0.12, 0.09, 0.05, "#d8a21e");
+      k.obox(wa2 + f2 * 0.082, wd + e, 1.645, [0, 1, 0], [-n[2] * f2, 0, Math.abs(n[0])], 0.1, 0.07, 2e-3, "#fffaf0", { layer: "glow", k: 1.6 });
+    }
+    k.light(wa2 + f2 * 1.15, wd, 1.5, "#f1f4ff", 8, 7.5, 0.3);
+    k.colBox(wa2 - 0.3, wa2 + 0.3, wd - 0.3, wd + 0.3, 1.7);
+    k.tube([wa2, wd, 0.01], [X(xMax - 0.02), wd + 0.9, 0.01], 6e-3, "#1d1d1f", { seg: 4 });
+    k.tube([X(xMax - 0.02), wd + 0.9, 0.01], [X(xMax - 0.02), wd + 0.9, 0.3], 6e-3, "#1d1d1f", { seg: 4 });
+    k.box(...span(xMax - 0.012, xMax), wd + 0.84, wd + 0.96, 0.27, 0.39, "#f2f0ea", { noAO: true });
+  }
+  const sw = sg > 0 ? W23 - 0.12 : -W23 + 0.12, sf = -sg;
+  for (let i = 0; i < 3; i++) {
+    const d0 = 1.7 + i * 1.25;
+    if (d0 + 1 > rd - 0.8 && d0 < rd + 0.8) continue;
+    if (d0 + 1 > back - 1.4) break;
+    k.box(sw, sw + sf * 3e-3, d0, d0 + 1, 0.25, 2.1, "#e2dfd8", { noAO: true });
+    k.wallTake(sideF, d0, d0 + 1);
+    for (const d of [d0 + 0.06, d0 + 0.94]) for (let y = 0.5; y < 2.05; y += 0.5) k.box(sw + sf * 3e-3, sw + sf * 45e-4, d - 6e-3, d + 6e-3, y - 6e-3, y + 6e-3, "#3a3836", { noAO: true });
+  }
+  {
+    const [o0, o1] = span(0.9, Math.min(3.5, xMax * 0.4)), q0 = 1.9, q1 = 2.55;
+    k.box(o0, o1, q0, q1, 0, 3e-3, "#a9a7a2", { pat: 8, noAO: true });
+    for (const a of [o0 + 0.06, o1 - 0.06]) for (const d of [q0 + 0.06, q1 - 0.06]) k.cyl(a, d, 8e-3, 3e-3, 4e-3, "#2a2a2a", { seg: 6, noAO: true });
+  }
+  {
+    const a0 = X(xMax - 0.1), a1 = X(xMax - 0.32), d = back - 0.45;
+    k.tube([a1, d, 0.1], [a0, d + 0.02, 1.3], 0.012, "#8a6a42", { seg: 6 });
+    k.obox(a1 - (a0 - a1) * 0.02, d, 0.05, [0, 1, 0], [-(a0 - a1) / Math.abs(a0 - a1) * 0.2, 0, 0.98], 0.15, 0.05, 0.03, "#2a2b2e");
+    k.take(...span(xMax - 0.4, xMax), d - 0.2, d + 0.2);
+    k.wallTake(sideD, d - 0.25, d + 0.25);
+  }
+  for (let i = 0; i < 6; i++) {
+    const a = dA + k.r(-0.55, 0.55), d = k.r(0.45, 0.95), t = k.r(-0.8, 0.8);
+    k.obox(a, d, 0.036 + i * 15e-4, [Math.cos(t), Math.sin(t), 0], [0, 0, 1], k.r(0.09, 0.12), 12e-4, k.r(0.05, 0.07), k.pick(["#f4f2ec", "#f4f2ec", "#e8dcc0", "#dfe8f0"]), { noAO: true });
+  }
+}
 
 // src/world/funfit.js
 var WOOD = "#b98a5a";
@@ -17676,7 +17828,7 @@ function danceMachine(k, a, d, f) {
   R2.shadow(-0.6, 0.6, -0.95, -0.25, 0.15, 0.5);
 }
 function prizeCounter(k, a0, a1, d0, d1) {
-  k.box(a0, a1, d0, d1, 0, 0.62, "#2a1a3a", { col: true });
+  k.box(a0, a1, d0, d1, 0, 0.62, "#2a1a3a");
   k.box(a0, a1, d0 - 4e-3, d0, 0.56, 0.6, "#ff3dd8", { layer: "glow", k: 1, noAO: true });
   k.box(a0 + 0.02, a1 - 0.02, d0 + 0.02, d1 - 0.02, 0.62, 0.64, "#f2f2f2", { noAO: true });
   k.box(a0 + 0.02, a1 - 0.02, d0 + 0.02, d1 - 0.02, 0.64, 1, "#ffffff", { layer: "glass" });
@@ -18727,6 +18879,17 @@ var ABuf = class {
   }
 };
 var layers = () => ({ solid: new Buf(), glow: new Buf(), glass: new Buf(), metal: new Buf(), decal: new TBuf(), glowTex: new TBuf(), ao: new ABuf() });
+var DBG = { tag: false };
+function colWhy() {
+  const out = [];
+  for (const l of new Error().stack.split("\n").slice(2)) {
+    const m = l.match(/at (?:new )?([\w$.]+) \(/);
+    if (!m || /^Kit\./.test(m[1])) continue;
+    out.push(m[1]);
+    if (out.length >= 3 || m[1] === "furnishUnit" || m[1] === "fittings") break;
+  }
+  return out.join(" < ");
+}
 var Kit = class {
   constructor(u, art) {
     this.u = u;
@@ -18833,14 +18996,14 @@ var Kit = class {
     const c = typeof color === "string" ? rgb2(color) : color || [0.5, 0.5, 0.5];
     const k = opt.k || 1;
     this.L[opt.layer || "solid"].box(r[0], CURB_H + y0, r[1], r[2], CURB_H + y1, r[3], [c[0] * k, c[1] * k, c[2] * k], opt.pat || 0, opt.sc || 1);
-    if (opt.col) this.cols.push({ kind: "box", minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3], minY: -1, maxY: CURB_H + Math.min(y1, 2.4) });
+    if (opt.col) this.col({ kind: "box", minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3], minY: -1, maxY: CURB_H + Math.min(y1, 2.4) });
     this.autoShadow(Math.min(a0, a1), Math.max(a0, a1), Math.min(d0, d1), Math.max(d0, d1), y0, y1, opt);
   }
   cyl(a, d, r, y0, y1, color, opt = {}) {
     const [x, z] = this.P(a, d);
     const c0 = typeof color === "string" ? rgb2(color) : color, kk = opt.k || 1, c = [c0[0] * kk, c0[1] * kk, c0[2] * kk];
     this.L[opt.layer || "solid"].cyl(x, z, r, CURB_H + y0, CURB_H + y1, c, opt.seg || 12, opt.pat || 0, opt.sc || 1, !!opt.bot);
-    if (opt.col) this.cols.push({ kind: "cyl", x, z, r, minY: -1, maxY: CURB_H + y1 });
+    if (opt.col) this.col({ kind: "cyl", x, z, r, minY: -1, maxY: CURB_H + y1 });
     if (!opt.noAO && y0 <= 0.06 && y1 - y0 >= 0.08 && (!opt.layer || opt.layer === "solid" || opt.layer === "metal")) {
       const h = Math.min(y1 - y0, 2);
       this.shadowDisc(a, d, r, r < 0.08 ? 0.04 : Math.min(0.22, 0.04 + h * 0.1), (opt.aoK ?? 1) * (r < 0.08 ? 0.3 : Math.min(0.5, 0.25 + h * 0.15)));
@@ -18852,8 +19015,9 @@ var Kit = class {
     const c = typeof color === "string" ? rgb2(color) : color, k = opt.k || 1;
     this.L[opt.layer || "solid"].lathe(x, z, prof.map(([r, y]) => [r, CURB_H + y]), opt.seg || 12, [c[0] * k, c[1] * k, c[2] * k], opt.pat || 0, opt.sc || 1, opt.top !== false, !!opt.bot);
     if (opt.col) {
-      const rm = Math.max(...prof.map((p) => p[0]));
-      this.cols.push({ kind: "cyl", x, z, r: rm, minY: -1, maxY: CURB_H + prof[prof.length - 1][1] });
+      let rm = 0;
+      for (const p of prof) rm = Math.max(rm, p[0]);
+      this.col({ kind: "cyl", x, z, r: rm, minY: -1, maxY: CURB_H + prof[prof.length - 1][1] });
     }
     if (opt.ao) this.shadowDisc(a, d, opt.ao[0], opt.ao[1], opt.ao[2]);
   }
@@ -18955,7 +19119,11 @@ var Kit = class {
   // a collision block with nothing drawn (furniture built from many small parts)
   colBox(a0, a1, d0, d1, h = 1.2) {
     const r = unitAABB(this.u, Math.min(a0, a1), Math.max(a0, a1), Math.min(d0, d1), Math.max(d0, d1));
-    this.cols.push({ kind: "box", minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3], minY: -1, maxY: CURB_H + Math.min(h, 2.4) });
+    this.col({ kind: "box", minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3], minY: -1, maxY: CURB_H + Math.min(h, 2.4) });
+  }
+  col(o) {
+    if (DBG.tag) o.why = colWhy();
+    this.cols.push(o);
   }
   // the ceiling: what hangs or sits there already (lights, air-con, ducts)
   ceilTake(a0, a1, d0, d1) {
@@ -19415,6 +19583,7 @@ function buildInterior(u, art) {
   const st = STY[kind] || STY.store;
   const ext = "#2a2c30";
   u.spots = [];
+  u.closed = [];
   const sh = SHELL[kind] || SHELL.store;
   roomShell(k, u, st, sh);
   const dA = u.doorA, dg0 = dA - 0.95, dg1 = dA + 0.95;
@@ -19440,6 +19609,7 @@ function legacyInterior(u, art) {
   const W23 = u.uw / 2, kind = u.kind, dA = u.doorA;
   const st = STY[kind] || STY.store, sh = SHELL[kind] || SHELL.store;
   u.spots = [];
+  u.closed = [];
   roomShell(k, u, st, sh);
   const home = !!u.windows, lc = home ? st.wall[0] : "#2a2c30", wp = home ? st.wall[1] || 18 : 0;
   const lin = (a0, a1, y0, y1) => {
@@ -19867,7 +20037,7 @@ function furnishUnit(k, u) {
       billiardLamp(k, pa, back - 2.9, 1.72, HC);
       cueRack(k, dA > 0 ? 1 : -1, back - 2.9);
       u.spots.push({ a: pa + (dA > 0 ? 1.15 : -1.15), d: back - 3.4, h: dA > 0 ? Math.PI / 2 : -Math.PI / 2, pose: "drink" });
-      for (let d = 1.6; d < back - 5; d += 2.4) {
+      for (let d = 1.6; d + 0.7 + 0.38 + 1.1 <= back - 2.9 - 1.38; d += 2.4) {
         booth(k, pa, d - 0.7, 1.6, 1, "#4a1e1e");
         booth(k, pa, d + 0.7, 1.6, -1, "#4a1e1e");
         table(k, pa, d, 1.2, 0.6, "#2a1f18");
@@ -19960,6 +20130,7 @@ function furnishUnit(k, u) {
         const rx0 = d + 0.85 > back - 3.2 ? Math.max(x0, tillX + 1.2) : x0;
         const rx1 = fit2 && d + 0.85 > back - 2.5 ? Math.min(x1, xMax - 3.9) : x1;
         let x = rx0 + r % 2 * 0.4;
+        const rails = [];
         while (x < rx1 - 1) {
           if ((r + Math.floor(x)) % 3 === 2 && x + 1.6 <= rx1) {
             fourWay(k, X(x + 0.8), d);
@@ -19969,9 +20140,13 @@ function furnishUnit(k, u) {
           const L4 = Math.min(2.2, rx1 - x);
           if (L4 < 1) break;
           clothesRack(k, ...span(x, x + L4), d);
+          rails.push([x, x + L4]);
           x += L4 + 1.1;
         }
-        if (rx1 - rx0 > 2) u.spots.push({ a: X(R2(rx0 + 0.5, rx1 - 0.5)), d: d - 0.75, h: 0, pose: "browse" });
+        if (rx1 - rx0 > 2 && rails.length) {
+          const [p0, p1] = rails[Math.floor(k.rnd() * rails.length)];
+          u.spots.push({ a: X(R2(p0 + 0.3, p1 - 0.3)), d: d - 0.75, h: 0, pose: "browse" });
+        }
       }
       for (const x of [1.1, u.uw * 0.5]) {
         const a = X(x);
@@ -19985,11 +20160,15 @@ function furnishUnit(k, u) {
       break;
     }
     case "electronics": {
+      const sg = dA > 0 ? -1 : 1, sd = -sg;
       k.box(-W23 + 0.12, W23 - 0.12, back - 0.02, back, 0.5, 3.4, "#23262c");
       k.box(-W23 + 0.12, W23 - 0.12, back - 0.05, back - 0.02, 3.42, 3.5, "#6bc2ff", { layer: "glow", k: 1.3 });
-      sideShelf(k, -1, 1.6, back - 1.2, 2.3, ["#ffffff", "#1d1d1f", "#d9dde3", "#2d7ac9", "#e05a5a", "#f2f2f2"], 0.4);
+      sideShelf(k, sd, 1.6, back - 1.2, 2.3, ["#ffffff", "#1d1d1f", "#d9dde3", "#2d7ac9", "#e05a5a", "#f2f2f2"], 0.4);
       for (let a = -W23 + 0.4; a < W23 - 1.6; a += 1.7) for (const y of [1.1, 2.2]) screenOn(k, a, a + 1.5, back - 0.2, back - 0.13, y, y + 0.85, k.pick(["#3a7bd5", "#e05a5a", "#2fbf71", "#f2a93b", "#9b59b6", "#1abc9c"]));
-      for (let a = -W23 + 2.4; a < W23 - 1.6; a += 3) for (let d = 2.2; d < back - 2.4; d += 2.4) {
+      let firstT = null;
+      for (let d = 2.2; d < back - 2.4; d += 2.4) for (let tc = 2.4; tc <= u.uw - (d - 0.5 < 3.4 ? 5.1 : 2); tc += 3) {
+        const a = sd * (W23 - tc);
+        if (firstT === null && d === 2.2) firstT = a;
         k.box(a - 0.92, a + 0.92, d - 0.42, d + 0.42, 0, 0.88, "#ecebe8", { col: true });
         k.box(a - 1, a + 1, d - 0.5, d + 0.5, 0.88, 0.93, "#c8a27a", { pat: 2, sc: 0.5 });
         for (const q of [-0.32, 0.32]) {
@@ -20004,11 +20183,11 @@ function furnishUnit(k, u) {
         }
         k.light(a, d - 0.3, 1.4, "#9fd4ff", 2, 2.8, 0);
       }
-      counter(k, W23 - 3, W23 - 0.6, 1.4, 2.1, "#2b2f35", "#e9ecef");
-      register(k, W23 - 1.4, 1.75);
-      u.counter = { a: W23 - 1.8, d: 1.75 };
-      u.staff = { a: W23 - 1.8, d: 2.8 };
-      u.spots.push({ a: -W23 + 2.2, d: 2.2 - 0.9, h: 0, pose: "type" });
+      counter(k, Math.min(sg * (W23 - 3), sg * (W23 - 0.6)), Math.max(sg * (W23 - 3), sg * (W23 - 0.6)), 1.4, 2.1, "#2b2f35", "#e9ecef");
+      register(k, sg * (W23 - 1.4), 1.75);
+      u.counter = { a: sg * (W23 - 1.8), d: 1.75 };
+      u.staff = { a: sg * (W23 - 1.8), d: 2.8 };
+      if (firstT !== null) u.spots.push({ a: firstT, d: 2.2 - 0.9, h: 0, pose: "type" });
       break;
     }
     case "barber": {
@@ -20144,11 +20323,11 @@ function furnishUnit(k, u) {
       if (k.wallFree(wCs, 4.3, 0.4)) k.framed(wCs, 4.3, 1.7, 0.62, 0.62, "priceGym", 0, "#1d1d1f", 0.03, 0);
       if (k.wallFree(wCs, 5.3, 0.45)) k.framed(wCs, 5.3, 1.75, 0.56, 0.84, "poster", 6);
       let ti = 0;
-      for (let x = 3.3; x <= xDoor - 1.85 && ti < 6; x += 1.05, ti++) {
+      for (let x = 3.75; x <= xDoor - 1.85 && ti < 6; x += 1.05, ti++) {
         treadmill(k, X(x), 1.5, -1);
         if (ti < 2) u.spots.push({ a: X(x), d: 1.6, h: Math.PI, run: true });
       }
-      for (let x = 3.3, i = 0; x <= xDoor - 1.85 && i < 5; x += 1, i++) exerciseBike(k, X(x), 3.3, -1);
+      for (let x = 3.75, i = 0; x <= xDoor - 1.85 && i < 5; x += 1, i++) exerciseBike(k, X(x), 3.3, -1);
       const m1 = Math.min(xMax - 2.4, 5.4);
       k.box(...span(0.2, m1), back - 0.025, back, 0.25, 2.3, MIRROR, { pat: 10, noAO: true });
       k.wallTake("back", ...span(0.2, m1));
@@ -20168,7 +20347,7 @@ function furnishUnit(k, u) {
           else if (t === 1) powerRack(k, X(x), d);
           else mats(k, X(x) - 0.75, d, 3);
         }
-        u.spots.push({ a: X(1.6), d: 5.3 - 0.95, h: 0, pose: "workout" });
+        u.spots.push({ a: X(1.6), d: 5.3 - 1.12, h: 0, pose: "workout" });
       } else if (md + 0.9 < back - 2.9) mats(k, X(xMax - 3.6), md, 3);
       break;
     }
@@ -20261,7 +20440,7 @@ function furnishUnit(k, u) {
           k.box(pa - 0.04, pa + 0.04, back - 2.6, back, 0, 1.6, "#1d1d1f", { col: true });
         }
       }
-      const w0 = 2.5, w1 = xDoor - 1.4;
+      const w0 = 3.5, w1 = xDoor - 1.4;
       if (w1 - w0 >= 1.3) {
         const sa = X((w0 + w1) / 2), swd = Math.min(2.2, w1 - w0);
         sofa(k, sa, 0.82, swd, 1, "#1d1d1f");
@@ -20300,7 +20479,7 @@ function furnishUnit(k, u) {
       u.staff = { a: posA, d: 3.3 };
       const pEnd = Math.min(5.6, back - 2.4);
       prizeWall(k, wCs, 2.95, pEnd, W23, back);
-      let fx = pc1 + 0.6;
+      let fx = pc1 + 1.15;
       if (fx + 1.9 < xDoor - 1.1) {
         danceMachine(k, X(fx + 0.9), 1.6, 0);
         u.spots.push({ a: X(fx + 0.9), d: 1.3, h: 0, pose: null });
@@ -20508,7 +20687,7 @@ function furnishUnit(k, u) {
         k.light(0, cd, cy, "#ffe2b0", 24, 10, 0.15);
         for (const s of [-1, 1]) for (const f of [0.32, 0.68]) sconce(k, s, D2 * f, 2.4, "#ffd9a0", 3);
         for (const s of [-1, 1]) artSide(k, s, D2 * 0.5, 1.45, 1.3, 0.9);
-        if (W23 >= 6) for (const s of [-1, 1]) for (const f of [0.3, 0.68]) column(k, s * W23 * 0.55, D2 * f, 0.28);
+        if (W23 >= 6) for (const s of [-1, 1]) for (const f of [0.3, 0.68]) column(k, s * Math.min(W23 * 0.55, W23 - 3.85), D2 * f, 0.28);
         rug(k, -2.4, 2.4, 1.2, D2 * 0.45 - 0.5, "#7a1f2c");
         if (ra === 0) {
           k.cyl(0, D2 * 0.25, 0.55, 0, 0.72, "#3a2a1e", { seg: 18, col: true });
@@ -20562,6 +20741,7 @@ function furnishUnit(k, u) {
         for (const q of [cd1 + 0.035, g0, g1, back - 0.035]) k.box(pa - 0.035, pa + 0.035, q - 0.035, q + 0.035, 0, 1.05, "#2a1f18", { noAO: true });
         k.decal("staff", 0, pa - sg * 0.0195, (g0 + g1) / 2, 0.72, 0.34, 0.106, [-sg, 0, 0]);
         k.shadowRect(pa - 0.04, pa + 0.04, cd1, back, 0.12, 0.3);
+        u.closed.push([...span(0, xEnd + 0.07), cd1, back]);
       }
       longGunWall(k, ...span(0.25, xEnd - 0.1), back, HC, k.rnd() < 0.5 ? [0, 1, 2, 3] : [2, 0, 3, 1]);
       staffDoor(k, sideC, Math.min(back - 1.4, cd1 + 1.6));
@@ -20682,12 +20862,11 @@ function furnishUnit(k, u) {
     }
     case "vacant":
     default: {
-      for (let i = 0; i < 6; i++) {
-        const a = R2(-W23 + 1, W23 - 1), d = R2(2, back - 1), s = R2(0.4, 0.8);
-        k.box(a - s / 2, a + s / 2, d - s / 2, d + s / 2, 0, s * 0.8, "#b08a5a", { col: true });
+      vacantRoom(k, u, back, HC);
+      {
+        const pa = dA > 0 ? -W23 + 1 : W23 - 1;
+        k.box(pa - 0.6, pa + 0.6, 0.18, 0.2, 1.2, 2, "#ffffff", { k: 0.95 });
       }
-      k.box(-0.5, 0.5, back - 1.4, back - 0.4, 0, 2.2, "#c9a46a");
-      k.box(-W23 + 0.4, -W23 + 1.6, 0.18, 0.2, 1.2, 2, "#ffffff", { k: 0.95 });
       pendant(k, -W23 * 0.35, D2 * 0.4, "#ffcf8a", 2.9, 6, null);
       pendant(k, W23 * 0.3, D2 * 0.68, "#ffcf8a", 2.9, 5, null);
       u.counter = null;
@@ -21076,6 +21255,7 @@ var Units = class {
     this.active = [];
     this.dirty = false;
     this.t = 0;
+    this.dbg = DBG;
     for (const u of units) {
       const F = u.F;
       u.isUnit = true;
@@ -22654,8 +22834,10 @@ async function loadPropModels(onProgress) {
   return out;
 }
 var mat42 = (x, y, z, ry) => new THREE18.Matrix4().compose(new THREE18.Vector3(x, y, z), new THREE18.Quaternion().setFromAxisAngle(_v22.set(0, 1, 0), ry), new THREE18.Vector3(1, 1, 1));
-function planNewProps(blocks, statics) {
+function planNewProps(blocks, statics, units = []) {
   const out = { vending: [], payphone: [], newsbox: [] };
+  const doors = units.filter((u) => u.F && u.doorA !== void 0).map((u) => [u.F.ox + u.doorA * u.F.rx, u.F.oz + u.doorA * u.F.rz]);
+  const clearOfDoors = (x, z, r) => !doors.some(([dx, dz]) => Math.hypot(dx - x, dz - z) < r + 1.7);
   const free = (kind, x, z) => {
     const r = PROP_SPEC[kind].r + 0.2;
     for (const o of statics.query(x - r - 1, z - r - 1, x + r + 1, z + r + 1)) {
@@ -22679,7 +22861,13 @@ function planNewProps(blocks, statics) {
     for (const [alongX, sgn, face] of SIDES) {
       if (b.type === BT.BUILD && r() < 0.34) {
         const a = (r() - 0.5) * 50, off = 37.9 * sgn;
-        put("vending", b.cx + (alongX ? a : off), b.cz + (alongX ? off : a), face);
+        for (const s of [0, 2.6, -2.6, 5.2, -5.2]) {
+          const x = b.cx + (alongX ? a + s : off), z = b.cz + (alongX ? off : a + s);
+          if (clearOfDoors(x, z, PROP_SPEC.vending.r) && free("vending", x, z)) {
+            add("vending", x, z, face);
+            break;
+          }
+        }
       }
       if (r() < 0.2) {
         const a = (r() < 0.5 ? -1 : 1) * 26.3, off = 40.6 * sgn;
@@ -25458,6 +25646,7 @@ var StreetDetail = class {
     const rnd = mulberry32(8181);
     this.atlas = nameAtlas();
     const shelterSides = /* @__PURE__ */ new Set();
+    this.doors = (bdata.units || []).filter((u) => u.F && u.doorA !== void 0).map((u) => [u.F.ox + u.doorA * u.F.rx, u.F.oz + u.doorA * u.F.rz]);
     for (const b of blocks) this.blockDetail(b, rnd, shelterSides);
     this.nameSigns();
     this.dumpsters(bdata.list, rnd);
@@ -25503,9 +25692,11 @@ var StreetDetail = class {
       const pShelter = b.type === BT.HOUSES ? 0.12 : urban ? 0.32 : dist === "coast" ? 0.28 : 0.18;
       let shelter = false;
       if (b.type !== BT.GAS && r2() < pShelter) {
-        shelter = true;
-        const a0 = r2() < 0.5 ? 15 : -15;
-        this.shelter(c, F, a0);
+        const a0 = this.shelterSpot(b, F, r2() < 0.5 ? 15 : -15);
+        if (a0 !== null) {
+          shelter = true;
+          this.shelter(c, F, a0);
+        }
       }
       if (dist === "downtown" && b.type === BT.BUILD) {
         for (const a of [-26, 26]) {
@@ -25540,6 +25731,19 @@ var StreetDetail = class {
         }
       }
     }
+  }
+  // where along the side the shelter goes: the wanted spot, else the other end or a bit along, so that its back glass
+  // never closes off a shop door that stands less than ~1.6 m behind it; null = no free spot on this side
+  shelterSpot(b, F, want) {
+    const near = [];
+    for (const [x, z] of this.doors) {
+      const dx = x - b.cx, dz = z - b.cz, o = dx * F.nx + dz * F.nz;
+      if (o > 36.75 && o < 40.5) near.push(dx * F.tx + dz * F.tz);
+    }
+    for (const a0 of [want, -want, want * 1.35, -want * 1.35, want * 0.65, -want * 0.65]) {
+      if (!near.some((a) => Math.abs(a - a0) < 3.4)) return a0;
+    }
+    return null;
   }
   shelter(c, F, a0) {
     const y0 = CURB_H, oB = 38.4, oF = 40, w = 2.2;
@@ -25888,7 +26092,7 @@ var World = class {
       }],
       ["가로등과 야자수를 심는 중", () => {
         this.props = new Props(this.scene, this.blocks, this.statics, this.bdata);
-        this.propPlan = planNewProps(this.blocks, this.statics);
+        this.propPlan = planNewProps(this.blocks, this.statics, this.bdata.units);
       }],
       ["상점 인테리어를 꾸미는 중", () => {
         this.units = new Units(this.scene, this.bdata.units, this.statics);

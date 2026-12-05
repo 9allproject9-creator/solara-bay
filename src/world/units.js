@@ -185,6 +185,18 @@ class ABuf {
 }
 
 const layers = () => ({ solid: new Buf(), glow: new Buf(), glass: new Buf(), metal: new Buf(), decal: new TBuf(), glowTex: new TBuf(), ao: new ABuf() });
+// (debug, tools/lab.js layoutCheck) with tag on, each collision box remembers which furniture made it
+const DBG = { tag: false };
+function colWhy() {
+  const out = [];
+  for (const l of new Error().stack.split('\n').slice(2)) {
+    const m = l.match(/at (?:new )?([\w$.]+) \(/);
+    if (!m || /^Kit\./.test(m[1])) continue;
+    out.push(m[1]);
+    if (out.length >= 3 || m[1] === 'furnishUnit' || m[1] === 'fittings') break;
+  }
+  return out.join(' < ');
+}
 // unit-local builder: a runs along the storefront, d inward, y up from the floor
 class Kit {
   constructor(u, art) {
@@ -277,14 +289,14 @@ class Kit {
     const c = typeof color === 'string' ? rgb(color) : (color || [0.5, 0.5, 0.5]);
     const k = opt.k || 1;
     this.L[opt.layer || 'solid'].box(r[0], CURB_H + y0, r[1], r[2], CURB_H + y1, r[3], [c[0] * k, c[1] * k, c[2] * k], opt.pat || 0, opt.sc || 1);
-    if (opt.col) this.cols.push({ kind: 'box', minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3], minY: -1, maxY: CURB_H + Math.min(y1, 2.4) });
+    if (opt.col) this.col({ kind: 'box', minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3], minY: -1, maxY: CURB_H + Math.min(y1, 2.4) });
     this.autoShadow(Math.min(a0, a1), Math.max(a0, a1), Math.min(d0, d1), Math.max(d0, d1), y0, y1, opt);
   }
   cyl(a, d, r, y0, y1, color, opt = {}) {
     const [x, z] = this.P(a, d);
     const c0 = typeof color === 'string' ? rgb(color) : color, kk = opt.k || 1, c = [c0[0] * kk, c0[1] * kk, c0[2] * kk];
     this.L[opt.layer || 'solid'].cyl(x, z, r, CURB_H + y0, CURB_H + y1, c, opt.seg || 12, opt.pat || 0, opt.sc || 1, !!opt.bot);
-    if (opt.col) this.cols.push({ kind: 'cyl', x, z, r, minY: -1, maxY: CURB_H + y1 });
+    if (opt.col) this.col({ kind: 'cyl', x, z, r, minY: -1, maxY: CURB_H + y1 });
     if (!opt.noAO && y0 <= 0.06 && y1 - y0 >= 0.08 && (!opt.layer || opt.layer === 'solid' || opt.layer === 'metal')) {
       const h = Math.min(y1 - y0, 2);
       this.shadowDisc(a, d, r, r < 0.08 ? 0.04 : Math.min(0.22, 0.04 + h * 0.1), (opt.aoK ?? 1) * (r < 0.08 ? 0.3 : Math.min(0.5, 0.25 + h * 0.15)));
@@ -295,7 +307,7 @@ class Kit {
     const [x, z] = this.P(a, d);
     const c = typeof color === 'string' ? rgb(color) : color, k = opt.k || 1;
     this.L[opt.layer || 'solid'].lathe(x, z, prof.map(([r, y]) => [r, CURB_H + y]), opt.seg || 12, [c[0] * k, c[1] * k, c[2] * k], opt.pat || 0, opt.sc || 1, opt.top !== false, !!opt.bot);
-    if (opt.col) { const rm = Math.max(...prof.map((p) => p[0])); this.cols.push({ kind: 'cyl', x, z, r: rm, minY: -1, maxY: CURB_H + prof[prof.length - 1][1] }); }
+    if (opt.col) { let rm = 0; for (const p of prof) rm = Math.max(rm, p[0]); this.col({ kind: 'cyl', x, z, r: rm, minY: -1, maxY: CURB_H + prof[prof.length - 1][1] }); }
     if (opt.ao) this.shadowDisc(a, d, opt.ao[0], opt.ao[1], opt.ao[2]);
   }
   // oriented box: centre (a, d, y), u / v as local [da, dd, dy] unit vectors (v roughly up), half sizes
@@ -370,8 +382,9 @@ class Kit {
   // a collision block with nothing drawn (furniture built from many small parts)
   colBox(a0, a1, d0, d1, h = 1.2) {
     const r = unitAABB(this.u, Math.min(a0, a1), Math.max(a0, a1), Math.min(d0, d1), Math.max(d0, d1));
-    this.cols.push({ kind: 'box', minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3], minY: -1, maxY: CURB_H + Math.min(h, 2.4) });
+    this.col({ kind: 'box', minX: r[0], minZ: r[1], maxX: r[2], maxZ: r[3], minY: -1, maxY: CURB_H + Math.min(h, 2.4) });
   }
+  col(o) { if (DBG.tag) o.why = colWhy(); this.cols.push(o); }
   // the ceiling: what hangs or sits there already (lights, air-con, ducts)
   ceilTake(a0, a1, d0, d1) { this.ceilUsed.push([a0, a1, d0, d1]); }
   ceilBusy(a, d, r) { for (const c of this.ceilUsed) if (a + r > c[0] && a - r < c[1] && d + r > c[2] && d - r < c[3]) return true; return false; }
@@ -799,7 +812,7 @@ function buildInterior(u, art) {
   const W2 = u.uw / 2, D = u.ud, kind = u.kind;
   const st = STY[kind] || STY.store;
   const ext = '#2a2c30';
-  u.spots = [];
+  u.spots = []; u.closed = [];   // closed: staff-only floor shut off on purpose [a0, a1, d0, d1] (tools/lab.js layoutCheck)
   // floor, ceiling, walls, skirting, cornice, the ceiling's make-up
   const sh = SHELL[kind] || SHELL.store;
   roomShell(k, u, st, sh);
@@ -829,7 +842,7 @@ function legacyInterior(u, art) {
   const k = new Kit(u, art);
   const W2 = u.uw / 2, kind = u.kind, dA = u.doorA;
   const st = STY[kind] || STY.store, sh = SHELL[kind] || SHELL.store;
-  u.spots = [];
+  u.spots = []; u.closed = [];
   roomShell(k, u, st, sh);
   const home = !!u.windows, lc = home ? st.wall[0] : '#2a2c30', wp = home ? st.wall[1] || 18 : 0;
   const lin = (a0, a1, y0, y1) => { if (a1 - a0 > 0.005 && y1 - y0 > 0.005) k.box(a0, a1, 0.28, 0.3, y0, y1, lc, { pat: wp, noAO: true }); };
@@ -1253,7 +1266,8 @@ function furnishUnit(k, u) {
       FO.billiardLamp(k, pa, back - 2.9, 1.72, HC);
       FO.cueRack(k, dA > 0 ? 1 : -1, back - 2.9);
       u.spots.push({ a: pa + (dA > 0 ? 1.15 : -1.15), d: back - 3.4, h: dA > 0 ? Math.PI / 2 : -Math.PI / 2, pose: 'drink' });
-      for (let d = 1.6; d < back - 5; d += 2.4) { booth(k, pa, d - 0.7, 1.6, 1, '#4a1e1e'); booth(k, pa, d + 0.7, 1.6, -1, '#4a1e1e'); table(k, pa, d, 1.2, 0.6, '#2a1f18'); pendant(k, pa, d, '#ffd9a0', 2.1, 4); if (k.rnd() < 0.6) u.spots.push({ a: pa, d: d - 0.7, h: 0, sit: true, pose: 'drink' }); }
+      // (booth pairs stop a good cue's length short of the pool table)
+      for (let d = 1.6; d + 0.7 + 0.38 + 1.1 <= back - 2.9 - 1.38; d += 2.4) { booth(k, pa, d - 0.7, 1.6, 1, '#4a1e1e'); booth(k, pa, d + 0.7, 1.6, -1, '#4a1e1e'); table(k, pa, d, 1.2, 0.6, '#2a1f18'); pendant(k, pa, d, '#ffd9a0', 2.1, 4); if (k.rnd() < 0.6) u.spots.push({ a: pa, d: d - 0.7, h: 0, sit: true, pose: 'drink' }); }
       k.box(-1.04, 1.04, back - 0.08, back, 2.26, 3.44, '#111111', { noAO: true });
       k.decal('tv', Math.floor(k.rnd() * 10), 0, back - 0.082, 2.85, 2.0, 1.125, [0, -1, 0], [0, 0, 1], { layer: 'glowTex', k: 0.95 });
       k.wallTake('back', -1.1, 1.1);
@@ -1343,14 +1357,17 @@ function furnishUnit(k, u) {
         const rx0 = d + 0.85 > back - 3.2 ? Math.max(x0, tillX + 1.2) : x0;
         const rx1 = fit && d + 0.85 > back - 2.5 ? Math.min(x1, xMax - 3.9) : x1;
         let x = rx0 + (r % 2) * 0.4;
+        const rails = [];
         while (x < rx1 - 1.0) {
           if ((r + Math.floor(x)) % 3 === 2 && x + 1.6 <= rx1) { FN.fourWay(k, X(x + 0.8), d); x += 2.6; continue; }
           const L = Math.min(2.2, rx1 - x);
           if (L < 1.0) break;
           FN.clothesRack(k, ...span(x, x + L), d);
+          rails.push([x, x + L]);
           x += L + 1.1;
         }
-        if (rx1 - rx0 > 2) u.spots.push({ a: X(R(rx0 + 0.5, rx1 - 0.5)), d: d - 0.75, h: 0, pose: 'browse' });
+        // a customer looks through one of the row's rails (a four-way rack stands out too far to stand where they do)
+        if (rx1 - rx0 > 2 && rails.length) { const [p0, p1] = rails[Math.floor(k.rnd() * rails.length)]; u.spots.push({ a: X(R(p0 + 0.3, p1 - 0.3)), d: d - 0.75, h: 0, pose: 'browse' }); }
       }
       // dress forms in the window under spotlights
       for (const x of [1.1, u.uw * 0.5]) {
@@ -1364,12 +1381,20 @@ function furnishUnit(k, u) {
       break;
     }
     case 'electronics': {
+      // a charcoal feature wall of TVs at the back, accessories on the door-side wall, oak tables of laptops, phones and
+      // tablets in rows, the till by the window on the far side from the door (the tables beside it stop short: an
+      // aisle to its front and room for the clerk behind it)
+      const sg = dA > 0 ? -1 : 1, sd = -sg;
       k.box(-W2 + 0.12, W2 - 0.12, back - 0.02, back, 0.5, 3.4, '#23262c');                                     // charcoal feature wall
       k.box(-W2 + 0.12, W2 - 0.12, back - 0.05, back - 0.02, 3.42, 3.5, '#6bc2ff', { layer: 'glow', k: 1.3 });   // light line over it
-      sideShelf(k, -1, 1.6, back - 1.2, 2.3, ['#ffffff', '#1d1d1f', '#d9dde3', '#2d7ac9', '#e05a5a', '#f2f2f2'], 0.4);
+      sideShelf(k, sd, 1.6, back - 1.2, 2.3, ['#ffffff', '#1d1d1f', '#d9dde3', '#2d7ac9', '#e05a5a', '#f2f2f2'], 0.4);
       // TV wall
       for (let a = -W2 + 0.4; a < W2 - 1.6; a += 1.7) for (const y of [1.1, 2.2]) screenOn(k, a, a + 1.5, back - 0.2, back - 0.13, y, y + 0.85, k.pick(['#3a7bd5', '#e05a5a', '#2fbf71', '#f2a93b', '#9b59b6', '#1abc9c']));
-      for (let a = -W2 + 2.4; a < W2 - 1.6; a += 3.0) for (let d = 2.2; d < back - 2.4; d += 2.4) {
+      // table centres tc from the door-side wall
+      let firstT = null;
+      for (let d = 2.2; d < back - 2.4; d += 2.4) for (let tc = 2.4; tc <= u.uw - (d - 0.5 < 3.4 ? 5.1 : 2.0); tc += 3.0) {
+        const a = sd * (W2 - tc);
+        if (firstT === null && d === 2.2) firstT = a;
         k.box(a - 0.92, a + 0.92, d - 0.42, d + 0.42, 0, 0.88, '#ecebe8', { col: true });
         k.box(a - 1.0, a + 1.0, d - 0.5, d + 0.5, 0.88, 0.93, '#c8a27a', { pat: 2, sc: 0.5 });        // oak top
         for (const q of [-0.32, 0.32]) {                                                              // laptops
@@ -1384,10 +1409,10 @@ function furnishUnit(k, u) {
         }
         k.light(a, d - 0.3, 1.4, '#9fd4ff', 2, 2.8, 0);
       }
-      counter(k, W2 - 3.0, W2 - 0.6, 1.4, 2.1, '#2b2f35', '#e9ecef');
-      register(k, W2 - 1.4, 1.75);
-      u.counter = { a: W2 - 1.8, d: 1.75 }; u.staff = { a: W2 - 1.8, d: 2.8 };
-      u.spots.push({ a: -W2 + 2.2, d: 2.2 - 0.9, h: 0, pose: 'type' });
+      counter(k, Math.min(sg * (W2 - 3.0), sg * (W2 - 0.6)), Math.max(sg * (W2 - 3.0), sg * (W2 - 0.6)), 1.4, 2.1, '#2b2f35', '#e9ecef');
+      register(k, sg * (W2 - 1.4), 1.75);
+      u.counter = { a: sg * (W2 - 1.8), d: 1.75 }; u.staff = { a: sg * (W2 - 1.8), d: 2.8 };
+      if (firstT !== null) u.spots.push({ a: firstT, d: 2.2 - 0.9, h: 0, pose: 'type' });
       break;
     }
     case 'barber': {
@@ -1532,14 +1557,15 @@ function furnishUnit(k, u) {
       if (k.wallFree(wCs, 3.0, 0.65)) FO.productShelf(k, sg, 2.4, 3.6, 1.15, 3);
       if (k.wallFree(wCs, 4.3, 0.4)) k.framed(wCs, 4.3, 1.7, 0.62, 0.62, 'priceGym', 0, '#1d1d1f', 0.03, 0);
       if (k.wallFree(wCs, 5.3, 0.45)) k.framed(wCs, 5.3, 1.75, 0.56, 0.84, 'poster', 6);
-      // treadmills facing the window
+      // treadmills facing the window (a metre's aisle past the desk's end: the way to the desk's front); a runner is
+      // held on the belt (ai/peds.js)
       let ti = 0;
-      for (let x = 3.3; x <= xDoor - 1.85 && ti < 6; x += 1.05, ti++) {
+      for (let x = 3.75; x <= xDoor - 1.85 && ti < 6; x += 1.05, ti++) {
         FO.treadmill(k, X(x), 1.5, -1);
         if (ti < 2) u.spots.push({ a: X(x), d: 1.6, h: Math.PI, run: true });
       }
       // stationary bikes behind them
-      for (let x = 3.3, i = 0; x <= xDoor - 1.85 && i < 5; x += 1.0, i++) FO.exerciseBike(k, X(x), 3.3, -1);
+      for (let x = 3.75, i = 0; x <= xDoor - 1.85 && i < 5; x += 1.0, i++) FO.exerciseBike(k, X(x), 3.3, -1);
       // the mirror wall with the dumbbell rack, a bench in front of it
       const m1 = Math.min(xMax - 2.4, 5.4);
       k.box(...span(0.2, m1), back - 0.025, back, 0.25, 2.3, FO.MIRROR, { pat: 10, noAO: true });
@@ -1562,7 +1588,7 @@ function furnishUnit(k, u) {
           else if (t === 1) FO.powerRack(k, X(x), d);
           else FO.mats(k, X(x) - 0.75, d, 3);
         }
-        u.spots.push({ a: X(1.6), d: 5.3 - 0.95, h: 0, pose: 'workout' });
+        u.spots.push({ a: X(1.6), d: 5.3 - 1.12, h: 0, pose: 'workout' });
       } else if (md + 0.9 < back - 2.9) FO.mats(k, X(xMax - 3.6), md, 3);
       break;
     }
@@ -1650,8 +1676,8 @@ function furnishUnit(k, u) {
         k.framed('back', a, 2.25, 0.8, 0.6, 'flash', 0, '#1d1d1f', 0.03, 0.03);
         if (i > 0) { const pa = X(0.2 + sw * i); k.box(pa - 0.04, pa + 0.04, back - 2.6, back, 0, 1.6, '#1d1d1f', { col: true }); }
       }
-      // waiting by the window, aftercare on the far wall
-      const w0 = 2.5, w1 = xDoor - 1.4;
+      // waiting by the window, aftercare on the far wall (the sofa leaves an aisle past the desk's end to its front)
+      const w0 = 3.5, w1 = xDoor - 1.4;
       if (w1 - w0 >= 1.3) {
         const sa = X((w0 + w1) / 2), swd = Math.min(2.2, w1 - w0);
         FN.sofa(k, sa, 0.82, swd, 1, '#1d1d1f');
@@ -1690,8 +1716,9 @@ function furnishUnit(k, u) {
       u.counter = { a: posA, d: 2.47 }; u.staff = { a: posA, d: 3.3 };
       const pEnd = Math.min(5.6, back - 2.4);
       FF.prizeWall(k, wCs, 2.95, pEnd, W2, back);
-      // the window: a dance machine and a pair of racing seats facing in, players' backs to the street
-      let fx = pc1 + 0.6;
+      // the window: a dance machine and a pair of racing seats facing in, players' backs to the street (an aisle of a
+      // metre and more past the counter's end: the way to the prize counter's front)
+      let fx = pc1 + 1.15;
       if (fx + 1.9 < xDoor - 1.1) { FF.danceMachine(k, X(fx + 0.9), 1.6, 0); u.spots.push({ a: X(fx + 0.9), d: 1.3, h: 0, pose: null }); fx += 2.15; }
       if (fx + 1.9 < xDoor - 1.1) for (let i = 0; i < 2; i++) { FF.racer(k, X(fx + 0.47 + i * 0.94), 1.5, 0, ci + i); if (i === 0) u.spots.push({ a: X(fx + 0.47), d: 1.0, h: 0, sit: true, pose: 'type' }); }
       FF.changeMachine(k, X(xMax - 0.27), 1.25, fWall);
@@ -1871,7 +1898,8 @@ function furnishUnit(k, u) {
         k.light(0, cd, cy, '#ffe2b0', 24, 10, 0.15);
         for (const s of [-1, 1]) for (const f of [0.32, 0.68]) sconce(k, s, D * f, 2.4, '#ffd9a0', 3);
         for (const s of [-1, 1]) artSide(k, s, D * 0.5, 1.45, 1.3, 0.9);
-        if (W2 >= 6) for (const s of [-1, 1]) for (const f of [0.3, 0.68]) column(k, s * W2 * 0.55, D * f, 0.28);
+        // (columns clear of the lounge's sofa on the one side and the desk's prompt spot on the other)
+        if (W2 >= 6) for (const s of [-1, 1]) for (const f of [0.3, 0.68]) column(k, s * Math.min(W2 * 0.55, W2 - 3.85), D * f, 0.28);
         rug(k, -2.4, 2.4, 1.2, D * 0.45 - 0.5, '#7a1f2c');
         if (ra === 0) { k.cyl(0, D * 0.25, 0.55, 0.0, 0.72, '#3a2a1e', { seg: 18, col: true }); k.cyl(0, D * 0.25, 0.6, 0.72, 0.76, '#e8e2d6', { seg: 18, pat: 3, sc: 0.4 }); flowers(k, 0, D * 0.25, 0.76, 1.1); }
       }
@@ -1928,6 +1956,7 @@ function furnishUnit(k, u) {
         for (const q of [cd1 + 0.035, g0, g1, back - 0.035]) k.box(pa - 0.035, pa + 0.035, q - 0.035, q + 0.035, 0, 1.05, '#2a1f18', { noAO: true });
         k.decal('staff', 0, pa - sg * 0.0195, (g0 + g1) / 2, 0.72, 0.34, 0.106, [-sg, 0, 0]);
         k.shadowRect(pa - 0.04, pa + 0.04, cd1, back, 0.12, 0.3);
+        u.closed.push([...span(0, xEnd + 0.07), cd1, back]);   // behind the counters: staff only, shut by the gate
       }
       GF.longGunWall(k, ...span(0.25, xEnd - 0.1), back, HC, k.rnd() < 0.5 ? [0, 1, 2, 3] : [2, 0, 3, 1]);
       SF.staffDoor(k, sideC, Math.min(back - 1.4, cd1 + 1.6));
@@ -2044,9 +2073,9 @@ function furnishUnit(k, u) {
     }
     case 'vacant':
     default: {
-      for (let i = 0; i < 6; i++) { const a = R(-W2 + 1, W2 - 1), d = R(2, back - 1), s = R(0.4, 0.8); k.box(a - s / 2, a + s / 2, d - s / 2, d + s / 2, 0, s * 0.8, '#b08a5a', { col: true }); }
-      k.box(-0.5, 0.5, back - 1.4, back - 0.4, 0, 2.2, '#c9a46a');
-      k.box(-W2 + 0.4, -W2 + 1.6, 0.18, 0.2, 1.2, 2.0, '#ffffff', { k: 0.95 }); // FOR LEASE paper
+      // an empty shop to let: what the last tenant left and the fit-out crew brought (world/fitout.js)
+      FO.vacantRoom(k, u, back, HC);
+      { const pa = dA > 0 ? -W2 + 1.0 : W2 - 1.0; k.box(pa - 0.6, pa + 0.6, 0.18, 0.2, 1.2, 2.0, '#ffffff', { k: 0.95 }); }   // FOR LEASE paper in the glass away from the door
       pendant(k, -W2 * 0.35, D * 0.4, '#ffcf8a', 2.9, 6, null); pendant(k, W2 * 0.3, D * 0.68, '#ffcf8a', 2.9, 5, null);
       u.counter = null; u.staff = null;
       break;
@@ -2431,6 +2460,7 @@ export class Units {
     this.active = [];
     this.dirty = false;
     this.t = 0;
+    this.dbg = DBG;
     for (const u of units) {
       const F = u.F;
       u.isUnit = true;

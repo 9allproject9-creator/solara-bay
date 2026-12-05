@@ -476,6 +476,7 @@ export class HUD {
       for (const p of this.route) g.lineTo(p.x, p.z);
       g.stroke();
     }
+    if (G.buses) G.buses.drawMap(g, this.mapZoom);
     g.setTransform(1, 0, 0, 1, 0, 0);
     const toS = (x, z) => [(W / 2) + (x - this.mapPan.x) * d * this.mapZoom, (H / 2) + (z - this.mapPan.z) * d * this.mapZoom];
     const dot = (x, z, color, r, label) => {

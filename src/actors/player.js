@@ -7,6 +7,8 @@ import { Humanoid, playerPalette, PLAYER_VARIANT, BLOW } from './humanoid.js';
 import { Inventory, WEAPONS, WEAPON_BY_ID, makeGunMesh } from '../combat/weapons.js';
 import { clamp, damp, dampAngle, wrapAngle, lerp, smoothstep } from '../core/math.js';
 import { groundHeight } from '../world/layout.js';
+import { BUS } from '../vehicles/busmodel.js';
+import { FARE } from '../ai/buses.js';
 import { GRAB, grabbable, startGrab, endGrab, release, stepGrab, stepHeld, tearFree, grabStrike, grabShove, grabThrow, canSlam, grabAnim, gripTargets } from '../combat/grapple.js';
 
 const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _e = new THREE.Euler();
@@ -109,6 +111,7 @@ export class Player extends Actor {
 
   die() {
     this.leaveSeat();
+    this.leaveBus(true);
     super.die();
     this.state = 'dead';
     this.deadT = 0;
@@ -121,6 +124,7 @@ export class Player extends Actor {
   bust() {
     if (this.state === 'dead' || this.state === 'busted') return;
     this.leaveSeat();
+    this.leaveBus(true);
     this.state = 'busted';
     endGrab(this); if (this.heldBy) release(this);
     this.deadT = 0;
@@ -132,6 +136,7 @@ export class Player extends Actor {
   respawn(kind) {
     const list = kind === 'busted' ? G.world.stations : G.world.hospitals;
     this.leaveSeat();
+    this.leaveBus(true, true);
     const p = G.world.nearest(list, this.pos.x, this.pos.z) || { x: 0, z: 40.5 };
     this.pos.set(p.x, groundHeight(p.x, p.z), p.z);
     this.vel.set(0, 0, 0);
@@ -279,6 +284,180 @@ export class Player extends Actor {
     this.state = 'foot';
   }
 
+  // ---------------- riding the bus (ai/buses.js) ----------------
+  // E at a bus waiting at its stop: to the front door, the fare, along the aisle to a free seat; E rings the bell
+  // (off at the next stop), or gets you off while it stands at one
+  boardBus(b) {
+    const v = b.v;
+    if (!v) return;
+    const si = G.buses.pickSeat(b);
+    if (si < 0) { if (G.hud) G.hud.toast('버스에 <b>빈자리가 없어요.</b>'); return; }
+    this.leaveSeat();
+    if (this.reloadT > 0) { this.reloadT = 0; this.holdMag(false); }
+    b.playerSeat = si;
+    this.ride = { bus: b, v, si, stage: 'walk', t: 0, bell: false };
+    this.state = 'bus';
+    G.buses.holdDoor(b);
+    if (this.gun) this.gun.visible = false;
+  }
+  // the way from just inside the front door to the spot in front of a seat, in the bus's frame: [x, floor, z]
+  busPath(v, seat) {
+    const hw = v.halfW, dz = v.doorPoint.z;
+    const back = seat.z < -5;   // (the back row: straight down the aisle to it)
+    const sz = seat.z + (back ? 0.62 : 0.52), sx = back ? seat.x : 0;
+    const p = [[-hw + 0.5, BUS.floor, dz], [-0.3, BUS.floor, 3.7]];
+    if (sz < BUS.deckZ) p.push([0, BUS.floor, BUS.deckZ + 0.35], [0, BUS.deck, BUS.deckZ - 0.3]);
+    const fy = sz < BUS.deckZ ? BUS.deck : BUS.floor;
+    p.push([0, fy, sz]);
+    if (sx !== 0) p.push([sx, fy, sz]);
+    return p;
+  }
+  // a point d metres along a path, and the heading of that stretch in the bus's frame
+  pathAt(path, d) {
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i], l = Math.hypot(b[0] - a[0], b[2] - a[2]);
+      const last = i === path.length - 1;
+      if (d <= l || last) {
+        const t = l > 1e-4 ? Math.min(1, d / l) : 1;
+        return { p: [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)], dir: Math.atan2(b[0] - a[0], b[2] - a[2]), end: last && d >= l };
+      }
+      d -= l;
+    }
+    const q = path[path.length - 1];
+    return { p: q, dir: 0, end: true };
+  }
+  alight() {
+    const R = this.ride;
+    if (!R || R.stage !== 'ride') return;
+    G.buses.holdDoor(R.bus);
+    R.stage = 'rise'; R.t = 0; R.bell = false;
+    R.sp = this.busPath(R.v, R.v.seats[R.si]).slice(-1)[0];
+  }
+  updateRide(dt, I, ui) {
+    const R = this.ride, b = R.bus, v = R.v;
+    if (!v || v.removed || v.destroyed || v.busRef !== b || this.dead || this.isDown) { this.leaveBus(true); return; }
+    R.t += dt;
+    const seat = v.seats[R.si], dp = v.doorPoint;
+    const D = v.ai && v.ai.dwell;
+    const atStop = !!(D && D.open && !(D.closing && D.t - D.closing > 0.6));
+    const setLocal = (p) => { const w = this.carPoint(v, p[0], p[1], p[2]); this.pos.set(w.x, w.y, w.z); };
+    let anim = { speed: 0, grounded: true };
+    let prompt = '';
+    switch (R.stage) {
+      case 'walk': {
+        // to the front door (round the front of the bus from the far side)
+        const [ox, oz] = v.local(dp.x, dp.z);
+        const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+        const rx0 = this.pos.x - v.x, rz0 = this.pos.z - v.z;
+        const lx = -(rx0 * fz - rz0 * fx), lz = rx0 * fx + rz0 * fz;   // (+: out on the door's side)
+        let tx = ox, tz = oz;
+        if (lx < v.halfW + 0.25) {
+          const sgn = lz >= dp.z ? 1 : -1;
+          const [cx, cz] = v.local(-(v.halfW + 0.95), sgn * (v.halfL + 0.85));
+          if (lx < v.halfW - 0.2 || Math.abs(lz) < v.halfL + 0.4) { tx = cx; tz = cz; }
+        }
+        const ddx = tx - this.pos.x, ddz = tz - this.pos.z, d = Math.max(1e-3, Math.hypot(ddx, ddz));
+        if (Math.hypot(ox - this.pos.x, oz - this.pos.z) < 0.35 || R.t > 8) {
+          R.stage = 'step'; R.t = 0; R.from = { x: this.pos.x, y: this.pos.y, z: this.pos.z };
+          if (this.money >= FARE) { this.addMoney(-FARE, true); if (G.hud) G.hud.toast(`버스 요금 <b>$${FARE}</b> · ${b.svc.line.id}번 ${b.svc.line.name}`, 3); }
+          else if (G.hud) G.hud.toast('돈이 모자랐지만 기사님이 그냥 태워 줬어요.', 3);
+          break;
+        }
+        const sp = Math.min(5.2, 1.2 + d * 4);
+        this.physics(dt, (ddx / d) * sp, (ddz / d) * sp, 22);
+        this.heading = dampAngle(this.heading, Math.atan2(ddx, ddz), 12, dt);
+        anim = { speed: this.speedNow, grounded: true };
+        if (!ui && I.hit('KeyS') && R.t > 0.3) { this.leaveBus(true, true); return; }   // (changed your mind)
+        break;
+      }
+      case 'step': {
+        const k = Math.min(1, R.t / 0.55), e = smoothstep(0, 1, k);
+        const w = this.carPoint(v, -v.halfW + 0.5, BUS.floor, dp.z);
+        this.pos.set(lerp(R.from.x, w.x, e), lerp(R.from.y, w.y, e), lerp(R.from.z, w.z, e));
+        this.heading = dampAngle(this.heading, v.heading + Math.PI / 2, 12, dt);
+        anim = { speed: 1.6, grounded: true };
+        if (k >= 1) { R.stage = 'aisle'; R.t = 0; R.path = this.busPath(v, seat); R.d = 0; }
+        break;
+      }
+      case 'aisle': case 'aisleOut': {
+        R.d += dt * 1.45;
+        const q = this.pathAt(R.path, R.d);
+        setLocal(q.p);
+        this.heading = dampAngle(this.heading, v.heading + q.dir, 10, dt);
+        anim = { speed: 1.45, grounded: true };
+        if (q.end) { R.t = 0; if (R.stage === 'aisle') { R.stage = 'sit'; R.sp = q.p; } else R.stage = 'stepOut'; }
+        break;
+      }
+      case 'sit': {
+        const k = smoothstep(0, 1, Math.min(1, R.t / SIT_IN)), a = R.sp;
+        setLocal([lerp(a[0], seat.x, k), lerp(a[1], seat.y - 0.5, k), lerp(a[2], seat.z, k)]);
+        this.heading = dampAngle(this.heading, v.heading + (seat.h || 0), 14, dt);
+        anim = { speed: 0, grounded: true, sit: true, bench: true };
+        if (R.t >= SIT_IN) { R.stage = 'ride'; R.t = 0; }
+        break;
+      }
+      case 'ride': {
+        // moved from outside (a teleport, a cutscene): off the bus, where you were put
+        if (R.px !== undefined && Math.hypot(this.pos.x - R.px, this.pos.z - R.pz) > 3) { this.leaveBus(true, true); return; }
+        setLocal([seat.x, seat.y - 0.5, seat.z]);
+        this.heading = v.heading + (seat.h || 0);
+        anim = { speed: 0, grounded: true, sit: true, bench: true, look: clamp(wrapAngle(G.cam.yaw + Math.PI - this.heading), -1.1, 1.1) * 0.8 };
+        if (atStop && R.bell) { this.alight(); break; }
+        if (!ui && (I.hit('KeyE') || I.hit('KeyF'))) {
+          if (atStop) this.alight();
+          else if (!R.bell) { R.bell = true; G.buses.bell(); if (G.hud) G.hud.toast('🔔 <b>하차 벨</b> · 다음 정류장에서 내립니다', 3); }
+        }
+        prompt = atStop ? '<span class="kc">E</span> 내리기' : R.bell ? '다음 정류장에서 내립니다' : '<span class="kc">E</span> 하차 벨';
+        break;
+      }
+      case 'rise': {
+        const k = smoothstep(0, 1, Math.min(1, R.t / SIT_OUT)), s = R.sp;
+        setLocal([lerp(seat.x, s[0], k), lerp(seat.y - 0.5, s[1], k), lerp(seat.z, s[2], k)]);
+        this.heading = v.heading + (seat.h || 0);
+        anim = { speed: 0, grounded: true, sit: k < 0.4, bench: true };
+        if (R.t >= SIT_OUT) { R.stage = 'aisleOut'; R.t = 0; R.path = this.busPath(v, seat).reverse(); R.d = 0; }
+        break;
+      }
+      case 'stepOut': {
+        const k = Math.min(1, R.t / 0.55), e = smoothstep(0, 1, k);
+        const a = this.carPoint(v, -v.halfW + 0.5, BUS.floor, dp.z).clone();
+        const [ox, oz] = v.local(dp.x - 0.35, dp.z);
+        const gy = groundHeight(ox, oz);
+        this.pos.set(lerp(a.x, ox, e), lerp(a.y, gy, e), lerp(a.z, oz, e));
+        this.heading = dampAngle(this.heading, v.heading - Math.PI / 2, 12, dt);
+        anim = { speed: 1.6, grounded: true };
+        // (off: turned along the pavement, the camera behind you along the bus, not inside it)
+        if (k >= 1) { this.leaveBus(false); this.heading = v.heading - 0.5; G.cam.yaw = v.heading + Math.PI; this.syncMesh(); return; }
+        break;
+      }
+    }
+    if (R.stage !== 'walk') { this.vel.set(0, 0, 0); this.grounded = true; this.speedNow = anim.speed; }
+    R.px = this.pos.x; R.pz = this.pos.z;
+    this.human.animate(dt, anim);
+    this.syncMesh();
+    if (R.stage !== 'walk' && R.stage !== 'stepOut') { const r = this.human.root; r.rotation.x = v.pitch + v.visPitch; r.rotation.z = -v.visRoll; }
+    this.human.setHeadVisible(!(G.cam.mode === 2 && (R.stage === 'ride' || R.stage === 'sit' || R.stage === 'rise')));
+    if (G.hud && !G.hud.missionPrompt) G.hud.actionPrompt = prompt;
+  }
+  // off the bus: force = it is gone / you were hurt (out at its door); keepPos = you were moved (stay there)
+  leaveBus(force = false, keepPos = false) {
+    const R = this.ride;
+    if (!R) return;
+    this.ride = null;
+    if (R.bus && R.bus.playerSeat === R.si) R.bus.playerSeat = -1;
+    if (force && !keepPos && R.stage !== 'walk') {
+      const v = R.v;
+      if (v && !v.removed) { const [ox, oz] = v.local(v.doorPoint.x - 0.35, v.doorPoint.z); this.pos.set(ox, groundHeight(ox, oz), oz); }
+      else this.pos.y = groundHeight(this.pos.x, this.pos.z);
+    }
+    if (this.state === 'bus') this.state = 'foot';
+    this.vel.set(0, 0, 0);
+    if (this.gun) this.gun.visible = true;
+    this.human.setHeadVisible(true);
+    if (G.hud) G.hud.actionPrompt = '';
+    if (!force) G.cam.yaw = this.heading + Math.PI;
+  }
+
   // ---------------- vehicles ----------------
   findEnterable() {
     let best = null, bd = 4.2 * 4.2;
@@ -332,7 +511,8 @@ export class Player extends Actor {
     q.t += dt;
     const dp = v.doorPoint, st = v.seat;
     const [dx, dz] = v.local(dp.x, dp.z);
-    const faceCar = Math.atan2(-Math.cos(v.heading), Math.sin(v.heading));
+    const sd = dp.x < 0 ? -1 : 1;   // the door's side (+1 left: cars; -1 right: the bus's front door)
+    const faceCar = sd > 0 ? Math.atan2(-Math.cos(v.heading), Math.sin(v.heading)) : Math.atan2(Math.cos(v.heading), -Math.sin(v.heading));
     switch (q.stage) {
       case 'walk': {
         // the held car needs a moment to brake; only give up if it is still running away
@@ -340,11 +520,11 @@ export class Player extends Actor {
         // walk around the car if we are on the wrong side
         const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
         const rx0 = this.pos.x - v.x, rz0 = this.pos.z - v.z;
-        const lx = rx0 * fz - rz0 * fx, lz = rx0 * fx + rz0 * fz;
+        const lx = (rx0 * fz - rz0 * fx) * sd, lz = rx0 * fx + rz0 * fz;
         let tx = dx, tz = dz;
         if (lx < v.halfW + 0.25) {
           const sgn = lz >= dp.z ? 1 : -1;
-          const [cx, cz] = v.local(v.halfW + 0.95, sgn * (v.halfL + 0.85));
+          const [cx, cz] = v.local(sd * (v.halfW + 0.95), sgn * (v.halfL + 0.85));
           if (lx < v.halfW - 0.2 || Math.abs(lz) < v.halfL + 0.4) { tx = cx; tz = cz; }
         }
         const ddx = tx - this.pos.x, ddz = tz - this.pos.z, d = Math.max(1e-3, Math.hypot(ddx, ddz));
@@ -381,7 +561,7 @@ export class Player extends Actor {
         // shuffle forward of the door opening (room for the driver to come out), step back on the haul, back in
         // for the fling; the body leans and swings in the yank itself
         const t = q.t, pull = smoothstep(0.3, 0.68, t) - smoothstep(0.72, 0.95, t) * 0.6;
-        const [jx, jz] = v.local(dp.x - 0.05 + 0.22 * pull, dp.z + 0.4 * smoothstep(0, 0.25, t));
+        const [jx, jz] = v.local(dp.x + sd * (0.22 * pull - 0.05), dp.z + 0.4 * smoothstep(0, 0.25, t));
         this.pos.set(jx, groundHeight(jx, jz), jz);
         this.heading = dampAngle(this.heading, faceCar, 14, dt);
         this.human.animate(dt, { speed: 0, grounded: true });
@@ -510,6 +690,7 @@ export class Player extends Actor {
     }
 
     if (this.vehicle) { this.updateDriving(dt, ui); return; }
+    if (this.ride) { this.seatPrompt = ''; this.updateRide(dt, I, ui); return; }
     if (G.hud) G.hud.actionPrompt = '';
     this.seatPrompt = '';
     if (this.state === 'loot' && this.lootSeq) { this.updateLoot(dt); return; }
@@ -580,6 +761,12 @@ export class Player extends Actor {
         if (body && G.hud && !G.hud.missionPrompt) {
           G.hud.actionPrompt = '<span class="kc">E</span> 주머니 뒤지기';
           if (!ui && I.hit('KeyE')) this.startLoot(body);
+        }
+        // a bus waiting at its stop, its front door in reach: E gets on
+        const bb = !body && G.buses && !this.aiming && this.grounded && !this.swimming ? G.buses.boardable(this.pos) : null;
+        if (bb && G.hud && !G.hud.missionPrompt) {
+          G.hud.actionPrompt = `<span class="kc">E</span> 버스 타기 · <b>${bb.svc.line.id}번</b> ${bb.svc.line.name} · $${FARE} &nbsp; <span class="kc">F</span> 빼앗기`;
+          if (!ui && I.hit('KeyE')) this.boardBus(bb);
         }
         // a chair, bench, stool or sofa in reach: C sits down on it
         if (!body && !this.aiming && this.grounded && !this.swimming && hs.punch < 0 && !this.dodge && !this.blocking && G.world.seats) {
@@ -1184,7 +1371,7 @@ export class Player extends Actor {
       const k = Math.min(1, q.t / 0.65), e = k * k * (3 - 2 * k);
       this.pos.x = lerp(seat.x, dx, e); this.pos.z = lerp(seat.z, dz, e);
       this.pos.y = lerp(seat.y, groundHeight(dx, dz), e);
-      const faceOut = Math.atan2(Math.cos(v.heading), -Math.sin(v.heading));
+      const faceOut = v.doorPoint.x < 0 ? Math.atan2(-Math.cos(v.heading), Math.sin(v.heading)) : Math.atan2(Math.cos(v.heading), -Math.sin(v.heading));
       this.heading = dampAngle(this.heading, k < 0.5 ? v.heading : faceOut, 8, dt);
       this.human.animate(dt, { speed: 0, grounded: true, sit: k < 0.45 });
       if (k >= 1) {

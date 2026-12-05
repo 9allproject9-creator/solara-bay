@@ -49,7 +49,10 @@ export class CameraRig {
       this.pitch += I.axis('ArrowUp', 'ArrowDown') * dt * 1.4;
     }
     if (I.hit('KeyV')) this.mode = (this.mode + 1) % 3;
-    const veh = p.vehicle;
+    // (riding a bus: the chase camera follows the bus once you are aboard; V is your own view from the seat)
+    const R = p.ride, rideOn = R && R.stage !== 'walk' && R.v && !R.v.removed;
+    const veh = p.vehicle || (rideOn ? R.v : null);
+    const fromSeat = rideOn && (R.stage === 'ride' || R.stage === 'sit' || R.stage === 'rise');
     this.cockpit = false;
     this.fpFoot = false;
     let fovTarget = G.settings.fov;
@@ -73,10 +76,16 @@ export class CameraRig {
       this.target.set(veh.x, veh.y + h * 0.75 + 0.35, veh.z);
       this.smoothTarget.lerp(this.target, 1 - Math.exp(-dt * 18));
       if (this.smoothTarget.distanceToSquared(this.target) > 100) this.smoothTarget.copy(this.target);
-      if (this.mode === 2 && veh.seat && !veh.isHeli && !s.tank) {
+      if (this.mode === 2 && rideOn && !fromSeat) {
+        // walking the aisle: from your own eyes
+        pos.copy(p.eyePos(_eye));
+        const yaw = p.heading;
+        look.set(pos.x + Math.sin(yaw) * 10, pos.y - 0.4, pos.z + Math.cos(yaw) * 10);
+        this.cockpit = true;
+      } else if (this.mode === 2 && veh.seat && !veh.isHeli && !s.tank) {
         // cockpit view from the driver's eyes: dashboard, gauges and the steering wheel in front (the eyes sit
         // above and a little behind the hips: the back of the seat leans back)
-        const st = veh.seat;
+        const st = fromSeat ? veh.seats[R.si] : veh.seat;
         pos.copy(p.carPoint(veh, st.x, st.y + 0.64, st.z - 0.1));
         // getting out, the view goes with the eyes (left at the seat it would watch the back of your own jacket
         // climb out of the door)

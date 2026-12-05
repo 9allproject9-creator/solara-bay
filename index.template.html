@@ -135,6 +135,24 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 
 #prompt { position: absolute; left: 50%; bottom: 23%; transform: translateX(-50%); padding: 8px 14px; border-radius: 999px; background: var(--ink-3); font: 500 14px/1 var(--f-ui); text-shadow: none; opacity: 0; transition: opacity .2s; white-space: nowrap; }
 #prompt.show { opacity: 1; }
+/* bus: the line and the stops coming up while riding; at a stop, when each line is due */
+#busPanel { position: absolute; right: max(22px, env(safe-area-inset-right, 0px)); top: 36%; width: 292px; padding: 12px 14px 10px; border-radius: 12px; background: var(--ink-3); box-shadow: 0 8px 30px rgba(0,0,0,.4); font: 500 13px/1.45 var(--f-ui); color: var(--sand); text-shadow: none; opacity: 0; transform: translateX(10px); transition: opacity .3s ease, transform .3s ease; pointer-events: none; }
+#busPanel.show { opacity: 1; transform: none; }
+#busPanel .bp-head { display: flex; align-items: center; gap: 8px; font: 400 18px/1.15 var(--f-ko); margin-bottom: 6px; }
+#busPanel .bp-no { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 26px; height: 22px; padding: 0 6px; border-radius: 6px; font: 800 15px/1 var(--f-display); color: #fff; box-shadow: inset 0 -2px 0 rgba(0,0,0,.18); }
+#busPanel ol { margin: 0; padding: 0 0 0 4px; list-style: none; }
+#busPanel li { position: relative; padding: 2px 0 2px 18px; color: var(--muted); }
+#busPanel li::before { content: ''; position: absolute; left: 3px; top: 9px; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+#busPanel li::after { content: ''; position: absolute; left: 6px; top: 16px; bottom: -8px; width: 1px; background: var(--line); }
+#busPanel li:last-child::after { display: none; }
+#busPanel li.bp-next { color: var(--sand); font-weight: 700; }
+#busPanel li.bp-next::before { background: var(--sun-2); box-shadow: 0 0 0 3px rgba(255,179,107,.25); }
+#busPanel .bp-row { display: flex; align-items: center; gap: 9px; padding: 5px 0; border-top: 1px solid var(--line); }
+#busPanel .bp-row:first-of-type { border-top: 0; }
+#busPanel .bp-stop { color: var(--muted); font-size: 12px; }
+#busPanel .bp-eta { margin-left: auto; color: var(--sun-2); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#busPanel .bp-hint { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+#hud.cine #busPanel { opacity: 0; }
 #mission { position: absolute; left: 50%; bottom: max(26px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: min(640px, 80vw); text-align: center; font: 500 17px/1.5 var(--f-ui); color: var(--sand); }
 #mission b { color: var(--sun-2); }
 #mission .timer { display: block; font: 800 30px/1.1 var(--f-display); color: var(--sand); font-variant-numeric: tabular-nums; }
@@ -436,6 +454,7 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
         <i style="background:#ff8fab"></i><span>스턴트 점프대</span>
         <i style="background:#93f2ad"></i><span>병원 · 경찰서</span>
         <i style="background:#c792ff"></i><span>목적지</span>
+        <i style="background:linear-gradient(90deg,#d8432f 25%,#1f7fc4 25% 50%,#8a55e0 50% 75%,#2b9a52 75%)"></i><span>버스 노선 · 정류장(점) · 버스(네모)</span>
       </div>
     </div>
   </div>

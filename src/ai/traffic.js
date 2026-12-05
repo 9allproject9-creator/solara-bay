@@ -242,7 +242,7 @@ export class Driver {
       const w = this.wps[k];
       if (k > 0) distAcc += Math.hypot(w.x - this.wps[k - 1].x, w.z - this.wps[k - 1].z);
       if (distAcc > 60) break;
-      if (w.turn) { vAllow = Math.min(vAllow, Math.sqrt(7.5 * 7.5 + 2 * 4 * Math.max(0, distAcc - 4))); break; }
+      if (w.turn) { const tv = this.turnV || 7.5; vAllow = Math.min(vAllow, Math.sqrt(tv * tv + 2 * 4 * Math.max(0, distAcc - 4))); break; }
     }
     // signals (sirens run the lights)
     if (!panic && !this.siren) {
@@ -251,16 +251,19 @@ export class Driver {
         const w = this.wps[k];
         dacc = k === 0 ? Math.hypot(w.x - v.x, w.z - v.z) : dacc + Math.hypot(w.x - this.wps[k - 1].x, w.z - this.wps[k - 1].z);
         if (dacc > 70) break;
-        if (w.stop && k < 3) {
+        // (the first stop line before the intersection: a bus's lane has extra points on the way to it)
+        if (w.stop) {
           const st = signalState(w.ni, w.nj, w.axis, G.simTime);
           if (st === 2 || (st === 1 && dacc > (spd * spd) / (2 * 5) + 2)) {
-            vAllow = Math.min(vAllow, Math.sqrt(2 * 5 * Math.max(0, dacc - 1.5)));
+            vAllow = Math.min(vAllow, Math.sqrt(2 * 5 * Math.max(0, dacc - (this.stopBack || 1.5))));
           }
           break;
         }
         if (w.inter) break; // already inside the intersection
       }
     }
+    // a subclass's own limit (a bus pulling in to its stop)
+    if (this.limit) vAllow = Math.min(vAllow, this.limit(v, spd));
     // obstacles ahead
     const rx = -fz, rz = fx;
     let blockedBy = null;
@@ -279,7 +282,7 @@ export class Driver {
       if (allow < vAllow) { vAllow = allow; blockedBy = o; }
     }
     for (const a of ctx.chars) {
-      if (a.vehicle || a.hidden) continue;
+      if (a.vehicle || a.hidden || a.ride) continue;   // (a bus passenger rides inside it)
       const dx = a.pos.x - v.x, dz = a.pos.z - v.z;
       if (dx * dx + dz * dz > 22 * 22) continue;
       const df = dx * fx + dz * fz;

@@ -699,8 +699,10 @@ export class Ped extends Actor {
     const st = v.seat;
     const seat = G.player.carPoint(v, st.x, st.y - 0.5, st.z);
     const sx = seat.x, sy = seat.y, sz = seat.z;
-    const [ox, oz] = v.local(v.halfW + 0.45, st.z - 0.2);   // just outside the door, on their feet
-    const [fx, fz] = v.local(v.halfW + 1.3, st.z - 0.95);   // where the fling carries them
+    // (out of the door's side: the bus's is its front door, on the right)
+    const sd = v.doorPoint && v.doorPoint.x < 0 ? -1 : 1, dz0 = sd < 0 ? v.doorPoint.z : st.z;
+    const [ox, oz] = v.local(sd * (v.halfW + 0.45), dz0 - 0.2);   // just outside the door, on their feet
+    const [fx, fz] = v.local(sd * (v.halfW + 1.3), dz0 - 0.95);   // where the fling carries them
     const t = J.t;
     const out = smoothstep(0.3, 0.72, t), thrown = smoothstep(0.72, 0.95, t);
     // out of the seat across the sill, hunched (only standing up as they clear the door: the sit pose lets go at
@@ -709,7 +711,7 @@ export class Ped extends Actor {
     this.pos.set(sx + (ox - sx) * out + (fx - ox) * thrown, sy + (gy - sy) * out + (groundHeight(fx, fz) - gy) * thrown,
       sz + (oz - sz) * out + (fz - oz) * thrown);
     // from facing the windscreen, round to face the one dragging them out; the fling spins them on toward the rear
-    const outH = Math.atan2(Math.cos(v.heading), -Math.sin(v.heading));
+    const outH = sd > 0 ? Math.atan2(Math.cos(v.heading), -Math.sin(v.heading)) : Math.atan2(-Math.cos(v.heading), Math.sin(v.heading));
     this.heading = v.heading + wrapAngle(outH - v.heading) * out + 0.8 * thrown;
     this.human.animate(dt, { speed: 0, grounded: true, sit: t < 0.52 });
     this.syncMesh();

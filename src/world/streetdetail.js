@@ -6,8 +6,9 @@
 import * as THREE from 'three';
 import { atmoMat } from '../engine/shaderlib.js';
 import { Acc } from './landmarks.js';
-import { BT, CELL, N, CURB_H, PROM, LAMP_POLE, HALF_ROAD, LANE_OFF, LUNA, gridAt } from './layout.js';
+import { BT, CELL, N, CURB_H, PROM, LAMP_POLE, HALF_ROAD, LANE_OFF, LUNA, gridAt, blockOf } from './layout.js';
 import { mulberry32 } from '../core/math.js';
+import { busServices, edgeKey, rightBlock, shelterEdge } from './busroutes.js';
 
 const CHUNK = 350;
 const _c = new THREE.Color();
@@ -106,14 +107,16 @@ export class StreetDetail {
     this.scene = scene;
     this.statics = statics;
     this.chunks = new Map();
-    this.shelters = [];   // bus stops {x, z, nx, nz} (used by the story / ambient peds)
+    this.shelters = [];   // bus stops {x, z, nx, nz, a0, seats} (the buses, the story, ambient peds)
     this.seatList = [];   // the shelters' bench seats (world.seats)
+    this.meterSides = new Set();   // block sides with parking meters along the curb (no bus stop goes there)
     const rnd = mulberry32(8181);
     this.atlas = nameAtlas();
     const shelterSides = new Set();
     // shop doors (world x, z on the storefront): a shelter must not stand right in front of one
     this.doors = (bdata.units || []).filter((u) => u.F && u.doorA !== undefined).map((u) => [u.F.ox + u.doorA * u.F.rx, u.F.oz + u.doorA * u.F.rz]);
     for (const b of blocks) this.blockDetail(b, rnd, shelterSides);
+    this.ensureBusStops(blocks);
     this.nameSigns();
     this.dumpsters(bdata.list, rnd);
     this.utilityLines(blocks);
@@ -188,12 +191,45 @@ export class StreetDetail {
       }
       // ---- parking meters along the curb ----
       if (urban && b.type === BT.BUILD && !shelter && r2() < 0.5) {
+        this.meterSides.add(`${b.bx},${b.bz},${side}`);
         for (const a of [-26, -18, -11, 11, 18, 26]) {
           const [px, pz] = F.P(a, 41.65);
           c.M.cyl(px, pz, 0.045, CURB_H, CURB_H + 1.12, '#5b6066', 6);
           this.fbox(c.M, F, a - 0.11, a + 0.11, 41.57, 41.73, CURB_H + 1.12, CURB_H + 1.42, '#3a3f45');
           this.fbox(c.NG, F, a - 0.07, a + 0.07, 41.74, 41.745, CURB_H + 1.26, CURB_H + 1.36, '#9be37a');
         }
+      }
+    }
+  }
+
+  // every bus service (world/busroutes.js) passes a shelter on its right-hand curb at least every ~300 m: where the
+  // random ones leave a longer gap, one more goes on the block side that faces the curb lane (down the block, so the
+  // bus has room to pull in after the corner)
+  ensureBusStops(blocks) {
+    const have = new Set(this.shelters.map((s) => edgeKey(shelterEdge(s))));
+    const skip = new Set([BT.PORT, BT.STADIUM, BT.SITE, BT.GAS]);
+    for (const svc of busServices()) {
+      const E = svc.edges;
+      // counted round the loop from a stop the line already has (or from anywhere)
+      let k0 = E.findIndex((e) => have.has(edgeKey(e)));
+      if (k0 < 0) k0 = 0;
+      let gap = 0;
+      for (let n = 1; n <= E.length; n++) {
+        const e = E[(k0 + n) % E.length];
+        gap += 100;
+        if (have.has(edgeKey(e))) { gap = 0; continue; }
+        if (gap < 300) continue;
+        const { bx, bz, side } = rightBlock(e);
+        const b = blockOf(blocks, bx, bz);
+        if (!b || skip.has(b.type) || this.meterSides.has(`${bx},${bz},${side}`)) continue;
+        const F = this.frame(b, side);
+        const [mx, mz] = F.P(0, 40);
+        if (!gridAt(mx, mz, 20)) continue;
+        const a0 = this.shelterSpot(b, F, 15);
+        if (a0 === null) continue;
+        this.shelter(this.ch(mx, mz), F, a0);
+        have.add(edgeKey(e));
+        gap = 0;
       }
     }
   }
@@ -214,7 +250,7 @@ export class StreetDetail {
 
   shelter(c, F, a0) {
     const y0 = CURB_H, oB = 38.4, oF = 40.0, w = 2.2;
-    { const [sx0, sz0] = F.P(a0, 39.2); this.shelters.push({ x: sx0, z: sz0, nx: F.nx, nz: F.nz }); }
+    { const [sx0, sz0] = F.P(a0, 39.2); this.shelters.push({ x: sx0, z: sz0, nx: F.nx, nz: F.nz, a0, seats: [] }); }
     const post = '#3a3f45';
     for (const a of [a0 - w, a0 + w]) for (const o of [oB, oF]) this.fbox(c.M, F, a - 0.05, a + 0.05, o - 0.05, o + 0.05, y0, y0 + 2.45, post);
     this.fbox(c.M, F, a0 - w - 0.15, a0 + w + 0.15, oB - 0.2, oF + 0.3, y0 + 2.45, y0 + 2.6, '#d8dadc');      // roof
@@ -226,7 +262,9 @@ export class StreetDetail {
     // four seats on it, facing the road (every other one for the people waiting)
     for (let i = 0; i < 4; i++) {
       const [sx, sz] = F.P(a0 - 0.65 + (i - 1.5) * 0.6, oB + 0.36);
-      this.seatList.push({ x: sx, z: sz, y: y0, sh: 0.5, h: Math.atan2(F.nx, F.nz), kind: 'bench', ped: i % 2 === 0, stand: 0.6, shelter: this.shelters[this.shelters.length - 1] });
+      const sh = this.shelters[this.shelters.length - 1];
+      const q = { x: sx, z: sz, y: y0, sh: 0.5, h: Math.atan2(F.nx, F.nz), kind: 'bench', ped: i % 2 === 0, stand: 0.6, shelter: sh };
+      this.seatList.push(q); sh.seats.push(q);
     }
     // lit advertising panel at the open end
     const aA = a0 + w - 0.05;

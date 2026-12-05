@@ -135,6 +135,24 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 
 #prompt { position: absolute; left: 50%; bottom: 23%; transform: translateX(-50%); padding: 8px 14px; border-radius: 999px; background: var(--ink-3); font: 500 14px/1 var(--f-ui); text-shadow: none; opacity: 0; transition: opacity .2s; white-space: nowrap; }
 #prompt.show { opacity: 1; }
+/* bus: the line and the stops coming up while riding; at a stop, when each line is due */
+#busPanel { position: absolute; right: max(22px, env(safe-area-inset-right, 0px)); top: 36%; width: 292px; padding: 12px 14px 10px; border-radius: 12px; background: var(--ink-3); box-shadow: 0 8px 30px rgba(0,0,0,.4); font: 500 13px/1.45 var(--f-ui); color: var(--sand); text-shadow: none; opacity: 0; transform: translateX(10px); transition: opacity .3s ease, transform .3s ease; pointer-events: none; }
+#busPanel.show { opacity: 1; transform: none; }
+#busPanel .bp-head { display: flex; align-items: center; gap: 8px; font: 400 18px/1.15 var(--f-ko); margin-bottom: 6px; }
+#busPanel .bp-no { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 26px; height: 22px; padding: 0 6px; border-radius: 6px; font: 800 15px/1 var(--f-display); color: #fff; box-shadow: inset 0 -2px 0 rgba(0,0,0,.18); }
+#busPanel ol { margin: 0; padding: 0 0 0 4px; list-style: none; }
+#busPanel li { position: relative; padding: 2px 0 2px 18px; color: var(--muted); }
+#busPanel li::before { content: ''; position: absolute; left: 3px; top: 9px; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+#busPanel li::after { content: ''; position: absolute; left: 6px; top: 16px; bottom: -8px; width: 1px; background: var(--line); }
+#busPanel li:last-child::after { display: none; }
+#busPanel li.bp-next { color: var(--sand); font-weight: 700; }
+#busPanel li.bp-next::before { background: var(--sun-2); box-shadow: 0 0 0 3px rgba(255,179,107,.25); }
+#busPanel .bp-row { display: flex; align-items: center; gap: 9px; padding: 5px 0; border-top: 1px solid var(--line); }
+#busPanel .bp-row:first-of-type { border-top: 0; }
+#busPanel .bp-stop { color: var(--muted); font-size: 12px; }
+#busPanel .bp-eta { margin-left: auto; color: var(--sun-2); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#busPanel .bp-hint { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+#hud.cine #busPanel { opacity: 0; }
 #mission { position: absolute; left: 50%; bottom: max(26px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: min(640px, 80vw); text-align: center; font: 500 17px/1.5 var(--f-ui); color: var(--sand); }
 #mission b { color: var(--sun-2); }
 #mission .timer { display: block; font: 800 30px/1.1 var(--f-display); color: var(--sand); font-variant-numeric: tabular-nums; }
@@ -436,6 +454,7 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
         <i style="background:#ff8fab"></i><span>스턴트 점프대</span>
         <i style="background:#93f2ad"></i><span>병원 · 경찰서</span>
         <i style="background:#c792ff"></i><span>목적지</span>
+        <i style="background:linear-gradient(90deg,#d8432f 25%,#1f7fc4 25% 50%,#8a55e0 50% 75%,#2b9a52 75%)"></i><span>버스 노선 · 정류장(점) · 버스(네모)</span>
       </div>
     </div>
   </div>
@@ -1393,7 +1412,7 @@ var CONTROLS = [
   [["Shift"], "전력질주 · 차량 부스트(치트)"],
   [["Space"], "점프 (주먹 싸움 중엔 피하기) · 핸드브레이크 · 컷신 대사 넘기기"],
   [["F"], "차량 타기 / 내리기 (빼앗기)"],
-  [["E"], "가게 메뉴 · 엘리베이터(스카이 타워 · 화물선) · 시체 주머니 뒤지기"],
+  [["E"], "가게 메뉴 · 엘리베이터(스카이 타워 · 화물선) · 시체 주머니 뒤지기 · 정류장에 선 버스 타기 · 버스 안에서 하차 벨"],
   [["C"], "앉기 / 일어나기 (벤치 · 정류장 · 가게 의자 · 스툴 · 소파 · 부스 · 이발 의자 · 레이싱 게임 · 침대)"],
   [["우클릭"], "가게 직원에게 총 겨누면 강도 · 행인은 손들고 도망"],
   [["마우스"], "시점 · 좌클릭 공격 · 우클릭 조준 (주먹일 땐 막기)"],
@@ -12339,8 +12358,9 @@ var Ped = class extends Actor {
     const st = v.seat;
     const seat2 = G.player.carPoint(v, st.x, st.y - 0.5, st.z);
     const sx = seat2.x, sy = seat2.y, sz = seat2.z;
-    const [ox, oz] = v.local(v.halfW + 0.45, st.z - 0.2);
-    const [fx, fz] = v.local(v.halfW + 1.3, st.z - 0.95);
+    const sd = v.doorPoint && v.doorPoint.x < 0 ? -1 : 1, dz0 = sd < 0 ? v.doorPoint.z : st.z;
+    const [ox, oz] = v.local(sd * (v.halfW + 0.45), dz0 - 0.2);
+    const [fx, fz] = v.local(sd * (v.halfW + 1.3), dz0 - 0.95);
     const t = J.t;
     const out = smoothstep(0.3, 0.72, t), thrown = smoothstep(0.72, 0.95, t);
     const gy = groundHeight(ox, oz);
@@ -12349,7 +12369,7 @@ var Ped = class extends Actor {
       sy + (gy - sy) * out + (groundHeight(fx, fz) - gy) * thrown,
       sz + (oz - sz) * out + (fz - oz) * thrown
     );
-    const outH = Math.atan2(Math.cos(v.heading), -Math.sin(v.heading));
+    const outH = sd > 0 ? Math.atan2(Math.cos(v.heading), -Math.sin(v.heading)) : Math.atan2(-Math.cos(v.heading), Math.sin(v.heading));
     this.heading = v.heading + wrapAngle(outH - v.heading) * out + 0.8 * thrown;
     this.human.animate(dt, { speed: 0, grounded: true, sit: t < 0.52 });
     this.syncMesh();
@@ -26031,6 +26051,62 @@ var MoonFountain = class {
 
 // src/world/streetdetail.js
 import * as THREE24 from "three";
+
+// src/world/busroutes.js
+var BUS_LINES = [
+  { id: 1, name: "다운타운 순환", sign: "DOWNTOWN", color: "#d8432f", corners: [[-2, -2], [2, -2], [2, 2], [-2, 2]], per: 2 },
+  // the coast road round the whole city, interior on the right (the promenade side has no blocks for shelters)
+  { id: 2, name: "해안 일주", sign: "COASTLINE", color: "#1f7fc4", corners: [[-7, -7], [7, -7], [7, 7], [-7, 7]], per: 4, dirs: [0] },
+  { id: 3, name: "루나 아일랜드", sign: "LUNA ISLE", color: "#8a55e0", corners: [[-3, -4], [-3, -11], [2, -11], [2, -4]], per: 2 },
+  { id: 4, name: "크로스타운", sign: "CROSSTOWN", color: "#2b9a52", corners: [[-6, 0], [6, 0], [6, 3], [-6, 3]], per: 2 }
+];
+function lineEdges(corners) {
+  const out = [];
+  for (let c = 0; c < corners.length; c++) {
+    const a = corners[c], b = corners[(c + 1) % corners.length];
+    let i = a[0], j = a[1];
+    while (i !== b[0] || j !== b[1]) {
+      const dx = Math.sign(b[0] - i), dz = Math.sign(b[1] - j);
+      out.push({ i, j, d: DIRS.findIndex((q) => q[0] === dx && q[1] === dz) });
+      i += dx;
+      j += dz;
+    }
+  }
+  return out;
+}
+function busServices() {
+  const out = [];
+  for (const L4 of BUS_LINES) for (const dir of L4.dirs || [0, 1]) {
+    out.push({ line: L4, dir, edges: lineEdges(dir ? L4.corners.slice().reverse() : L4.corners) });
+  }
+  return out;
+}
+var edgeKey = (e) => `${e.i},${e.j},${e.d}`;
+function rightBlock(e) {
+  const [dx, dz] = DIRS[e.d];
+  const mx = (e.i + dx / 2) * CELL - dz * 50, mz = (e.j + dz / 2) * CELL + dx * 50;
+  const nx = dz, nz = -dx;
+  return { bx: Math.floor(mx / CELL), bz: Math.floor(mz / CELL), side: nz > 0 ? 0 : nz < 0 ? 1 : nx > 0 ? 2 : 3 };
+}
+function shelterEdge(s) {
+  const tx = -s.nz, tz = s.nx;
+  const lx = s.x + s.nx * 5.35, lz = s.z + s.nz * 5.35;
+  const d = tx > 0.5 ? 0 : tz > 0.5 ? 1 : tx < -0.5 ? 2 : 3;
+  if (d === 0) return { i: Math.floor(lx / CELL), j: Math.round(lz / CELL), d };
+  if (d === 2) return { i: Math.ceil(lx / CELL), j: Math.round(lz / CELL), d };
+  if (d === 1) return { i: Math.round(lx / CELL), j: Math.floor(lz / CELL), d };
+  return { i: Math.round(lx / CELL), j: Math.ceil(lz / CELL), d };
+}
+function lanePt(e, u, off) {
+  const [dx, dz] = DIRS[e.d];
+  return [e.i * CELL + dx * u - dz * off, e.j * CELL + dz * u + dx * off];
+}
+function alongEdge(e, x, z) {
+  const [dx, dz] = DIRS[e.d];
+  return (x - e.i * CELL) * dx + (z - e.j * CELL) * dz;
+}
+
+// src/world/streetdetail.js
 var CHUNK3 = 350;
 var _c9 = new THREE24.Color();
 var rgb8 = (hex) => {
@@ -26072,6 +26148,14 @@ var EW_NAMES = [
   ["하버프런트 로", "HARBORFRONT RD"]
 ];
 var LUNA_EW = [["노스포인트 로", "NORTH POINT RD"], ["루나 스트립", "LUNA STRIP"], ["문라이트 애비뉴", "MOONLIGHT AVE"], ["루나 하버 로", "LUNA HARBOR RD"]];
+function streetNameAt(x, z) {
+  const i = Math.round(x / CELL), j = Math.round(z / CELL);
+  const dx = Math.abs(x - i * CELL), dz = Math.abs(z - j * CELL);
+  if (dx < dz && i >= -N && i <= N) return NS_NAMES[i + N][0];
+  if (j >= -N && j <= N) return EW_NAMES[j + N][0];
+  if (j >= LUNA.j0 && j <= LUNA.j1) return LUNA_EW[j - LUNA.j0][0];
+  return null;
+}
 function nameAtlas() {
   const cw = 512, chh = 128, cols = 2, rows = 17;
   const c = document.createElement("canvas");
@@ -26164,11 +26248,13 @@ var StreetDetail = class {
     this.chunks = /* @__PURE__ */ new Map();
     this.shelters = [];
     this.seatList = [];
+    this.meterSides = /* @__PURE__ */ new Set();
     const rnd = mulberry32(8181);
     this.atlas = nameAtlas();
     const shelterSides = /* @__PURE__ */ new Set();
     this.doors = (bdata.units || []).filter((u) => u.F && u.doorA !== void 0).map((u) => [u.F.ox + u.doorA * u.F.rx, u.F.oz + u.doorA * u.F.rz]);
     for (const b of blocks) this.blockDetail(b, rnd, shelterSides);
+    this.ensureBusStops(blocks);
     this.nameSigns();
     this.dumpsters(bdata.list, rnd);
     this.utilityLines(blocks);
@@ -26244,12 +26330,46 @@ var StreetDetail = class {
         this.col(xa, za, xb, zb, CURB_H + 1);
       }
       if (urban && b.type === BT.BUILD && !shelter && r2() < 0.5) {
+        this.meterSides.add(`${b.bx},${b.bz},${side}`);
         for (const a of [-26, -18, -11, 11, 18, 26]) {
           const [px, pz] = F.P(a, 41.65);
           c.M.cyl(px, pz, 0.045, CURB_H, CURB_H + 1.12, "#5b6066", 6);
           this.fbox(c.M, F, a - 0.11, a + 0.11, 41.57, 41.73, CURB_H + 1.12, CURB_H + 1.42, "#3a3f45");
           this.fbox(c.NG, F, a - 0.07, a + 0.07, 41.74, 41.745, CURB_H + 1.26, CURB_H + 1.36, "#9be37a");
         }
+      }
+    }
+  }
+  // every bus service (world/busroutes.js) passes a shelter on its right-hand curb at least every ~300 m: where the
+  // random ones leave a longer gap, one more goes on the block side that faces the curb lane (down the block, so the
+  // bus has room to pull in after the corner)
+  ensureBusStops(blocks) {
+    const have = new Set(this.shelters.map((s) => edgeKey(shelterEdge(s))));
+    const skip = /* @__PURE__ */ new Set([BT.PORT, BT.STADIUM, BT.SITE, BT.GAS]);
+    for (const svc of busServices()) {
+      const E = svc.edges;
+      let k0 = E.findIndex((e) => have.has(edgeKey(e)));
+      if (k0 < 0) k0 = 0;
+      let gap = 0;
+      for (let n = 1; n <= E.length; n++) {
+        const e = E[(k0 + n) % E.length];
+        gap += 100;
+        if (have.has(edgeKey(e))) {
+          gap = 0;
+          continue;
+        }
+        if (gap < 300) continue;
+        const { bx, bz, side } = rightBlock(e);
+        const b = blockOf(blocks, bx, bz);
+        if (!b || skip.has(b.type) || this.meterSides.has(`${bx},${bz},${side}`)) continue;
+        const F = this.frame(b, side);
+        const [mx, mz] = F.P(0, 40);
+        if (!gridAt(mx, mz, 20)) continue;
+        const a0 = this.shelterSpot(b, F, 15);
+        if (a0 === null) continue;
+        this.shelter(this.ch(mx, mz), F, a0);
+        have.add(edgeKey(e));
+        gap = 0;
       }
     }
   }
@@ -26270,7 +26390,7 @@ var StreetDetail = class {
     const y0 = CURB_H, oB = 38.4, oF = 40, w = 2.2;
     {
       const [sx0, sz0] = F.P(a0, 39.2);
-      this.shelters.push({ x: sx0, z: sz0, nx: F.nx, nz: F.nz });
+      this.shelters.push({ x: sx0, z: sz0, nx: F.nx, nz: F.nz, a0, seats: [] });
     }
     const post = "#3a3f45";
     for (const a of [a0 - w, a0 + w]) for (const o of [oB, oF]) this.fbox(c.M, F, a - 0.05, a + 0.05, o - 0.05, o + 0.05, y0, y0 + 2.45, post);
@@ -26282,7 +26402,10 @@ var StreetDetail = class {
     for (const a of [a0 - w + 0.5, a0 + w - 1.8]) this.fbox(c.M, F, a - 0.04, a + 0.04, oB + 0.3, oB + 0.4, y0, y0 + 0.44, post);
     for (let i = 0; i < 4; i++) {
       const [sx2, sz2] = F.P(a0 - 0.65 + (i - 1.5) * 0.6, oB + 0.36);
-      this.seatList.push({ x: sx2, z: sz2, y: y0, sh: 0.5, h: Math.atan2(F.nx, F.nz), kind: "bench", ped: i % 2 === 0, stand: 0.6, shelter: this.shelters[this.shelters.length - 1] });
+      const sh = this.shelters[this.shelters.length - 1];
+      const q = { x: sx2, z: sz2, y: y0, sh: 0.5, h: Math.atan2(F.nx, F.nz), kind: "bench", ped: i % 2 === 0, stand: 0.6, shelter: sh };
+      this.seatList.push(q);
+      sh.seats.push(q);
     }
     const aA = a0 + w - 0.05;
     this.fbox(c.M, F, aA - 0.08, aA + 0.08, oB + 0.05, oF - 0.15, y0 + 0.15, y0 + 2.3, "#2b2e33");
@@ -27041,7 +27164,9 @@ var CameraRig = class {
       this.pitch += I.axis("ArrowUp", "ArrowDown") * dt * 1.4;
     }
     if (I.hit("KeyV")) this.mode = (this.mode + 1) % 3;
-    const veh = p.vehicle;
+    const R2 = p.ride, rideOn = R2 && R2.stage !== "walk" && R2.v && !R2.v.removed;
+    const veh = p.vehicle || (rideOn ? R2.v : null);
+    const fromSeat = rideOn && (R2.stage === "ride" || R2.stage === "sit" || R2.stage === "rise");
     this.cockpit = false;
     this.fpFoot = false;
     let fovTarget = G.settings.fov;
@@ -27063,8 +27188,13 @@ var CameraRig = class {
       this.target.set(veh.x, veh.y + h * 0.75 + 0.35, veh.z);
       this.smoothTarget.lerp(this.target, 1 - Math.exp(-dt * 18));
       if (this.smoothTarget.distanceToSquared(this.target) > 100) this.smoothTarget.copy(this.target);
-      if (this.mode === 2 && veh.seat && !veh.isHeli && !s.tank) {
-        const st = veh.seat;
+      if (this.mode === 2 && rideOn && !fromSeat) {
+        pos.copy(p.eyePos(_eye));
+        const yaw = p.heading;
+        look.set(pos.x + Math.sin(yaw) * 10, pos.y - 0.4, pos.z + Math.cos(yaw) * 10);
+        this.cockpit = true;
+      } else if (this.mode === 2 && veh.seat && !veh.isHeli && !s.tank) {
+        const st = fromSeat ? veh.seats[R2.si] : veh.seat;
         pos.copy(p.carPoint(veh, st.x, st.y + 0.64, st.z - 0.1));
         this.exitK = p.state === "exit" ? Math.min(1, (this.exitK || 0) + dt * 4) : 0;
         if (this.exitK > 0) pos.lerp(p.eyePos(_eye), this.exitK * this.exitK * (3 - 2 * this.exitK));
@@ -29068,7 +29198,7 @@ var BLACK5 = [0.02, 0.021, 0.024];
 var SKIRT = [0.06, 0.063, 0.068];
 var RUB = [0.012, 0.012, 0.014];
 var PANEL = [0.62, 0.63, 0.61];
-var CEIL = [0.6, 0.6, 0.57];
+var CEIL = [0.44, 0.44, 0.41];
 var FLOOR = [0.1, 0.105, 0.11];
 var FABRIC = [0.06, 0.16, 0.42];
 var SHELL2 = [0.32, 0.33, 0.34];
@@ -29256,6 +29386,33 @@ var FONT = {
   T: ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
   N: ["#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#", "#...#"],
   I: [".###.", "..#..", "..#..", "..#..", "..#..", "..#..", ".###."],
+  C: [".###.", "#...#", "#....", "#....", "#....", "#...#", ".###."],
+  D: ["####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."],
+  E: ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
+  F: ["#####", "#....", "#....", "####.", "#....", "#....", "#...."],
+  G: [".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".####"],
+  H: ["#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
+  J: ["..###", "...#.", "...#.", "...#.", "...#.", "#..#.", ".##.."],
+  K: ["#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"],
+  M: ["#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"],
+  P: ["####.", "#...#", "#...#", "####.", "#....", "#....", "#...."],
+  Q: [".###.", "#...#", "#...#", "#...#", "#.#.#", "#..#.", ".##.#"],
+  U: ["#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
+  V: ["#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.."],
+  W: ["#...#", "#...#", "#...#", "#.#.#", "#.#.#", "#.#.#", ".#.#."],
+  X: ["#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#"],
+  Z: ["#####", "....#", "...#.", "..#..", ".#...", "#....", "#####"],
+  0: [".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###."],
+  1: ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."],
+  2: [".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"],
+  3: ["#####", "...#.", "..#..", "...#.", "....#", "#...#", ".###."],
+  4: ["...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."],
+  5: ["#####", "#....", "####.", "....#", "....#", "#...#", ".###."],
+  6: ["..##.", ".#...", "#....", "####.", "#...#", "#...#", ".###."],
+  7: ["#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."],
+  8: [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
+  9: [".###.", "#...#", "#...#", ".####", "....#", "...#.", ".##.."],
+  "-": [".....", ".....", ".....", ".###.", ".....", ".....", "....."],
   " ": [".....", ".....", ".....", ".....", ".....", ".....", "....."]
 };
 function ledText(out, text, x, y, d, pitch, axis, n, col) {
@@ -29280,6 +29437,19 @@ function seat(out, x, y, z, w = 0.43) {
   out.push(vcol(back, FABRIC));
   out.push(vcol(new THREE27.BoxGeometry(w, 0.58, 0.02).rotateX(-0.17).translate(x, y + 0.27, z - 0.265), SHELL2));
   out.push(tube2([x - w / 2 + 0.06, y + 0.57, z - 0.3], [x + w / 2 - 0.06, y + 0.57, z - 0.3], 0.014, YEL, 6));
+}
+var _signs = /* @__PURE__ */ new Map();
+function buildBusSign(front, back) {
+  const key2 = front + "|" + back;
+  if (_signs.has(key2)) return _signs.get(key2);
+  const AMB = [1, 0.6, 0.06], out = [];
+  const cols = (t) => t.length * 6 - 1;
+  ledText(out, front, 0, 2.795, rake(2.795, hl) + 0.016, Math.min(0.031, 1.96 / cols(front)), "z", 1, AMB);
+  ledText(out, front, 3.3, 2.4, -hw - 0.016, Math.min(0.019, 1.12 / cols(front)), "x", -1, AMB);
+  ledText(out, back, 0, 2.75, -hl - 0.018, Math.min(0.022, 0.92 / cols(back)), "z", -1, AMB);
+  const g = mergeGeometries4(out, false);
+  _signs.set(key2, g);
+  return g;
 }
 var _bus = null;
 function buildBusModel() {
@@ -29376,11 +29546,8 @@ function makeBus() {
   }
   const AMB = [1, 0.6, 0.06];
   trim.push(box(2.1, 0.25, 0.02, 0, 2.795, rake(2.795, hl) + 4e-3, [0.01, 0.01, 0.012]));
-  ledText(glow2, "SOLARA BAY", 0, 2.795, rake(2.795, hl) + 0.016, 0.031, "z", 1, AMB);
   trim.push(box(0.02, 0.2, 1.2, -hw - 3e-3, 2.4, 3.3, [0.01, 0.01, 0.012]));
-  ledText(glow2, "SOLARA BAY", 3.3, 2.4, -hw - 0.016, 0.019, "x", -1, AMB);
   trim.push(box(1, 0.2, 0.02, 0, 2.75, -hl - 6e-3, [0.01, 0.01, 0.012]));
-  ledText(glow2, "TRANSIT", 0, 2.75, -hl - 0.018, 0.022, "z", -1, AMB);
   const LW = [1, 0.97, 0.9], LR = [1, 0.04, 0.03];
   for (const sx of [-1, 1]) {
     lights.push(rbox(0.3, 0.13, 0.05, sx * (hw - 0.33), 0.8, hl + 0.01, LW, 0.03));
@@ -32129,6 +32296,7 @@ function carCredits() {
 
 // src/vehicles/fleet.js
 var CAP2 = 40;
+var DEF_SIGN = ["SOLARA BAY", "TRANSIT"];
 var _m6 = new THREE30.Matrix4();
 var _m23 = new THREE30.Matrix4();
 var _q8 = new THREE30.Quaternion();
@@ -32382,6 +32550,7 @@ var DriverPool = class {
     this.scene = scene;
     this.civ = [];
     this.cop = [];
+    this.pas = [];
   }
   make(cop) {
     const h = new Humanoid(cop ? copPalette() : randomPalette(), 1, cop ? COP_VARIANT : null);
@@ -32431,6 +32600,56 @@ var DriverPool = class {
       o.h.root.rotation.set(v.pitch + v.visPitch + v.rockP, v.heading, -v.visRoll - v.rockR);
       o.h.root.visible = true;
       o.h.animate(dt, { speed: 0, grounded: true, sit: true, steer: clamp((v.steer || 0) * 2.2, -1, 1) });
+    }
+    this.passengers(dt, cx, cz);
+  }
+  // the people riding the buses near the camera (v.riders: { si: seat index into v.seats, pal }), seated, hands on
+  // their knees; at most 16 at a time, nearest buses first
+  passengers(dt, cx, cz) {
+    const near = [];
+    for (const v of G.vehicles) {
+      if (!v.riders || !v.riders.length || !v.seats || v.destroyed) continue;
+      const d2 = (v.x - cx) ** 2 + (v.z - cz) ** 2;
+      if (d2 < 48 * 48) near.push([d2, v]);
+    }
+    near.sort((a, b) => a[0] - b[0]);
+    const keep = /* @__PURE__ */ new Set();
+    for (const [, v] of near) for (const r of v.riders) {
+      if (keep.size >= 16) break;
+      keep.add(r);
+      r.v = v;
+    }
+    for (const o of this.pas) if (o.r && !keep.has(o.r)) {
+      o.r.pup = null;
+      o.r = null;
+      o.h.root.visible = false;
+    }
+    for (const r of keep) {
+      if (r.pup) continue;
+      let o = this.pas.find((p) => !p.r);
+      if (!o && this.pas.length < 16) {
+        const h = new Humanoid(randomPalette(), 1, null);
+        h.root.visible = false;
+        h.root.rotation.order = "YXZ";
+        h.mesh.castShadow = false;
+        this.scene.add(h.root);
+        o = { h, r: null };
+        this.pas.push(o);
+      }
+      if (!o) continue;
+      o.r = r;
+      r.pup = o;
+      const pal = r.pal || (r.pal = randomPalette());
+      for (let i = 0; i < o.h.pal.length && i < pal.length; i++) o.h.pal[i].copy(pal[i]);
+    }
+    for (const o of this.pas) {
+      const r = o.r;
+      if (!r) continue;
+      const v = r.v, st = v.seats[r.si];
+      o.h.root.position.copy(carPoint(v, st.x, st.y - 0.5, st.z));
+      o.h.root.rotation.set(v.pitch + v.visPitch + v.rockP, v.heading + (st.h || 0), -v.visRoll - v.rockR);
+      o.h.root.visible = true;
+      o.h.animate(dt, { speed: 0, grounded: true, sit: true, bench: true });
     }
   }
 };
@@ -32524,6 +32743,7 @@ var Fleet = class {
         gm.opacity = 0.5;
         gm.color.setRGB(0.05, 0.075, 0.09);
       }
+      if (spec.bus) t.signs = /* @__PURE__ */ new Map();
       const paint = mk("paint", model.paint, t.paintMat, true);
       paint.instanceColor = new THREE30.InstancedBufferAttribute(new Float32Array(CAP2 * 3).fill(1), 3);
       paint.instanceColor.setUsage(THREE30.DynamicDrawUsage);
@@ -32705,6 +32925,21 @@ var Fleet = class {
   setColor(v) {
     this.applyColor(v);
   }
+  // the instanced mesh of one bus destination (made the first time a bus shows it)
+  signMesh(t, sign2) {
+    const key2 = sign2[0] + "|" + sign2[1];
+    let m = t.signs.get(key2);
+    if (m) return m;
+    const geo = buildBusSign(sign2[0], sign2[1]);
+    if (!geo.getAttribute("aFade")) geo.setAttribute("aFade", new THREE30.InstancedBufferAttribute(new Float32Array(CAP2), 1));
+    m = new THREE30.InstancedMesh(geo, this.glowMat, CAP2);
+    m.count = 0;
+    m.frustumCulled = false;
+    m.instanceMatrix.setUsage(THREE30.DynamicDrawUsage);
+    this.scene.add(m);
+    t.signs.set(key2, m);
+    return m;
+  }
   remove(v) {
     const t = this.types[v.type];
     const i = v.slot;
@@ -32763,6 +32998,7 @@ var Fleet = class {
       v.age += dt;
       v.doorL += clamp((v.doorTarget || 0) - (v.doorL || 0), -dt * 3.6, dt * 3.6);
       v.doorR += clamp((v.doorRTarget || 0) - (v.doorR || 0), -dt * 3.6, dt * 3.6);
+      if (v.spec.bus) v.doorR = v.doorL;
       if (v.destroyed) {
         v.smokeT = (v.smokeT || 0) + dt;
         if (G.fx && v.smokeT < 30 && Math.random() < dt * 12) G.fx.smoke(v.x, v.y + 1.2, v.z, 0.05, 1.6);
@@ -32820,6 +33056,7 @@ var Fleet = class {
       const list = t.list;
       const tier = t.tier;
       if (tier) tier.begin();
+      if (t.signs) for (const sm2 of t.signs.values()) sm2.count = 0;
       for (let i = 0; i < list.length; i++) {
         const v = list[i];
         const y = v.y - v.bounce - (v.sinking > 0 ? Math.min(1.6, v.sinking * 0.6) : 0);
@@ -32847,6 +33084,10 @@ var Fleet = class {
         const drawP = f < 1, near = f > 0;
         t.fadeAttr.setX(i, f);
         for (const k in t.meshes) t.meshes[k].setMatrixAt(i, !drawP && k !== "bar" ? ZERO : _m6);
+        if (t.signs && drawP) {
+          const sm2 = this.signMesh(t, v.sign || DEF_SIGN);
+          if (sm2.count < CAP2) sm2.setMatrixAt(sm2.count++, _m6);
+        }
         if (!drawP) {
           for (const dm of t.doorSet) dm.setMatrixAt(i, ZERO);
         } else {
@@ -32989,6 +33230,10 @@ var Fleet = class {
       if (t.turret) {
         t.turret.count = list.length;
         t.turret.instanceMatrix.needsUpdate = true;
+      }
+      if (t.signs) for (const sm2 of t.signs.values()) {
+        sm2.instanceMatrix.needsUpdate = true;
+        sm2.visible = sm2.count > 0;
       }
       t.lightAttr.needsUpdate = true;
       if (t.barAttr) t.barAttr.needsUpdate = true;
@@ -33981,7 +34226,8 @@ var Driver = class {
       if (k > 0) distAcc += Math.hypot(w.x - this.wps[k - 1].x, w.z - this.wps[k - 1].z);
       if (distAcc > 60) break;
       if (w.turn) {
-        vAllow = Math.min(vAllow, Math.sqrt(7.5 * 7.5 + 2 * 4 * Math.max(0, distAcc - 4)));
+        const tv = this.turnV || 7.5;
+        vAllow = Math.min(vAllow, Math.sqrt(tv * tv + 2 * 4 * Math.max(0, distAcc - 4)));
         break;
       }
     }
@@ -33991,16 +34237,17 @@ var Driver = class {
         const w = this.wps[k];
         dacc = k === 0 ? Math.hypot(w.x - v.x, w.z - v.z) : dacc + Math.hypot(w.x - this.wps[k - 1].x, w.z - this.wps[k - 1].z);
         if (dacc > 70) break;
-        if (w.stop && k < 3) {
+        if (w.stop) {
           const st = signalState(w.ni, w.nj, w.axis, G.simTime);
           if (st === 2 || st === 1 && dacc > spd * spd / (2 * 5) + 2) {
-            vAllow = Math.min(vAllow, Math.sqrt(2 * 5 * Math.max(0, dacc - 1.5)));
+            vAllow = Math.min(vAllow, Math.sqrt(2 * 5 * Math.max(0, dacc - (this.stopBack || 1.5))));
           }
           break;
         }
         if (w.inter) break;
       }
     }
+    if (this.limit) vAllow = Math.min(vAllow, this.limit(v, spd));
     const rx = -fz, rz = fx;
     let blockedBy = null;
     for (const o of ctx.vehicles) {
@@ -34021,7 +34268,7 @@ var Driver = class {
       }
     }
     for (const a of ctx.chars) {
-      if (a.vehicle || a.hidden) continue;
+      if (a.vehicle || a.hidden || a.ride) continue;
       const dx = a.pos.x - v.x, dz = a.pos.z - v.z;
       if (dx * dx + dz * dz > 22 * 22) continue;
       const df = dx * fx + dz * fz;
@@ -35805,6 +36052,717 @@ var _q22 = new THREE35.Quaternion();
 
 // src/actors/player.js
 import * as THREE36 from "three";
+
+// src/ai/buses.js
+var L0 = LANE_OFF[0];
+var L1 = LANE_OFF[1];
+var U0 = STOP_D;
+var U1 = CELL - STOP_D;
+var CURB = 6.3;
+var RIGHT_IN = 3.4;
+var DOOR_Z = (BUS.door1[0] + BUS.door1[1]) / 2;
+var V_AVG = 8;
+var NEAR = 230;
+var FAR = 320;
+var FARE = 2;
+var turnOf = (d0, d1) => d1 === d0 ? 0 : d1 === (d0 + 1) % 4 ? 1 : d1 === (d0 + 3) % 4 ? -1 : 2;
+function stopName(e, us) {
+  const [x, z] = lanePt(e, us, L1);
+  const street = streetNameAt(x, z) || "";
+  const [dx, dz] = DIRS[e.d];
+  const past = us < CELL / 2;
+  const ni = past ? e.i : e.i + dx, nj = past ? e.j : e.j + dz;
+  const cross2 = e.d % 2 === 0 ? streetNameAt(ni * CELL, nj * CELL + 30) : streetNameAt(ni * CELL + 30, nj * CELL);
+  return cross2 && cross2 !== street ? `${street} · ${cross2} ${past ? "지나서" : "앞"}` : street || "정류장";
+}
+var Service = class {
+  constructor(def, shelters) {
+    this.line = def.line;
+    this.dir = def.dir;
+    const E = this.edges = def.edges.map((e, k) => ({ ...e, k }));
+    const n = this.n = E.length;
+    this.len = n * CELL;
+    for (const e of E) {
+      const prev = E[(e.k - 1 + n) % n], next = E[(e.k + 1) % n];
+      e.tin = turnOf(prev.d, e.d);
+      e.tout = turnOf(e.d, next.d);
+      e.offIn = e.tin === -1 ? L0 : e.tin === 1 ? RIGHT_IN : L1;
+      e.offOut = e.tout === -1 ? L0 : L1;
+      e.stop = null;
+    }
+    const at = new Map(E.map((e) => [edgeKey(e), e]));
+    this.stops = [];
+    for (const s of shelters) {
+      const e = at.get(edgeKey(shelterEdge(s)));
+      if (!e || e.stop) continue;
+      const us = alongEdge(e, s.x, s.z);
+      const uo = clamp(us - DOOR_Z, U0 + 16, e.tout === -1 ? U1 - 30 : U1 - 9);
+      if (Math.abs(uo + DOOR_Z - us) > 6.5) continue;
+      const st = { svc: this, e, k: e.k, uo, us, shelter: s, s: e.k * CELL + uo, name: stopName(e, us) };
+      e.stop = st;
+      this.stops.push(st);
+      (s.stops || (s.stops = [])).push(st);
+    }
+    this.stops.sort((a, b) => a.s - b.s);
+    this.stops.forEach((st, i) => {
+      st.idx = i;
+    });
+  }
+  ahead(a, b) {
+    return ((b - a) % this.len + this.len) % this.len;
+  }
+  // the first stop after loop position s
+  nextStop(s) {
+    for (const st of this.stops) if (st.s > s + 0.5) return st;
+    return this.stops[0] || null;
+  }
+  // the stops after `st`, in order
+  after(st, n) {
+    const out = [];
+    if (!this.stops.length) return out;
+    for (let i = 1; i <= n; i++) out.push(this.stops[(st.idx + i) % this.stops.length]);
+    return out;
+  }
+};
+var Bus = class {
+  constructor(svc, s, id) {
+    this.svc = svc;
+    this.s = s;
+    this.id = id;
+    this.wait = 0;
+    this.v = null;
+    this.cool = 0;
+    this.nextSt = svc.nextStop(s);
+    this.riders = [];
+    this.playerSeat = -1;
+  }
+  advance(dt) {
+    if (this.wait > 0) {
+      this.wait -= dt;
+      return;
+    }
+    const svc = this.svc, step = V_AVG * dt, st = this.nextSt;
+    if (st && svc.ahead(this.s, st.s) <= step) {
+      this.s = st.s;
+      this.wait = rand(4, 9);
+      this.nextSt = svc.nextStop(st.s);
+      if (this.riders.length && Math.random() < 0.5) this.riders.splice(randInt(0, this.riders.length - 1), 1);
+      if (Math.random() < 0.45) G.buses.addRider(this, null);
+      return;
+    }
+    this.s = (this.s + step) % svc.len;
+  }
+};
+var BusDriver = class extends Driver {
+  constructor(v, bus, k, u, atStop = false) {
+    super(v, null, "bus");
+    this.bus = bus;
+    this.svc = bus.svc;
+    this.cruise = 11.5;
+    this.aggr = 0.6;
+    this.turnV = 5;
+    this.stopBack = v.halfL - 1.2;
+    this.stops = [];
+    this.dodgeK = -1;
+    this.dwell = null;
+    this.outT = 0;
+    this.limit = (veh) => this.stopLimit(veh);
+    this.startAt(k, u);
+    if (atStop && this.stops[0]) {
+      this.stops[0].go = true;
+      this.beginDwell(this.stops[0]);
+    }
+  }
+  startAt(k, u) {
+    this.wps.length = 0;
+    this.stops.length = 0;
+    const e = this.svc.edges[k];
+    this.edge = { i: e.i, j: e.j, d: e.d, l: 1, k };
+    const [ax, az] = lanePt(e, Math.max(0, u - 3), L1);
+    this.lastWp = { x: ax, z: az };
+    if (u > U1 - 1) {
+      this.lastWp = { x: this.v.x, z: this.v.z };
+      this.nk = (k + 1) % this.svc.n;
+    } else this.appendEdge(k, u);
+    this.extend();
+  }
+  extend() {
+    let n = 0;
+    while (this.wps.length < 12 && n++ < 4) this.appendEdge(this.nk, -1);
+  }
+  // the waypoints of route edge k: the way through the intersection into it (from < 0), then along it from `from`,
+  // over to the curb for its stop and back, over to the inner lane before a left turn
+  appendEdge(k, from) {
+    const svc = this.svc, e = svc.edges[k], [dx, dz] = DIRS[e.d];
+    const dodge = this.dodgeK === k;
+    const st = e.stop && !dodge ? e.stop : null;
+    const offIn = dodge ? L0 : e.offIn, offOut = e.offOut;
+    if (from < 0) {
+      const last = this.wps[this.wps.length - 1] || this.lastWp;
+      const p0x = last.x, p0z = last.z;
+      const [p2x, p2z] = lanePt(e, U0, offIn);
+      const pe = svc.edges[(k - 1 + svc.n) % svc.n];
+      let c1x, c1z;
+      if (pe.d === e.d) {
+        c1x = (p0x + p2x) / 2;
+        c1z = (p0z + p2z) / 2;
+      } else if (pe.d % 2 === 0) {
+        c1x = p2x;
+        c1z = p0z;
+      } else {
+        c1x = p0x;
+        c1z = p2z;
+      }
+      const turn = pe.d !== e.d;
+      const od = DIRS[pe.d], nv = DIRS[e.d];
+      const side = turn ? Math.sign(nv[0] * od[1] - nv[1] * od[0]) || 0 : 0;
+      const steps = turn ? 6 : 2;
+      for (let q = 1; q <= steps; q++) {
+        const t = q / steps, w = 1 - t;
+        this.wps.push({ x: w * w * p0x + 2 * w * t * c1x + t * t * p2x, z: w * w * p0z + 2 * w * t * c1z + t * t * p2z, turn, side, inter: true, k });
+      }
+      from = U0;
+    }
+    const prof = [];
+    if (dodge) {
+      prof.push([Math.max(from + 6, U0 + 10), L0]);
+      if (offOut !== L0) prof.push([U1 - 10, offOut]);
+    } else if (st) {
+      prof.push([st.uo - 24, L1, null], [st.uo - 8, CURB - 0.3, null, false, st], [st.uo, CURB, st]);
+      prof.push(offOut === L1 ? [st.uo + 11, L1 + 0.2, null, false, st] : [st.uo + 14, (L0 + L1) / 2, null, false, st]);
+    } else {
+      const keepLeft = offIn === L0 && offOut === L0;
+      if (offIn !== L1 && !keepLeft) prof.push([U0 + 18, L1]);
+      if (offOut !== L1 && !keepLeft) prof.push([U1 - 18, offOut]);
+    }
+    prof.push([U1, offOut, null, true]);
+    let lastU = from;
+    for (const [u, off, stop, end, pull] of prof) {
+      if (!end) {
+        if (stop ? u < from - 0.5 : u < from + 2) continue;
+        if (u > U1 - 3 || !stop && u < lastU + 3) continue;
+      }
+      const [x, z] = lanePt(e, u, off);
+      const w = { x, z, k, u };
+      if (pull) w.pull = pull;
+      if (end) {
+        const ni = e.i + dx, nj = e.j + dz;
+        Object.assign(w, { stop: !bridgeNode(ni, nj), ni, nj, axis: e.d % 2 === 0 ? 0 : 1, edge: { i: e.i, j: e.j, d: e.d, l: 1, k } });
+      }
+      if (stop) {
+        w.pull = stop;
+        this.stops.push({ x, z, fx: dx, fz: dz, st: stop });
+      }
+      this.wps.push(w);
+      lastU = u;
+    }
+    this.nk = (k + 1) % svc.n;
+  }
+  // not stopping after all: the pull-in points go back to the curb lane
+  cancelPull(st) {
+    const e = st.e;
+    for (const w of this.wps) if (w.pull === st) {
+      const [x, z] = lanePt(e, w.u, L1);
+      w.x = x;
+      w.z = z;
+    }
+  }
+  // where on its loop the bus is (route edge, metres along it)
+  progress() {
+    const w = this.wps[0], k = w ? w.k : this.edge.k, e = this.svc.edges[k];
+    const u = clamp(alongEdge(e, this.v.x, this.v.z), 0, CELL - 1);
+    return k * CELL + u;
+  }
+  // (after a crash / reversing: back onto the nearest stretch of the route)
+  resnap() {
+    const v = this.v, svc = this.svc;
+    let best = -1, bd = Infinity, bu = 0;
+    for (const e of svc.edges) {
+      const u = alongEdge(e, v.x, v.z);
+      if (u < -10 || u > CELL + 10) continue;
+      const [lx, lz] = lanePt(e, clamp(u, 0, CELL), L1);
+      const d = Math.hypot(lx - v.x, lz - v.z);
+      if (d < bd) {
+        bd = d;
+        best = e.k;
+        bu = u;
+      }
+    }
+    if (best < 0 || bd > 30) {
+      this.lost = true;
+      return;
+    }
+    this.startAt(best, clamp(bu, U0, U1 - 6));
+  }
+  // blocked behind a stopped car for a while: round it in the inner lane (this stretch's stop is skipped)
+  planEdge() {
+    const pr = this.progress(), k = Math.floor(pr / CELL);
+    this.dodgeK = this.dodgeK === k ? -1 : k;
+    this.startAt(k, pr % CELL);
+  }
+  stopLimit(v) {
+    this.pullIn = false;
+    while (this.stops.length) {
+      const s2 = this.stops[0], along2 = (s2.x - v.x) * s2.fx + (s2.z - v.z) * s2.fz;
+      if (along2 < -3 || s2.go === false && along2 < 0) {
+        this.stops.shift();
+        continue;
+      }
+      break;
+    }
+    const s = this.stops[0];
+    if (!s) return Infinity;
+    const along = (s.x - v.x) * s.fx + (s.z - v.z) * s.fz;
+    if (along > 90) return Infinity;
+    if (s.go === void 0) {
+      s.go = G.buses.wantStop(this.bus, s.st);
+      if (!s.go) this.cancelPull(s.st);
+    }
+    if (!s.go) return Infinity;
+    if (along < 50) this.pullIn = true;
+    return Math.sqrt(2 * 1.3 * Math.max(0, along - 0.3));
+  }
+  beginDwell(s) {
+    this.dwell = { s, st: s.st, t: 0, len: rand(6, 8), busy: 0, open: false, closing: 0 };
+    G.buses.onArrive(this.bus, s.st, this.dwell);
+  }
+  update(dt, ctx) {
+    const v = this.v, D2 = this.dwell;
+    if (D2) {
+      D2.t += dt;
+      this.hold = true;
+      super.update(dt, ctx);
+      if (!D2.open && D2.t > 0.6) {
+        D2.open = true;
+        v.doorTarget = 1;
+        if (G.audio) G.audio.door(v.x, v.z);
+        G.buses.onDoorsOpen(this.bus, D2);
+      }
+      if (D2.boarders) D2.busy = D2.boarders.filter((p) => !p.removed && !p.vanish && p.state === "goto" && p.go && p.go.bus === this.bus).length;
+      if (D2.busyT !== void 0 && D2.t > D2.busyT) D2.busy = 0;
+      const P3 = G.player, R2 = P3.ride;
+      const pBusy = R2 && R2.bus === this.bus && R2.stage !== "ride";
+      let pNear = false;
+      if (!R2 && !P3.vehicle && D2.t < 25) {
+        const [ox, oz] = v.local(v.doorPoint.x, v.doorPoint.z);
+        pNear = Math.hypot(P3.pos.x - ox, P3.pos.z - oz) < 14;
+      }
+      if (D2.open && !D2.closing && D2.t > D2.len && D2.busy <= 0 && !pBusy && !pNear) {
+        D2.closing = D2.t;
+        v.doorTarget = 0;
+        setTimeout(() => {
+          if (G.audio && !v.removed) G.audio.door(v.x, v.z);
+        }, 300);
+      }
+      if (D2.closing && D2.t - D2.closing > 1.2) {
+        this.dwell = null;
+        this.hold = false;
+        this.outT = 3;
+        this.stops.shift();
+      }
+      this.signal = D2.closing || D2.t > D2.len - 1 ? 1 : 0;
+      return;
+    }
+    super.update(dt, ctx);
+    if (this.outT > 0) {
+      this.outT -= dt;
+      this.signal = 1;
+    } else if (this.pullIn) this.signal = -1;
+    const s = this.stops[0];
+    if (s && s.go && !this.hold) {
+      const along = (s.x - v.x) * s.fx + (s.z - v.z) * s.fz;
+      if (along < 1.2 && v.speed < 0.8) this.beginDwell(s);
+    }
+  }
+};
+var Buses = class _Buses {
+  constructor() {
+    const shelters = G.world.street ? G.world.street.shelters : [];
+    this.services = busServices().map((d) => new Service(d, shelters));
+    this.seats = buildBusModel().busSeats;
+    this.stopShelters = shelters.filter((s) => s.stops && s.stops.length);
+    this.buses = [];
+    let id = 0;
+    for (const svc of this.services) {
+      if (!svc.stops.length) continue;
+      const n = svc.line.per || 2;
+      for (let i = 0; i < n; i++) {
+        const b = new Bus(svc, (i + rand(0, 0.3)) / n * svc.len, id++);
+        for (let r = randInt(2, 7); r > 0; r--) this.addRider(b, null);
+        this.buses.push(b);
+      }
+    }
+    this.waitT = 0;
+    this.panelT = 0;
+    this.panelKey = "";
+    const hud = document.getElementById("hud");
+    this.el = document.createElement("div");
+    this.el.id = "busPanel";
+    if (hud) hud.appendChild(this.el);
+  }
+  // a seated rider in a free seat (pal: the clothes of the pedestrian who got on, or random)
+  addRider(b, pal) {
+    const used = new Set(b.riders.map((r2) => r2.si));
+    if (b.playerSeat >= 0) used.add(b.playerSeat);
+    const free = [];
+    for (let i = 0; i < this.seats.length; i++) if (!used.has(i)) free.push(i);
+    if (free.length <= 1) return null;
+    const r = { si: free[Math.floor(Math.random() * free.length)], pal };
+    b.riders.push(r);
+    return r;
+  }
+  // a seat for the player: a free one, forward-facing rows by the windows first
+  pickSeat(b) {
+    const used = new Set(b.riders.map((r) => r.si));
+    let best = -1, bs = -Infinity;
+    for (let i = 0; i < this.seats.length; i++) {
+      if (used.has(i)) continue;
+      const s = this.seats[i];
+      const score = (Math.abs(s.x) > 0.8 ? 2 : 0) + (s.z > -1 ? 1.5 : 0) + (s.z < -5 ? -2 : 0) + Math.random();
+      if (score > bs) {
+        bs = score;
+        best = i;
+      }
+    }
+    return best;
+  }
+  posOf(b) {
+    const svc = b.svc, k = Math.floor(b.s / CELL) % svc.n, e = svc.edges[k];
+    return lanePt(e, b.s - k * CELL, L1);
+  }
+  spawnBus(b) {
+    const svc = b.svc, k = Math.floor(b.s / CELL) % svc.n;
+    let u = b.s - k * CELL;
+    if (u < U0 + 4 || u > U1 - 10) return false;
+    const e = svc.edges[k];
+    const atStop = !!(e.stop && b.wait > 0.5 && Math.abs(u - e.stop.uo) < 3);
+    if (atStop) u = e.stop.uo;
+    const off = atStop ? CURB : e.offIn === L0 && e.offOut === L0 && !e.stop ? L0 : L1;
+    const [x, z] = lanePt(e, u, off);
+    const P3 = G.player.pos, dist = Math.hypot(x - P3.x, z - P3.z);
+    if (dist < 140 && G.traffic && G.traffic.inView(x, 2, z, 7)) return false;
+    for (const o of G.vehicles) if ((o.x - x) ** 2 + (o.z - z) ** 2 < 16 * 16) return false;
+    const [dx, dz] = DIRS[e.d];
+    const v = G.fleet.spawn("bus", x, z, Math.atan2(dx, dz), svc.line.color);
+    if (!v) return false;
+    v.keep = true;
+    v.busRef = b;
+    v.driver = { npc: true, bus: true };
+    v.seats = this.seats;
+    v.riders = b.riders;
+    v.sign = [svc.line.id + " " + svc.line.sign, "LINE " + svc.line.id];
+    if (!atStop) {
+      v.vx = dx * 7;
+      v.vz = dz * 7;
+    }
+    b.v = v;
+    v.ai = new BusDriver(v, b, k, u, atStop);
+    return true;
+  }
+  despawnBus(b) {
+    const v = b.v, ai = v.ai;
+    if (ai instanceof BusDriver) {
+      b.s = ai.progress();
+      b.wait = ai.dwell ? Math.max(1, ai.dwell.len - ai.dwell.t) : 0;
+      b.nextSt = b.svc.nextStop(b.s + (ai.dwell ? 1 : -1));
+    }
+    if (G.police) G.police.forget(v);
+    G.fleet.remove(v);
+    b.v = null;
+  }
+  // the vehicle is no longer this line's bus (taken, wrecked, sunk): the riders flee, the line puts on another one
+  // across town a while later
+  lose(b) {
+    const v = b.v;
+    if (v && !v.removed) {
+      if (!v.destroyed && G.peds) {
+        const n = Math.min(4, b.riders.length);
+        for (let i = 0; i < n; i++) {
+          const [x, z] = v.local(v.doorPoint.x - i * 0.4, v.doorPoint.z - i * 0.7);
+          const p = G.peds.add(new Ped());
+          p.pos.set(x, groundHeight(x, z), z);
+          const blk = blockAt(G.world.blocks, x, z);
+          if (blk) p.setBlock(blk);
+          p.state = "flee";
+          p.timer = rand(7, 12);
+          p.threat = { x: v.x, z: v.z };
+        }
+      }
+      v.keep = false;
+      v.busRef = null;
+      v.riders = null;
+      v.sign = null;
+    }
+    b.v = null;
+    b.riders = [];
+    b.playerSeat = -1;
+    b.s = (b.s + b.svc.len / 2) % b.svc.len;
+    b.wait = 0;
+    b.cool = 90;
+    b.nextSt = b.svc.nextStop(b.s);
+  }
+  // should a bus coming up to `st` pull in? (decided ~90 m out)
+  wantStop(b, st) {
+    const P3 = G.player, R2 = P3.ride;
+    if (R2 && R2.bus === b && R2.bell) return true;
+    const sh = st.shelter;
+    if (sh.waiting && sh.waiting.some((p) => !p.removed && p.busWait === sh)) return true;
+    if (!R2 && !P3.vehicle && Math.hypot(P3.pos.x - sh.x, P3.pos.z - sh.z) < 45) return true;
+    return b.riders.length > 0 && Math.random() < 0.5;
+  }
+  onArrive(b, st, D2) {
+    D2.off = b.riders.length ? Math.min(b.riders.length, randInt(0, 2)) : 0;
+  }
+  // the door is open: riders step off onto the pavement, the people waiting in the shelter walk over and get on
+  onDoorsOpen(b, D2) {
+    const v = b.v, st = D2.st, sh = st.shelter;
+    if (!v || !G.peds) return;
+    const [ox, oz] = v.local(v.doorPoint.x, v.doorPoint.z);
+    const blk = blockAt(G.world.blocks, sh.x, sh.z);
+    for (let i = 0; i < D2.off; i++) {
+      const r = b.riders.splice(randInt(0, b.riders.length - 1), 1)[0];
+      if (!r) break;
+      setTimeout(() => {
+        if (v.removed || !G.peds) return;
+        const [x, z] = v.local(v.doorPoint.x, v.doorPoint.z - i * 0.2);
+        const p = G.peds.add(new Ped());
+        p.pos.set(x, groundHeight(x, z), z);
+        p.heading = Math.atan2(sh.x - x, sh.z - z);
+        if (blk) p.setBlock(blk);
+        const a = (Math.random() < 0.5 ? -1 : 1) * rand(3, 6);
+        p.goTo(sh.x + sh.nz * a - sh.nx * 0.8, sh.z - sh.nx * a - sh.nz * 0.8);
+      }, 500 + i * 1100);
+    }
+    if (sh.waiting) {
+      let n = 0;
+      for (const p of sh.waiting) {
+        if (p.removed || p.busWait !== sh || p.state !== "sit") continue;
+        if (p.seat) {
+          p.seat.spot.taken = null;
+          p.seat = null;
+        }
+        p.busWait = null;
+        D2.busy++;
+        const pal = Array.isArray(p.human.pal) ? p.human.pal.map((c) => c.clone()) : null;
+        const bx = ox - Math.sin(v.heading) * n * 0.6, bz = oz - Math.cos(v.heading) * n * 0.6;
+        p.keep = true;
+        p.goTo(bx, bz, { speed: 1.5, bus: b, cb: (pp) => {
+          pp.vanish = true;
+          if (b.v === v && !v.removed) this.addRider(b, pal);
+        } });
+        (D2.boarders || (D2.boarders = [])).push(p);
+        n++;
+      }
+      sh.waiting = [];
+      D2.busyT = D2.t + 30;
+    }
+    sh.hold = 30;
+  }
+  // the bus the player can get on here: waiting at its stop with the door open (or just closing), door in reach
+  boardable(pos) {
+    for (const b of this.buses) {
+      const v = b.v;
+      if (!v || !v.ai || !v.ai.dwell) continue;
+      const D2 = v.ai.dwell;
+      if (!D2.open || D2.closing && D2.t - D2.closing > 0.6) continue;
+      const [ox, oz] = v.local(v.doorPoint.x, v.doorPoint.z);
+      if (Math.hypot(pos.x - ox, pos.z - oz) < 4.5 && Math.abs(pos.y - v.y) < 1.5) return b;
+    }
+    return null;
+  }
+  // (re)open the door for someone getting on / off
+  holdDoor(b) {
+    const D2 = b.v && b.v.ai && b.v.ai.dwell;
+    if (!D2) return;
+    if (D2.closing) {
+      D2.closing = 0;
+      b.v.doorTarget = 1;
+      if (G.audio) G.audio.door(b.v.x, b.v.z);
+    }
+    D2.len = Math.max(D2.len, D2.t + 2);
+  }
+  bell() {
+    const A = G.audio;
+    if (!A || !A.ready) return;
+    const t = A.ctx.currentTime, o = A.out();
+    A.tone(o, t, 0.45, "sine", 1175, 1175, 0.16);
+    A.tone(o, t + 0.2, 0.7, "sine", 932, 932, 0.15);
+  }
+  // pedestrians waiting in the shelters around the player (sitting on the shelter bench until their bus comes)
+  updateWaiting(dt) {
+    this.waitT -= dt;
+    if (this.waitT > 0 || !G.peds) return;
+    this.waitT = 1.3;
+    const P3 = G.player.pos, hour = G.atmos ? G.atmos.hour : 12;
+    const night = hour >= 22 || hour < 5.5;
+    for (const sh of this.stopShelters) {
+      const d = Math.hypot(sh.x - P3.x, sh.z - P3.z);
+      if (sh.hold > 0) {
+        sh.hold -= 1.3;
+        continue;
+      }
+      if (d > 95) {
+        if (sh.waiting && !sh.waiting.length) sh.want = void 0;
+        continue;
+      }
+      sh.waiting = (sh.waiting || []).filter((p2) => !p2.removed && p2.busWait === sh && p2.state === "sit");
+      if (sh.want === void 0) sh.want = night ? Math.random() < 0.35 ? 1 : 0 : randInt(0, 3);
+      if (sh.waiting.length >= sh.want || d < 22 || Math.random() > 0.35) continue;
+      if (d < 75 && G.traffic && G.traffic.inView(sh.x, 1, sh.z, 2)) continue;
+      const seats = sh.seats.filter((s2) => G.world.seats.free(s2));
+      if (!seats.length) continue;
+      const s = seats[Math.floor(Math.random() * seats.length)];
+      const p = G.peds.add(new Ped());
+      p.pos.set(s.x, s.y, s.z);
+      p.heading = s.h;
+      const blk = blockAt(G.world.blocks, s.x, s.z);
+      if (blk) p.setBlock(blk);
+      p.state = "sit";
+      p.seat = { x: s.x, z: s.z, h: s.h, spot: s };
+      p.faceH = s.h;
+      p.timer = 1e9;
+      s.taken = p;
+      p.busWait = sh;
+      p.human.s.sitW = 1;
+      sh.waiting.push(p);
+    }
+  }
+  update(dt) {
+    const P3 = G.player.pos;
+    let spawned = false;
+    for (const b of this.buses) {
+      if (b.v) {
+        const v = b.v;
+        if (v.removed || v.destroyed || v.sinking > 0 || v.driver === "player" || !(v.ai instanceof BusDriver) || v.ai.lost) {
+          this.lose(b);
+          continue;
+        }
+        const mine = G.player.ride && G.player.ride.bus === b;
+        const d = Math.hypot(v.x - P3.x, v.z - P3.z);
+        if (!mine && (d > 450 || d > FAR && !(G.traffic && G.traffic.inView(v.x, 2, v.z, 8)))) this.despawnBus(b);
+      } else {
+        if (b.cool > 0) b.cool -= dt;
+        b.advance(dt);
+        if (!spawned && b.cool <= 0) {
+          const [x, z] = this.posOf(b);
+          if (Math.hypot(x - P3.x, z - P3.z) < NEAR) spawned = this.spawnBus(b);
+        }
+      }
+    }
+    this.updateWaiting(dt);
+    this.updatePanel(dt);
+  }
+  // the full map (hud.drawMap, in world units): each line's loop in its colour, the stops, and where the buses are
+  drawMap(g, zoom) {
+    g.save();
+    g.lineJoin = "round";
+    g.lineCap = "round";
+    const shift = (L4) => (L4.id - 2.5) * 5;
+    for (const svc of this.services) {
+      if (svc.dir) continue;
+      const L4 = svc.line, o = shift(L4), c = L4.corners;
+      g.globalAlpha = 0.9;
+      g.strokeStyle = L4.color;
+      g.lineWidth = 4.2 / zoom;
+      g.beginPath();
+      c.forEach(([i, j], n) => n ? g.lineTo(i * CELL + o, j * CELL + o) : g.moveTo(i * CELL + o, j * CELL + o));
+      g.closePath();
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    for (const sh of this.stopShelters) {
+      g.fillStyle = "#f6ead2";
+      g.strokeStyle = sh.stops[0].svc.line.color;
+      g.lineWidth = 2.2 / zoom;
+      g.beginPath();
+      g.arc(sh.x, sh.z, 4.2 / zoom, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    }
+    for (const b of this.buses) {
+      const [x, z] = b.v ? [b.v.x, b.v.z] : this.posOf(b), r = 5.6 / zoom;
+      g.fillStyle = b.svc.line.color;
+      g.strokeStyle = "#fff";
+      g.lineWidth = 1.4 / zoom;
+      g.beginPath();
+      g.rect(x - r, z - r, 2 * r, 2 * r);
+      g.fill();
+      g.stroke();
+    }
+    g.restore();
+  }
+  // ---------------- the panel ----------------
+  // seconds until bus b reaches stop st (rough: the average pace and a short wait at each stop on the way)
+  eta(b, st) {
+    const svc = b.svc;
+    let s = b.s, wait = b.wait;
+    const ai = b.v && b.v.ai instanceof BusDriver ? b.v.ai : null;
+    if (ai) {
+      s = ai.progress();
+      wait = ai.dwell ? Math.max(0, ai.dwell.len - ai.dwell.t) : 0;
+      if (ai.dwell && ai.dwell.st === st) return -1;
+    }
+    const dist = svc.ahead(s, st.s);
+    let n = 0;
+    for (const o of svc.stops) if (o !== st && svc.ahead(s, o.s) < dist) n++;
+    return dist / V_AVG + n * 5 + wait;
+  }
+  static fmt(t) {
+    if (t < 0) return "정차 중";
+    if (t < 25) return "곧 도착";
+    const m = Math.floor(t / 60), s = Math.round(t % 60 / 10) * 10;
+    return m ? `${m}분${s ? ` ${s}초` : ""}` : `${s}초`;
+  }
+  static badge(line) {
+    return `<span class="bp-no" style="background:${line.color}">${line.id}</span>`;
+  }
+  updatePanel(dt) {
+    this.panelT -= dt;
+    if (this.panelT > 0) return;
+    this.panelT = 0.25;
+    const P3 = G.player, R2 = P3.ride;
+    let html = "";
+    if (R2 && R2.bus && R2.stage !== "walk") {
+      const b = R2.bus, svc = b.svc, v = b.v;
+      const ai = v && v.ai instanceof BusDriver ? v.ai : null;
+      const s = ai ? ai.progress() : b.s;
+      const D2 = ai && ai.dwell;
+      const cur = D2 ? D2.st : null;
+      const next = cur || svc.nextStop(s);
+      const list = next ? [next, ...svc.after(next, 2)] : [];
+      html = `<div class="bp-head">${_Buses.badge(svc.line)}${svc.line.name}</div>`;
+      html += "<ol>" + list.map((st, i) => `<li class="${i ? "" : "bp-next"}">${i === 0 ? cur ? "지금 정류장 ▸ " : "다음 ▸ " : ""}${st.name}</li>`).join("") + "</ol>";
+      const hint = R2.stage !== "ride" ? "" : D2 && D2.open ? '<span class="kc">E</span> 내리기' : R2.bell ? "🔔 벨을 눌렀어요 · 다음 정류장에서 내립니다" : '<span class="kc">E</span> 하차 벨 · <span class="kc">V</span> 시점';
+      if (hint) html += `<div class="bp-hint">${hint}</div>`;
+    } else if (!P3.vehicle && !G.uiOpen) {
+      let sh = null, bd = 7;
+      for (const q of this.stopShelters) {
+        const d = Math.hypot(q.x - P3.pos.x, q.z - P3.pos.z);
+        if (d < bd) {
+          bd = d;
+          sh = q;
+        }
+      }
+      if (sh) {
+        html = `<div class="bp-head">🚏 ${sh.stops[0].name}</div>`;
+        for (const st of sh.stops) {
+          let t = Infinity;
+          for (const b of this.buses) if (b.svc === st.svc) t = Math.min(t, this.eta(b, st));
+          const nx = st.svc.after(st, 1)[0];
+          html += `<div class="bp-row">${_Buses.badge(st.svc.line)}<span>${st.svc.line.name}<br><span class="bp-stop">다음 ▸ ${nx ? nx.name : ""}</span></span><span class="bp-eta">${t === Infinity ? "—" : _Buses.fmt(t)}</span></div>`;
+        }
+        html += '<div class="bp-hint">버스가 서면 문 앞에서 <span class="kc">E</span> 로 타요 · 요금 $' + FARE + "</div>";
+      }
+    }
+    if (html !== this.panelKey) {
+      this.panelKey = html;
+      if (html) this.el.innerHTML = html;
+      this.el.classList.toggle("show", !!html);
+    }
+  }
+};
+
+// src/actors/player.js
 var _v10 = new THREE36.Vector3();
 var _d = new THREE36.Vector3();
 var _e4 = new THREE36.Euler();
@@ -35917,6 +36875,7 @@ var Player = class extends Actor {
   }
   die() {
     this.leaveSeat();
+    this.leaveBus(true);
     super.die();
     this.state = "dead";
     this.deadT = 0;
@@ -35928,6 +36887,7 @@ var Player = class extends Actor {
   bust() {
     if (this.state === "dead" || this.state === "busted") return;
     this.leaveSeat();
+    this.leaveBus(true);
     this.state = "busted";
     endGrab(this);
     if (this.heldBy) release(this);
@@ -35939,6 +36899,7 @@ var Player = class extends Actor {
   respawn(kind) {
     const list = kind === "busted" ? G.world.stations : G.world.hospitals;
     this.leaveSeat();
+    this.leaveBus(true, true);
     const p = G.world.nearest(list, this.pos.x, this.pos.z) || { x: 0, z: 40.5 };
     this.pos.set(p.x, groundHeight(p.x, p.z), p.z);
     this.vel.set(0, 0, 0);
@@ -36141,6 +37102,247 @@ var Player = class extends Actor {
     this.leaveSeat();
     this.state = "foot";
   }
+  // ---------------- riding the bus (ai/buses.js) ----------------
+  // E at a bus waiting at its stop: to the front door, the fare, along the aisle to a free seat; E rings the bell
+  // (off at the next stop), or gets you off while it stands at one
+  boardBus(b) {
+    const v = b.v;
+    if (!v) return;
+    const si = G.buses.pickSeat(b);
+    if (si < 0) {
+      if (G.hud) G.hud.toast("버스에 <b>빈자리가 없어요.</b>");
+      return;
+    }
+    this.leaveSeat();
+    if (this.reloadT > 0) {
+      this.reloadT = 0;
+      this.holdMag(false);
+    }
+    b.playerSeat = si;
+    this.ride = { bus: b, v, si, stage: "walk", t: 0, bell: false };
+    this.state = "bus";
+    G.buses.holdDoor(b);
+    if (this.gun) this.gun.visible = false;
+  }
+  // the way from just inside the front door to the spot in front of a seat, in the bus's frame: [x, floor, z]
+  busPath(v, seat2) {
+    const hw2 = v.halfW, dz = v.doorPoint.z;
+    const back = seat2.z < -5;
+    const sz = seat2.z + (back ? 0.62 : 0.52), sx = back ? seat2.x : 0;
+    const p = [[-hw2 + 0.5, BUS.floor, dz], [-0.3, BUS.floor, 3.7]];
+    if (sz < BUS.deckZ) p.push([0, BUS.floor, BUS.deckZ + 0.35], [0, BUS.deck, BUS.deckZ - 0.3]);
+    const fy = sz < BUS.deckZ ? BUS.deck : BUS.floor;
+    p.push([0, fy, sz]);
+    if (sx !== 0) p.push([sx, fy, sz]);
+    return p;
+  }
+  // a point d metres along a path, and the heading of that stretch in the bus's frame
+  pathAt(path, d) {
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i], l = Math.hypot(b[0] - a[0], b[2] - a[2]);
+      const last = i === path.length - 1;
+      if (d <= l || last) {
+        const t = l > 1e-4 ? Math.min(1, d / l) : 1;
+        return { p: [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)], dir: Math.atan2(b[0] - a[0], b[2] - a[2]), end: last && d >= l };
+      }
+      d -= l;
+    }
+    const q = path[path.length - 1];
+    return { p: q, dir: 0, end: true };
+  }
+  alight() {
+    const R2 = this.ride;
+    if (!R2 || R2.stage !== "ride") return;
+    G.buses.holdDoor(R2.bus);
+    R2.stage = "rise";
+    R2.t = 0;
+    R2.bell = false;
+    R2.sp = this.busPath(R2.v, R2.v.seats[R2.si]).slice(-1)[0];
+  }
+  updateRide(dt, I, ui) {
+    const R2 = this.ride, b = R2.bus, v = R2.v;
+    if (!v || v.removed || v.destroyed || v.busRef !== b || this.dead || this.isDown) {
+      this.leaveBus(true);
+      return;
+    }
+    R2.t += dt;
+    const seat2 = v.seats[R2.si], dp = v.doorPoint;
+    const D2 = v.ai && v.ai.dwell;
+    const atStop = !!(D2 && D2.open && !(D2.closing && D2.t - D2.closing > 0.6));
+    const setLocal = (p) => {
+      const w = this.carPoint(v, p[0], p[1], p[2]);
+      this.pos.set(w.x, w.y, w.z);
+    };
+    let anim = { speed: 0, grounded: true };
+    let prompt = "";
+    switch (R2.stage) {
+      case "walk": {
+        const [ox, oz] = v.local(dp.x, dp.z);
+        const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+        const rx0 = this.pos.x - v.x, rz0 = this.pos.z - v.z;
+        const lx = -(rx0 * fz - rz0 * fx), lz = rx0 * fx + rz0 * fz;
+        let tx = ox, tz = oz;
+        if (lx < v.halfW + 0.25) {
+          const sgn = lz >= dp.z ? 1 : -1;
+          const [cx, cz] = v.local(-(v.halfW + 0.95), sgn * (v.halfL + 0.85));
+          if (lx < v.halfW - 0.2 || Math.abs(lz) < v.halfL + 0.4) {
+            tx = cx;
+            tz = cz;
+          }
+        }
+        const ddx = tx - this.pos.x, ddz = tz - this.pos.z, d = Math.max(1e-3, Math.hypot(ddx, ddz));
+        if (Math.hypot(ox - this.pos.x, oz - this.pos.z) < 0.35 || R2.t > 8) {
+          R2.stage = "step";
+          R2.t = 0;
+          R2.from = { x: this.pos.x, y: this.pos.y, z: this.pos.z };
+          if (this.money >= FARE) {
+            this.addMoney(-FARE, true);
+            if (G.hud) G.hud.toast(`버스 요금 <b>$${FARE}</b> · ${b.svc.line.id}번 ${b.svc.line.name}`, 3);
+          } else if (G.hud) G.hud.toast("돈이 모자랐지만 기사님이 그냥 태워 줬어요.", 3);
+          break;
+        }
+        const sp = Math.min(5.2, 1.2 + d * 4);
+        this.physics(dt, ddx / d * sp, ddz / d * sp, 22);
+        this.heading = dampAngle(this.heading, Math.atan2(ddx, ddz), 12, dt);
+        anim = { speed: this.speedNow, grounded: true };
+        if (!ui && I.hit("KeyS") && R2.t > 0.3) {
+          this.leaveBus(true, true);
+          return;
+        }
+        break;
+      }
+      case "step": {
+        const k = Math.min(1, R2.t / 0.55), e = smoothstep(0, 1, k);
+        const w = this.carPoint(v, -v.halfW + 0.5, BUS.floor, dp.z);
+        this.pos.set(lerp(R2.from.x, w.x, e), lerp(R2.from.y, w.y, e), lerp(R2.from.z, w.z, e));
+        this.heading = dampAngle(this.heading, v.heading + Math.PI / 2, 12, dt);
+        anim = { speed: 1.6, grounded: true };
+        if (k >= 1) {
+          R2.stage = "aisle";
+          R2.t = 0;
+          R2.path = this.busPath(v, seat2);
+          R2.d = 0;
+        }
+        break;
+      }
+      case "aisle":
+      case "aisleOut": {
+        R2.d += dt * 1.45;
+        const q = this.pathAt(R2.path, R2.d);
+        setLocal(q.p);
+        this.heading = dampAngle(this.heading, v.heading + q.dir, 10, dt);
+        anim = { speed: 1.45, grounded: true };
+        if (q.end) {
+          R2.t = 0;
+          if (R2.stage === "aisle") {
+            R2.stage = "sit";
+            R2.sp = q.p;
+          } else R2.stage = "stepOut";
+        }
+        break;
+      }
+      case "sit": {
+        const k = smoothstep(0, 1, Math.min(1, R2.t / SIT_IN)), a = R2.sp;
+        setLocal([lerp(a[0], seat2.x, k), lerp(a[1], seat2.y - 0.5, k), lerp(a[2], seat2.z, k)]);
+        this.heading = dampAngle(this.heading, v.heading + (seat2.h || 0), 14, dt);
+        anim = { speed: 0, grounded: true, sit: true, bench: true };
+        if (R2.t >= SIT_IN) {
+          R2.stage = "ride";
+          R2.t = 0;
+        }
+        break;
+      }
+      case "ride": {
+        if (R2.px !== void 0 && Math.hypot(this.pos.x - R2.px, this.pos.z - R2.pz) > 3) {
+          this.leaveBus(true, true);
+          return;
+        }
+        setLocal([seat2.x, seat2.y - 0.5, seat2.z]);
+        this.heading = v.heading + (seat2.h || 0);
+        anim = { speed: 0, grounded: true, sit: true, bench: true, look: clamp(wrapAngle(G.cam.yaw + Math.PI - this.heading), -1.1, 1.1) * 0.8 };
+        if (atStop && R2.bell) {
+          this.alight();
+          break;
+        }
+        if (!ui && (I.hit("KeyE") || I.hit("KeyF"))) {
+          if (atStop) this.alight();
+          else if (!R2.bell) {
+            R2.bell = true;
+            G.buses.bell();
+            if (G.hud) G.hud.toast("🔔 <b>하차 벨</b> · 다음 정류장에서 내립니다", 3);
+          }
+        }
+        prompt = atStop ? '<span class="kc">E</span> 내리기' : R2.bell ? "다음 정류장에서 내립니다" : '<span class="kc">E</span> 하차 벨';
+        break;
+      }
+      case "rise": {
+        const k = smoothstep(0, 1, Math.min(1, R2.t / SIT_OUT)), s = R2.sp;
+        setLocal([lerp(seat2.x, s[0], k), lerp(seat2.y - 0.5, s[1], k), lerp(seat2.z, s[2], k)]);
+        this.heading = v.heading + (seat2.h || 0);
+        anim = { speed: 0, grounded: true, sit: k < 0.4, bench: true };
+        if (R2.t >= SIT_OUT) {
+          R2.stage = "aisleOut";
+          R2.t = 0;
+          R2.path = this.busPath(v, seat2).reverse();
+          R2.d = 0;
+        }
+        break;
+      }
+      case "stepOut": {
+        const k = Math.min(1, R2.t / 0.55), e = smoothstep(0, 1, k);
+        const a = this.carPoint(v, -v.halfW + 0.5, BUS.floor, dp.z).clone();
+        const [ox, oz] = v.local(dp.x - 0.35, dp.z);
+        const gy = groundHeight(ox, oz);
+        this.pos.set(lerp(a.x, ox, e), lerp(a.y, gy, e), lerp(a.z, oz, e));
+        this.heading = dampAngle(this.heading, v.heading - Math.PI / 2, 12, dt);
+        anim = { speed: 1.6, grounded: true };
+        if (k >= 1) {
+          this.leaveBus(false);
+          this.heading = v.heading - 0.5;
+          G.cam.yaw = v.heading + Math.PI;
+          this.syncMesh();
+          return;
+        }
+        break;
+      }
+    }
+    if (R2.stage !== "walk") {
+      this.vel.set(0, 0, 0);
+      this.grounded = true;
+      this.speedNow = anim.speed;
+    }
+    R2.px = this.pos.x;
+    R2.pz = this.pos.z;
+    this.human.animate(dt, anim);
+    this.syncMesh();
+    if (R2.stage !== "walk" && R2.stage !== "stepOut") {
+      const r = this.human.root;
+      r.rotation.x = v.pitch + v.visPitch;
+      r.rotation.z = -v.visRoll;
+    }
+    this.human.setHeadVisible(!(G.cam.mode === 2 && (R2.stage === "ride" || R2.stage === "sit" || R2.stage === "rise")));
+    if (G.hud && !G.hud.missionPrompt) G.hud.actionPrompt = prompt;
+  }
+  // off the bus: force = it is gone / you were hurt (out at its door); keepPos = you were moved (stay there)
+  leaveBus(force = false, keepPos = false) {
+    const R2 = this.ride;
+    if (!R2) return;
+    this.ride = null;
+    if (R2.bus && R2.bus.playerSeat === R2.si) R2.bus.playerSeat = -1;
+    if (force && !keepPos && R2.stage !== "walk") {
+      const v = R2.v;
+      if (v && !v.removed) {
+        const [ox, oz] = v.local(v.doorPoint.x - 0.35, v.doorPoint.z);
+        this.pos.set(ox, groundHeight(ox, oz), oz);
+      } else this.pos.y = groundHeight(this.pos.x, this.pos.z);
+    }
+    if (this.state === "bus") this.state = "foot";
+    this.vel.set(0, 0, 0);
+    if (this.gun) this.gun.visible = true;
+    this.human.setHeadVisible(true);
+    if (G.hud) G.hud.actionPrompt = "";
+    if (!force) G.cam.yaw = this.heading + Math.PI;
+  }
   // ---------------- vehicles ----------------
   findEnterable() {
     let best = null, bd = 4.2 * 4.2;
@@ -36208,7 +37410,8 @@ var Player = class extends Actor {
     q.t += dt;
     const dp = v.doorPoint, st = v.seat;
     const [dx, dz] = v.local(dp.x, dp.z);
-    const faceCar = Math.atan2(-Math.cos(v.heading), Math.sin(v.heading));
+    const sd = dp.x < 0 ? -1 : 1;
+    const faceCar = sd > 0 ? Math.atan2(-Math.cos(v.heading), Math.sin(v.heading)) : Math.atan2(Math.cos(v.heading), -Math.sin(v.heading));
     switch (q.stage) {
       case "walk": {
         if (v.speed > 6 && q.t > 1.6) {
@@ -36218,11 +37421,11 @@ var Player = class extends Actor {
         }
         const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
         const rx0 = this.pos.x - v.x, rz0 = this.pos.z - v.z;
-        const lx = rx0 * fz - rz0 * fx, lz = rx0 * fx + rz0 * fz;
+        const lx = (rx0 * fz - rz0 * fx) * sd, lz = rx0 * fx + rz0 * fz;
         let tx = dx, tz = dz;
         if (lx < v.halfW + 0.25) {
           const sgn = lz >= dp.z ? 1 : -1;
-          const [cx, cz] = v.local(v.halfW + 0.95, sgn * (v.halfL + 0.85));
+          const [cx, cz] = v.local(sd * (v.halfW + 0.95), sgn * (v.halfL + 0.85));
           if (lx < v.halfW - 0.2 || Math.abs(lz) < v.halfL + 0.4) {
             tx = cx;
             tz = cz;
@@ -36261,7 +37464,7 @@ var Player = class extends Actor {
         break;
       case "jack": {
         const t = q.t, pull = smoothstep(0.3, 0.68, t) - smoothstep(0.72, 0.95, t) * 0.6;
-        const [jx, jz] = v.local(dp.x - 0.05 + 0.22 * pull, dp.z + 0.4 * smoothstep(0, 0.25, t));
+        const [jx, jz] = v.local(dp.x + sd * (0.22 * pull - 0.05), dp.z + 0.4 * smoothstep(0, 0.25, t));
         this.pos.set(jx, groundHeight(jx, jz), jz);
         this.heading = dampAngle(this.heading, faceCar, 14, dt);
         this.human.animate(dt, { speed: 0, grounded: true });
@@ -36427,6 +37630,11 @@ var Player = class extends Actor {
       this.updateDriving(dt, ui);
       return;
     }
+    if (this.ride) {
+      this.seatPrompt = "";
+      this.updateRide(dt, I, ui);
+      return;
+    }
     if (G.hud) G.hud.actionPrompt = "";
     this.seatPrompt = "";
     if (this.state === "loot" && this.lootSeq) {
@@ -36495,6 +37703,11 @@ var Player = class extends Actor {
         if (body && G.hud && !G.hud.missionPrompt) {
           G.hud.actionPrompt = '<span class="kc">E</span> 주머니 뒤지기';
           if (!ui && I.hit("KeyE")) this.startLoot(body);
+        }
+        const bb = !body && G.buses && !this.aiming && this.grounded && !this.swimming ? G.buses.boardable(this.pos) : null;
+        if (bb && G.hud && !G.hud.missionPrompt) {
+          G.hud.actionPrompt = `<span class="kc">E</span> 버스 타기 · <b>${bb.svc.line.id}번</b> ${bb.svc.line.name} · $${FARE} &nbsp; <span class="kc">F</span> 빼앗기`;
+          if (!ui && I.hit("KeyE")) this.boardBus(bb);
         }
         if (!body && !this.aiming && this.grounded && !this.swimming && hs.punch < 0 && !this.dodge && !this.blocking && G.world.seats) {
           const st = this.findSeat();
@@ -37236,7 +38449,7 @@ var Player = class extends Actor {
       this.pos.x = lerp(seat2.x, dx, e);
       this.pos.z = lerp(seat2.z, dz, e);
       this.pos.y = lerp(seat2.y, groundHeight(dx, dz), e);
-      const faceOut = Math.atan2(Math.cos(v.heading), -Math.sin(v.heading));
+      const faceOut = v.doorPoint.x < 0 ? Math.atan2(-Math.cos(v.heading), Math.sin(v.heading)) : Math.atan2(Math.cos(v.heading), -Math.sin(v.heading));
       this.heading = dampAngle(this.heading, k < 0.5 ? v.heading : faceOut, 8, dt);
       this.human.animate(dt, { speed: 0, grounded: true, sit: k < 0.45 });
       if (k >= 1) {
@@ -38543,6 +39756,7 @@ var HUD = class {
       for (const p of this.route) g.lineTo(p.x, p.z);
       g.stroke();
     }
+    if (G.buses) G.buses.drawMap(g, this.mapZoom);
     g.setTransform(1, 0, 0, 1, 0, 0);
     const toS = (x, z) => [W3 / 2 + (x - this.mapPan.x) * d * this.mapZoom, H2 / 2 + (z - this.mapPan.z) * d * this.mapZoom];
     const dot = (x, z, color, r, label) => {
@@ -45523,6 +46737,7 @@ function frameInner() {
     if (G.mode === "play") G.player.update(dt);
     else G.player.syncMesh();
     G.traffic.update(dt);
+    if (G.buses) G.buses.update(dt);
     G.fleet.update(dt);
     G.helis.update(dt);
     G.peds.update(dt);
@@ -45804,6 +47019,7 @@ async function boot() {
   G.cam = new CameraRig(camera);
   G.traffic = new Traffic();
   G.peds = new Peds(scene);
+  G.buses = new Buses();
   G.scenes = new Scenes(scene);
   G.police = new Police(scene);
   G.hud = new HUD();

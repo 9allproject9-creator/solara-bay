@@ -15,6 +15,7 @@ import { FX } from './fx/fx.js';
 import { Weapons } from './combat/weapons.js';
 import { Player } from './actors/player.js';
 import { Traffic } from './ai/traffic.js';
+import { Buses } from './ai/buses.js';
 import { Peds } from './ai/peds.js';
 import { Scenes } from './ai/scenes.js';
 import { Police } from './ai/police.js';
@@ -195,6 +196,7 @@ function frameInner() {
     if (G.mode === 'play') G.player.update(dt);
     else G.player.syncMesh();
     G.traffic.update(dt);
+    if (G.buses) G.buses.update(dt);
     G.fleet.update(dt);
     G.helis.update(dt);
     G.peds.update(dt);
@@ -452,6 +454,7 @@ async function boot() {
   G.cam = new CameraRig(camera);
   G.traffic = new Traffic();
   G.peds = new Peds(scene);
+  G.buses = new Buses();
   G.scenes = new Scenes(scene);
   G.police = new Police(scene);
   G.hud = new HUD();

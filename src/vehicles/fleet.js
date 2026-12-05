@@ -6,6 +6,7 @@ import { G } from '../core/state.js';
 import { atmoMat, ATMO, GLSL_FOG_FN, withLamps } from '../engine/shaderlib.js';
 import { VTYPES, PAINTS, SPORTS_PAINTS } from './specs.js';
 import { buildVehicleModel, wheelGeometries, buildDoorParts, driverBustGeometries } from './models.js';
+import { buildBusSign } from './busmodel.js';
 import { Vehicle, collideBox, collideCyl, collideVehicles } from './vehicle.js';
 import { DENT_PARS, DENT_MAIN, BUMPER_MAIN, GLASS_VERT, DENT_FRAG_PARS, dentFrag } from './carshaders.js';
 import { ModelTier, lodFade, lodDiscard } from './carmodels.js';
@@ -14,6 +15,7 @@ import { groundHeight, SEA_LEVEL } from '../world/layout.js';
 import { pick, clamp } from '../core/math.js';
 
 const CAP = 40;
+const DEF_SIGN = ['SOLARA BAY', 'TRANSIT'];   // (a bus off its route: parked, or taken)
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _c = new THREE.Color();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -235,7 +237,7 @@ function carPoint(v, lx, ly, lz) {
 
 // real (skinned) drivers in the cars closest to the camera; farther cars keep the cheap silhouettes
 class DriverPool {
-  constructor(scene) { this.scene = scene; this.civ = []; this.cop = []; }
+  constructor(scene) { this.scene = scene; this.civ = []; this.cop = []; this.pas = []; }
   make(cop) {
     const h = new Humanoid(cop ? copPalette() : randomPalette(), 1, cop ? COP_VARIANT : null);
     h.root.visible = false;
@@ -276,6 +278,45 @@ class DriverPool {
       o.h.root.rotation.set(v.pitch + v.visPitch + v.rockP, v.heading, -v.visRoll - v.rockR);
       o.h.root.visible = true;
       o.h.animate(dt, { speed: 0, grounded: true, sit: true, steer: clamp((v.steer || 0) * 2.2, -1, 1) });
+    }
+    this.passengers(dt, cx, cz);
+  }
+  // the people riding the buses near the camera (v.riders: { si: seat index into v.seats, pal }), seated, hands on
+  // their knees; at most 16 at a time, nearest buses first
+  passengers(dt, cx, cz) {
+    const near = [];
+    for (const v of G.vehicles) {
+      if (!v.riders || !v.riders.length || !v.seats || v.destroyed) continue;
+      const d2 = (v.x - cx) ** 2 + (v.z - cz) ** 2;
+      if (d2 < 48 * 48) near.push([d2, v]);
+    }
+    near.sort((a, b) => a[0] - b[0]);
+    const keep = new Set();
+    for (const [, v] of near) for (const r of v.riders) { if (keep.size >= 16) break; keep.add(r); r.v = v; }
+    for (const o of this.pas) if (o.r && !keep.has(o.r)) { o.r.pup = null; o.r = null; o.h.root.visible = false; }
+    for (const r of keep) {
+      if (r.pup) continue;
+      let o = this.pas.find((p) => !p.r);
+      if (!o && this.pas.length < 16) {
+        const h = new Humanoid(randomPalette(), 1, null);
+        h.root.visible = false; h.root.rotation.order = 'YXZ'; h.mesh.castShadow = false;
+        this.scene.add(h.root);
+        o = { h, r: null };
+        this.pas.push(o);
+      }
+      if (!o) continue;
+      o.r = r; r.pup = o;
+      const pal = r.pal || (r.pal = randomPalette());
+      for (let i = 0; i < o.h.pal.length && i < pal.length; i++) o.h.pal[i].copy(pal[i]);
+    }
+    for (const o of this.pas) {
+      const r = o.r;
+      if (!r) continue;
+      const v = r.v, st = v.seats[r.si];
+      o.h.root.position.copy(carPoint(v, st.x, st.y - 0.5, st.z));
+      o.h.root.rotation.set(v.pitch + v.visPitch + v.rockP, v.heading + (st.h || 0), -v.visRoll - v.rockR);
+      o.h.root.visible = true;
+      o.h.animate(dt, { speed: 0, grounded: true, sit: true, bench: true });
     }
   }
 }
@@ -348,6 +389,8 @@ export class Fleet {
       withLamps(t.glassMat, 0.0, 0.12); withLamps(t.doorGlassMat, 0.0, 0.12);
       // the bus: lighter glass, the seats and the people inside show through it
       if (spec.bus) for (const gm of [t.glassMat, t.doorGlassMat]) { gm.opacity = 0.5; gm.color.setRGB(0.05, 0.075, 0.09); }
+      // and its destination signs, one instanced mesh per destination (v.sign: [front, back], from its line)
+      if (spec.bus) t.signs = new Map();
       const paint = mk('paint', model.paint, t.paintMat, true);
       paint.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3).fill(1), 3);
       paint.instanceColor.setUsage(THREE.DynamicDrawUsage);
@@ -507,6 +550,21 @@ export class Fleet {
   }
   setColor(v) { this.applyColor(v); }
 
+  // the instanced mesh of one bus destination (made the first time a bus shows it)
+  signMesh(t, sign) {
+    const key = sign[0] + '|' + sign[1];
+    let m = t.signs.get(key);
+    if (m) return m;
+    const geo = buildBusSign(sign[0], sign[1]);
+    if (!geo.getAttribute('aFade')) geo.setAttribute('aFade', new THREE.InstancedBufferAttribute(new Float32Array(CAP), 1));
+    m = new THREE.InstancedMesh(geo, this.glowMat, CAP);
+    m.count = 0; m.frustumCulled = false;
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.scene.add(m);
+    t.signs.set(key, m);
+    return m;
+  }
+
   remove(v) {
     const t = this.types[v.type];
     const i = v.slot;
@@ -556,6 +614,7 @@ export class Fleet {
       v.age += dt;
       v.doorL += clamp((v.doorTarget || 0) - (v.doorL || 0), -dt * 3.6, dt * 3.6);
       v.doorR += clamp((v.doorRTarget || 0) - (v.doorR || 0), -dt * 3.6, dt * 3.6);
+      if (v.spec.bus) v.doorR = v.doorL;   // (the bus's front door: two leaves, both swing out together)
       if (v.destroyed) {
         v.smokeT = (v.smokeT || 0) + dt;
         if (G.fx && v.smokeT < 30 && Math.random() < dt * 12) G.fx.smoke(v.x, v.y + 1.2, v.z, 0.05, 1.6);
@@ -618,6 +677,7 @@ export class Fleet {
       const list = t.list;
       const tier = t.tier;
       if (tier) tier.begin();
+      if (t.signs) for (const sm of t.signs.values()) sm.count = 0;
       for (let i = 0; i < list.length; i++) {
         const v = list[i];
         const y = v.y - v.bounce - (v.sinking > 0 ? Math.min(1.6, v.sinking * 0.6) : 0);
@@ -648,6 +708,7 @@ export class Fleet {
         t.fadeAttr.setX(i, f);
         // (the police light bar stays: it sits on the fitted roof line, which is the model's)
         for (const k in t.meshes) t.meshes[k].setMatrixAt(i, !drawP && k !== 'bar' ? ZERO : _m);
+        if (t.signs && drawP) { const sm = this.signMesh(t, v.sign || DEF_SIGN); if (sm.count < CAP) sm.setMatrixAt(sm.count++, _m); }
         if (!drawP) { for (const dm of t.doorSet) dm.setMatrixAt(i, ZERO); }
         else {
           const h = t.doorParts.hinge, ang = (v.doorL || 0) * 1.15;
@@ -778,6 +839,7 @@ export class Fleet {
       for (const a of t.dentAttrs) a.needsUpdate = true;
       t.dmgAttr.needsUpdate = true;
       if (t.turret) { t.turret.count = list.length; t.turret.instanceMatrix.needsUpdate = true; }
+      if (t.signs) for (const sm of t.signs.values()) { sm.instanceMatrix.needsUpdate = true; sm.visible = sm.count > 0; }
       t.lightAttr.needsUpdate = true;
       if (t.barAttr) t.barAttr.needsUpdate = true;
       if (tier) tier.end();

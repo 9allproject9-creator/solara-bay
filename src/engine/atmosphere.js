@@ -312,6 +312,10 @@ export class Atmosphere {
     this.scene.environmentIntensity = lerp(0.6, 0.55, s.night) * (1 - dk * 0.25);
     this.bounce.color.copy(c.light).lerp(new THREE.Color(1, 0.8, 0.6), 0.4);
     this.bounce.intensity = (sunUp ? 0.42 * smoothstep(-0.02, 0.25, this.sunDir.y) : 0) * (1 - dk * 0.7);
+    // inside one of the oversea highway's tunnels the sky's fill light stays outside (world/highway.js tunnelK)
+    const hw = G.world && G.world.highway;
+    const tun = hw ? hw.tunnelK : 0;
+    if (tun > 0) { this.hemi.intensity *= 1 - 0.85 * tun; this.scene.environmentIntensity *= 1 - 0.85 * tun; this.bounce.intensity *= 1 - tun; }
 
     // sky uniforms
     const U = this.skyU;
@@ -335,7 +339,8 @@ export class Atmosphere {
     const fog = this.scene.fog;
     fog.color.copy(c.hor);
     U.uFogCol.value.copy(c.hor);
-    fog.density = 0.00078 * w.fog * (1 + s.night * 0.25);
+    // (far out over the open sea the haze thins, so the town reads across the water: highway.js fogK)
+    fog.density = 0.00078 * w.fog * (1 + s.night * 0.25) * (hw ? hw.fogK : 1);
     ATMO.uFogSunDir.value.copy(this.sunDir);
     ATMO.uLightDir.value.copy(this.lightDir);
     ATMO.uFogSunColor.value.copy(U.uSunGlow.value).multiplyScalar(0.45 * smoothstep(-0.14, 0.04, elev));

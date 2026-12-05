@@ -144,8 +144,14 @@ export function baseGround(x, z, y = Infinity) {
   return CURB_H;
 }
 
+// Surfaces that other modules add far out at sea (world/highway.js sets deck(x, z, y): its deck's height there, or
+// -Infinity) and the names they give their places (name(x, z): a district name or null)
+export const hooks = { deck: null, name: null };
+const FAR = 1500;   // (beyond every street grid, their beaches and the bridges between them)
+
 export function groundHeight(x, z, y = Infinity) {
   let b = baseGround(x, z, y);
+  if (hooks.deck && (x > FAR || x < -FAR || z > FAR || z < -FAR)) { const d = hooks.deck(x, z, y); if (d > b) b = d; }
   if (pads.length && (Math.abs(x) > 700 || Math.abs(z) > 700)) { const p = padHeight(x, z); if (p > b) b = p; }
   if (ramps.length) { const r = rampHeight(x, z); if (r > b) return r; }
   return b;
@@ -213,6 +219,7 @@ export const SPECIAL = {
 };
 
 export function districtName(x, z) {
+  if (hooks.name && (x > FAR || x < -FAR || z > FAR || z < -FAR)) { const n = hooks.name(x, z); if (n) return n; }
   if (x > 200 && x < PORT_Q.x1 + 10 && z > 600 && z < SHIP.z1 + 20) return '솔라라 컨테이너 항만';
   if (x > 700 && x < MARINA.x1 + 20 && z > MARINA.z0 - 10 && z < MARINA.z1 + 10) return '솔라라 마리나';
   if (Math.hypot(x - LIGHTHOUSE.x, z - LIGHTHOUSE.z) < 45) return '등대곶';

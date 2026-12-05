@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { atmoMat, GLSL_NOISE, GLSL_LAMPS, GLSL_SHOPS, GLSL_WET, GLSL_LAND } from '../engine/shaderlib.js';
 import { CELL, HALF_ROAD, N, COAST, PROM, BLOCK_HALF, CURB_H, BT, beachHeight, SEA_LEVEL, GRIDS, BRIDGE, BRIDGES, EDGE, bridgesOn } from './layout.js';
-import { mulberry32 } from '../core/math.js';
+import { buildIslandMeshes } from './islands.js';
 
 const VWP_VERT = (sh) => {
   sh.vertexShader = sh.vertexShader
@@ -460,25 +460,8 @@ function buildOcean() {
   return g;
 }
 
-function buildIslands() {
-  const rnd = mulberry32(42);
-  const geos = [];
-  const spots = [[3200, -800], [-2900, 1900], [600, 3600], [-1800, -3300], [3900, 2600], [-4200, -600]];
-  for (const [x, z] of spots) {
-    const r = 500 + rnd() * 600, h = 120 + rnd() * 260;
-    const g = new THREE.IcosahedronGeometry(1, 3);
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      let vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
-      const n = 0.75 + 0.35 * Math.sin(vx * 3.1 + rnd() * 0.2) * Math.cos(vz * 2.7) + 0.15 * Math.sin(vx * 9 + vz * 7);
-      vy = Math.max(vy, -0.05);
-      p.setXYZ(i, vx * r, vy * h * n, vz * r * (0.7 + rnd() * 0.02));
-    }
-    g.translate(x, SEA_LEVEL - 8, z);
-    geos.push(g.toNonIndexed());
-  }
-  return geos;
-}
+// the outer islands' meshes (world/islands.js; the oversea highway bores through one and carves its portals)
+export const MOUNDS = [];
 
 export function buildGround(scene, blocks) {
   const road = new THREE.Mesh(buildRoads(), roadMaterial());
@@ -501,12 +484,9 @@ export function buildGround(scene, blocks) {
   ocean.frustumCulled = false;
   scene.add(ocean);
 
-  const islMat = atmoMat(new THREE.MeshStandardMaterial({ color: 0x2d3f2c, roughness: 1, flatShading: true }));
-  for (const g of buildIslands()) {
-    g.computeVertexNormals();
-    const m = new THREE.Mesh(g, islMat);
-    m.matrixAutoUpdate = false;
+  for (const m of buildIslandMeshes()) {
     scene.add(m);
+    MOUNDS.push(m);
   }
   return { road, slabs, beach, ocean };
 }

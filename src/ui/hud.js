@@ -337,6 +337,7 @@ export class HUD {
     g.rotate(rot);
     g.scale(zoom, zoom);
     if (this.mapImg) g.drawImage(this.mapImg, -(px + MAPO), -(pz + MAPOZ));
+    if (G.world.highway) G.world.highway.drawRadar(g, px, pz, zoom, H / 224);
     // route
     if (this.route && this.route.length > 1) {
       g.strokeStyle = '#c792ff'; g.lineWidth = 7 / zoom * (H / 224); g.lineJoin = 'round'; g.lineCap = 'round';
@@ -451,7 +452,7 @@ export class HUD {
       }
       drag = null;
     });
-    c.addEventListener('wheel', (e) => { e.preventDefault(); this.mapZoom = clamp(this.mapZoom * (e.deltaY > 0 ? 0.88 : 1.14), 0.25, 3); }, { passive: false });
+    c.addEventListener('wheel', (e) => { e.preventDefault(); this.mapZoom = clamp(this.mapZoom * (e.deltaY > 0 ? 0.88 : 1.14), G.world.highway ? 0.07 : 0.25, 3); }, { passive: false });
     c.addEventListener('contextmenu', (e) => { e.preventDefault(); this.setWaypoint(null); });
   }
   mapToWorld(sx, sy) {
@@ -463,6 +464,9 @@ export class HUD {
     this.mapPan.x = P.vehicle ? P.vehicle.x : P.pos.x;
     this.mapPan.z = P.vehicle ? P.vehicle.z : P.pos.z;
     this.mapZoom = Math.min(window.innerWidth, window.innerHeight) / 900;
+    // out on the oversea highway: frame the whole loop with the town in the middle
+    const hw = G.world.highway;
+    if (hw && hw.here) { this.mapPan.x = 300; this.mapPan.z = 60; this.mapZoom = Math.min(window.innerWidth, window.innerHeight) / 5900; }
   }
   drawMap() {
     const c = $('mapCanvas'), g = c.getContext('2d');
@@ -471,6 +475,7 @@ export class HUD {
     g.fillStyle = '#071a26'; g.fillRect(0, 0, W, H);
     g.setTransform(d * this.mapZoom, 0, 0, d * this.mapZoom, W / 2 - this.mapPan.x * d * this.mapZoom, H / 2 - this.mapPan.z * d * this.mapZoom);
     if (this.mapImg) g.drawImage(this.mapImg, -MAPO, -MAPOZ);
+    if (G.world.highway) G.world.highway.drawMap(g, this.mapZoom);
     if (this.route && this.route.length > 1) {
       g.strokeStyle = '#c792ff'; g.lineWidth = 6 / this.mapZoom; g.lineJoin = 'round'; g.lineCap = 'round';
       g.beginPath(); g.moveTo(this.route[0].x, this.route[0].z);

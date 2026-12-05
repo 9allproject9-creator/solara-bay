@@ -71,7 +71,8 @@ export class CameraRig {
         this.yaw = dampAngle(this.yaw, desired + Math.PI, 2.6, dt);
         this.pitch = damp(this.pitch, 0.2, 1.5, dt);
       }
-      fovTarget = G.settings.fov + clamp((spd - 12) * 0.32, 0, 18);
+      // (and past ~170 km/h it keeps widening: the highway's lamps and lane dashes stream past)
+      fovTarget = G.settings.fov + clamp((spd - 12) * 0.32, 0, 18) + clamp((spd - 48) * 0.22, 0, 7);
       const h = s.roofY;
       this.target.set(veh.x, veh.y + h * 0.75 + 0.35, veh.z);
       this.smoothTarget.lerp(this.target, 1 - Math.exp(-dt * 18));
@@ -184,6 +185,13 @@ export class CameraRig {
       this.cam.rotateX((Math.sin(t * 1.3) * 0.5 + Math.sin(t * 2.9) * 0.5) * 0.06 * sh);
       this.cam.rotateY((Math.sin(t * 1.7 + 2) * 0.5 + Math.sin(t * 3.1) * 0.5) * 0.06 * sh);
       this.cam.rotateZ(Math.sin(t * 2.1 + 5) * 0.05 * sh);
+    }
+    // a fine buzz through the chassis at high speed (not riding the bus)
+    const vs = veh && !veh.isHeli && !rideOn && !veh.airborne ? clamp((veh.speed - 42) / 40, 0, 1) : 0;
+    if (vs > 0) {
+      const t = G.time * 60;
+      this.cam.rotateX((Math.sin(t * 1.7) * 0.0016 + Math.sin(t * 0.41) * 0.0011) * vs);
+      this.cam.rotateZ(Math.sin(t * 1.3 + 1) * 0.0014 * vs);
     }
     this.cam.updateMatrixWorld();
     this.underwater = this.cam.position.y < SEA_LEVEL - 0.05 && G.world.groundHeight(this.cam.position.x, this.cam.position.z, this.cam.position.y) < SEA_LEVEL;

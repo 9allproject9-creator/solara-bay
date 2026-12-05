@@ -863,3 +863,62 @@ fixed-dt frame stepping in a hidden browser pane that shares the GPU with anothe
   dark; bottle highlights are softer at night; a build still copies about 10 MB into exact-size geometry arrays; a
   teleport into a big shop is one long frame (100+ ms) on purpose, so the shelves are never empty; the lab's frame
   stepping logs AudioSys non-finite errors (older than this round).
+
+## Round 25 (user request 2026-12-05): "최대한 모든 의자가 그런 곳에 앉거나 상호작용 할 수 있게 해줘. c가 앉기야. 버스 차 좋은 퀄리티로 추가하고 버스 정류장에서 버스 탈 수 있게해줘. 맵에서 지역 더 추가해줘", then "게임에 순간이동 할 수 있는 맵이 있어야 해. 그 맵은 그냥 겁나 긴 고속도로야. 멀리서 그 마을 보는 감성? 그리고 차로 빨리 달리는 그 쾌감 ... 완전 멋져야 해 야경이랑 아침에 보는거랑"
+Built on branch seats-bus-districts, one commit per verified piece. Shots in shots/hw_* (not in git); timings from the
+lab's fixed-dt frame stepping in a hidden browser pane, so single frames are noisy.
+- Sitting (79b21be): world/seats.js is a register of places to sit (grid lookup, who sits where, cleared with the shop
+  that owned them). Street benches, bus stop benches, the Sky Tower deck and every shop furniture builder register
+  their seats; C walks over, turns and sits; C / F / Space / a move key stands up (the racing cabinet steers with A/D).
+- City bus (e24b1f6): vehicles/busmodel.js, a 12 m low-floor bus (two doors, 27 seats, grab poles, LED destination,
+  twin rear wheels, a bright interior at night).
+- Bus routes (86351bf): ai/buses.js, world/busroutes.js. Four routes both ways, stops no more than 300 m apart (228),
+  E to board ($2), walk to a free seat, E/F rings the bell, off at the next stop; people wait on the stop benches and
+  really board; stop panels show arrivals; routes, stops and buses on the map.
+- Palm Cove (8ed4ccc): world/cove.js, a 6x3-block island across the strait to the south-west with two bridges (Cove
+  Bridge, Sunset Causeway), a 34 m bell tower square with a tiled fountain, resort, villas and beach; bus 5 runs there.
+  The island/bridge code no longer assumes Luna Island is the only one.
+- The Solara Oversea Highway (this commit): a 16.3 km closed loop out at sea round the whole town, reached from the
+  phone's new 하이웨이 app (four spots, the car to take when on foot, four moods: sunrise 05:54, morning, golden hour,
+  night, and a time-freeze toggle; "마을로 돌아가기" puts you back where you left, car and all).
+  - world/highway.js: the route (centripetal Catmull-Rom through 20 control points, resampled every ~2 m, heights
+    smoothed; s along, u across, + to the right of increasing s; traffic keeps right, the loop runs clockwise), a 10 m
+    nearest-sample grid for project(), the deck height and walls for the player, peds and cars (layout.js hooks.deck /
+    hooks.name past +-1500 m, collision.js statics.extra, fleet.js collideVehicle), area names, radar and map drawing,
+    the four teleport spots and the fade. Far from town the haze thins (fogK) so the town reads across the water.
+  - world/hwbuild.js: the deck (asphalt, lane lines, rumble strips, joints, lamp pools in its own shader), parapets
+    with a blue edge line and rail, median barrier, girders and piers, median lamps every ~50 m (lit in every
+    material by shaderlib hwLight from a 360x360 float map of the road), reflectors, the North Sky Bridge (two
+    inverted-Y pylons 156 m tall, 88 stay cables lit blue at night, a red aviation light), seven sign gantries with
+    real distances, the Sunrise Viewpoint pull-off on the town side of the west causeway (parking stalls, benches
+    you can sit on, binoculars, lamps, a name stone), the sodium-lit East Island Tunnel (0.9 km, lamps every 4 m, jet
+    fans, exit signs, portals with name plates) and two wind farms with turning rotors and blinking lights.
+  - ai/hwtraffic.js: ~550 cars on slots that follow each other in one dimension per lane; within 620 m of the player
+    they become real cars (budget 3 a frame, more after a teleport) driven by HwDriver (pure pursuit, car following,
+    lane changes, a wrecked state), past 800 m they go back to slots; far slots are drawn as instanced stand-ins and
+    every slot's head and tail lights as glow points (stand-ins within 340 m are hidden).
+  - world/islands.js: the six outer islands were faceted icosahedra (200 m facets) meant for 6 km away; the highway
+    passes 160-340 m from three of them and bores through one, so they are now one height function sampled on a 12 m
+    grid (20 m for the two far ones): ragged coast, sand shelves on the gentle shores and cliffs on the others,
+    ridged spurs and gullies, painted scrub, forest, rock, dry tops, with shader noise over it. The highway finds its
+    tunnel from the same function (no raycasts) and carves the ground out of the tube near the portals. 96k triangles.
+  - Camera: past ~170 km/h the field of view keeps widening (up to +7 deg) and a fine buzz runs through the chassis.
+  - Fixes from looking at the shots: concrete albedo was 0.79 linear (lamp-lit walls burnt white at night) -> 0.5
+    like the town bridges; hwLight lit everything above a lamp's position at any height (the stay cables glowed white
+    along their whole length) -> nothing above the heads; the parked car at the viewpoint blazed its headlights off the
+    benches 3 m ahead -> headlights stay off until you drive (v.lightsParked); the map opened zoomed in on the highway
+    -> it frames the whole loop and zooms out to 0.07; the tunnel's length text was hard-coded.
+  - Checks: 16.3 km loop, minimum radius 490 m, closest point 1806 m from town; driving from rest a super car reaches
+    ~190 km/h in 15 s and ~217 km/h flat out on the deck (never left it); steering into the parapet stops the body at
+    the wall (centre u 13.76, wall 14.8), into the median at 1.44 (median 0.42); an autopilot overtaking through
+    traffic drove 11 km (s 2400 -> 13360, through the tunnel, a whole fast day/night cycle) at 150-216 km/h average
+    with 0 hits, 0 errors, 43-49 real cars round it, 0 wrecks, geometry count and heap steady; teleports from foot
+    (car spawned), from a viewpoint bench and with 3 stars (heat cleared) all land seated in a car; going home puts
+    the car back where it was and fog and traffic return to town values. Frame time on the highway 14-19 ms median
+    (1024x768, GPU-synced), the same as downtown with or without the highway and islands drawn (A/B within noise).
+- Weak spots: the islands have no trees (painted forest only) and their night side is almost black; the tunnel
+  portal headwall is a plain pale box; at dawn and blue hour the lamp pools still read light on the asphalt; the
+  autopilot was mine, so real players will hit traffic more often (a 180 km/h rear-end costs ~490 health); the
+  player's top speed is set by the car (a super car ~220 km/h), there is no highway-only boost; the stand-in boxes
+  for far cars are crude if you look at them through binoculars; the fade's CSS transition only runs while the tab is
+  drawn (fine in play, odd in a hidden test pane); the radio caption can sit over the radar.

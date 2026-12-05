@@ -231,6 +231,8 @@ export class StaticWorld {
         if (onHit) onHit(o, nx, nz, depth);
       }
     }
+    // walls outside the grid (the oversea highway's parapets and median: world/highway.js)
+    if (this.extra && this.extra(pos, y, h, r)) hitAny = true;
     return hitAny;
   }
 

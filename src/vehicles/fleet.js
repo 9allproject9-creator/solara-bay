@@ -582,6 +582,7 @@ export class Fleet {
     const n = Math.max(1, Math.ceil(dt / (1 / 110)));
     const h = dt / n;
     const statics = G.world.statics;
+    const hw = G.world.highway;
     for (let i = 0; i < vs.length; i++) vs[i].stepRock(dt);
     for (let s = 0; s < n; s++) {
       for (let i = 0; i < vs.length; i++) {
@@ -600,6 +601,8 @@ export class Fleet {
           const o = list[k];
           if (o.kind === 'box') collideBox(v, o); else collideCyl(v, o);
         }
+        // the oversea highway's parapets and median barrier
+        if (hw && (v.x > 1500 || v.x < -1500 || v.z > 1500 || v.z < -1500)) hw.collideVehicle(v);
       }
       for (let i = 0; i < vs.length; i++) for (let j = i + 1; j < vs.length; j++) {
         const a = vs[i], b = vs[j];
@@ -755,7 +758,8 @@ export class Fleet {
           t.dmgAttr.setXYZW(i, v.bumperF || 0, v.bumperR || 0, gb, 0);
         }
         // lights
-        v.lightsOn = lightsOnBase && !v.destroyed && (v.driver || v.ai);
+        if (v.lightsParked && (v.speed > 1.5 || v.inThrottle > 0 || v.inBrake > 0 || v.inSteer)) v.lightsParked = false;
+        v.lightsOn = lightsOnBase && !v.destroyed && (v.driver || v.ai) && !v.lightsParked;
         const front = v.destroyed || v.lightsBrokenF ? 0 : v.lightsOn ? 9 : 0.6;
         const rear = v.destroyed || v.lightsBrokenR ? 0 : (v.braking ? 3.6 + 5.4 * night : v.lightsOn ? 3.2 : 0.4);
         // (signal from the traffic AI: +1 left, -1 right, 2 hazards)

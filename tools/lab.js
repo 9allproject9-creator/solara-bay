@@ -941,3 +941,44 @@ window.sitLab = async (cases, name, opt = {}) => {
   await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.85) });
   return out;
 };
+
+// hwLab: shots driving the oversea highway (world/highway.js) with the player's car carried along a lane.
+// shots: [hwShot(label, hour, s, u, speed m/s, frames)]: u > 0 drives with increasing s, u < 0 against it.
+window.hwDrive = (s0, u, spd) => {
+  let s = s0;
+  return (G) => {
+    const R = G.world.highway.route, v = G.player.vehicle; if (!v) return;
+    const c = R.at(R.wrap(s)), dir = u >= 0 ? 1 : -1;
+    v.x = c.x - c.tz * u; v.z = c.z + c.tx * u; v.heading = Math.atan2(c.tx * dir, c.tz * dir);
+    v.vx = c.tx * dir * spd; v.vz = c.tz * dir * spd; v.av = 0; v.y = c.y; v.vy = 0;
+    v.inThrottle = 0; v.inBrake = 0; v.inSteer = 0;
+    G.player.pos.set(v.x, v.y, v.z);
+    s += dir * spd / 60;
+  };
+};
+window.hwShot = (label, hour, s, u, spd = 30, frames = 50) => {
+  const tick = window.hwDrive(s, u, spd);
+  return { label, frames, setup: (G) => { G.atmos.setHour(hour); G.atmos.timeFrozen = true; }, tick };
+};
+window.hwLab = async (shots, name, cols = 2, W = 640, H = 360) => {
+  const G = window.__G, r = G.renderer.r;
+  r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
+  const c = document.createElement('canvas'); c.width = cols * W; c.height = Math.ceil(shots.length / cols) * H;
+  const g = c.getContext('2d');
+  for (let k = 0; k < shots.length; k++) {
+    const s = shots[k];
+    if (s.setup) s.setup(G);
+    for (let i = 0; i < (s.frames || 40); i++) { if (s.tick) s.tick(G, i); window.__frame(); }
+    g.drawImage(r.domElement, 0, 0, r.domElement.width, r.domElement.height, (k % cols) * W, Math.floor(k / cols) * H, W, H);
+    g.fillStyle = '#000a'; g.fillRect((k % cols) * W, Math.floor(k / cols) * H, W, 22);
+    g.fillStyle = '#fff'; g.font = 'bold 14px sans-serif'; g.fillText(s.label, (k % cols) * W + 8, Math.floor(k / cols) * H + 16);
+  }
+  await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.85) });
+  return name;
+};
+// hwGo(i): onto the highway at teleport spot i in a car, without the fade (resolves once seated)
+window.hwGo = async (i = 0, car = 'super') => {
+  const G = window.__G; G.world.highway.teleport(i, car);
+  for (let k = 0; k < 80 && !(G.player.state === 'drive' && G.world.highway.here); k++) await new Promise((r) => setTimeout(r, 50));
+  return G.player.state;
+};

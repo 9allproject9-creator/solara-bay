@@ -13,6 +13,7 @@ import { Landmarks } from './landmarks.js';
 import { Harbor } from './harbor.js';
 import { MoonFountain } from './fountain.js';
 import { CoveSquare } from './cove.js';
+import { Highway } from './highway.js';
 import { StreetDetail } from './streetdetail.js';
 import { Seats } from './seats.js';
 import { atmoMat } from '../engine/shaderlib.js';
@@ -48,6 +49,7 @@ export class World {
       }],
       ['버스 정류장과 거리 소품을 놓는 중', () => { this.street = new StreetDetail(this.scene, this.blocks, this.statics, this.bdata); for (const q of this.street.seatList) this.seats.add(q); }],
       ['점프대를 설치하는 중', () => { this.buildRamps(); this.buildPOI(); }],
+      ['바다 위 고속도로를 놓는 중', () => { this.highway = new Highway(this.scene, this.statics, this.seats); }],
     ];
   }
 
@@ -157,6 +159,7 @@ export class World {
     if (this.harbor) this.harbor.update(dt);
     if (this.fountain) this.fountain.update(dt);
     if (this.coveSquare) this.coveSquare.update(dt);
+    if (this.highway) this.highway.update(dt);
     if (this.street) this.street.update(dt);
   }
 }

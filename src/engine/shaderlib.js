@@ -16,6 +16,10 @@ export const ATMO = {
   uLampColor: { value: new THREE.Color(1.0, 0.68, 0.38) },
   uLampI: { value: 0 },
   uWind: { value: 1 },
+  // the oversea highway (world/highway.js): a map of where its deck is (see hwLight), on once it is built
+  uHwMap: { value: (() => { const t = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return t; })() },
+  uHwOn: { value: 0 },
+  uHwLS: { value: 50 },
 };
 
 export function addAtmo(shader) {
@@ -178,7 +182,39 @@ float lampTerm(vec2 d, float hh){
   // bright pool under each lamp, falling off to dusk between them (night streets read as pools of light)
   return 2.2 / (1.0 + r2 * 0.055) + exp(-dot(d, d) * 0.034) * 1.5;
 }
+// The oversea highway far out at sea (world/highway.js): uHwMap holds, every 20 m over x, z in [-3600, 3600], the
+// deck's distance along the road (s), the cell centre's offset across it (u, right of travel positive), the road's
+// heading and the deck height + 1000 x kind (1 open road, 2 inside a tunnel; 0 no road near). Lamps stand on the
+// median every uHwLS metres, a head over each carriageway 12 m up; in a tunnel the ceiling's sodium rows light
+// everything day and night (gHwTun: how far inside, so a lit material can drop the sun there).
+uniform sampler2D uHwMap;
+uniform float uHwOn, uHwLS;
+float gHwTun = 0.0;
+vec3 hwLight(vec3 wp){
+  vec2 c = (wp.xz + 3600.0) / 20.0;
+  if (c.x < 0.0 || c.y < 0.0 || c.x >= 360.0 || c.y >= 360.0) return vec3(0.0);
+  vec2 fc = floor(c);
+  vec4 t = texture(uHwMap, (fc + 0.5) / 360.0);
+  if (t.w < 500.0) return vec3(0.0);
+  float kind = floor(t.w / 1000.0 + 0.001), dy = wp.y - (t.w - kind * 1000.0);
+  vec2 d = wp.xz - ((fc + 0.5) * 20.0 - 3600.0);
+  vec2 tg = vec2(sin(t.z), cos(t.z));
+  float s = t.x + dot(d, tg), u = t.y + dot(d, vec2(-tg.y, tg.x));
+  if (abs(u) > 42.0 || dy < -3.0) return vec3(0.0);
+  if (kind > 1.5) {
+    gHwTun = 1.0 - smoothstep(15.2, 17.0, abs(u));
+    float k = 0.5 + 0.5 * cos(6.2831853 * s / 4.0);
+    return vec3(1.0, 0.56, 0.24) * (0.7 + 0.9 * k * k * k) * gHwTun;
+  }
+  if (uLampI <= 0.001 || dy > 15.0) return vec3(0.0);
+  float sl = s - floor(s / uHwLS + 0.5) * uHwLS, sl2 = sl - sign(sl) * uHwLS;
+  float hh = 12.0 - clamp(dy, 0.0, 10.0);
+  float l = lampTerm(vec2(sl, u - 6.0), hh) + lampTerm(vec2(sl, u + 6.0), hh) + lampTerm(vec2(sl2, u - 6.0), hh) + lampTerm(vec2(sl2, u + 6.0), hh);
+  // (the heads shine down: nothing above them, the stay cables and pylon legs, catches their pools)
+  return uLampColor * l * uLampI * 1.15 * (1.0 - smoothstep(9.0, 15.0, dy));
+}
 vec3 streetLight(vec3 wp){
+  if (uHwOn > 0.5 && max(abs(wp.x), abs(wp.z)) > 1500.0) return hwLight(wp);
   if (uLampI <= 0.001) return vec3(0.0);
   const float C = ${CELL.toFixed(1)};
   vec2 p = wp.xz;
@@ -396,6 +432,7 @@ export function withLamps(mat, kd, ks) {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         {
           vec3 lsL = streetLight(vLsWP);
+          gDirShade *= 1.0 - gHwTun;   // (no sun inside a highway tunnel)
           float lsUp = max(dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)), 0.0);
           totalEmissiveRadiance += diffuseColor.rgb * lsL * ${kd.toFixed(3)} + lsL * lsUp * lsUp * ${ks.toFixed(3)};
         }`);

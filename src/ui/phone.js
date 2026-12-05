@@ -38,6 +38,7 @@ const ICONS = {
   map: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z M9 4v14 M15 6v14"/>',
   radio: '<rect x="3" y="8" width="18" height="12" rx="2"/><circle cx="15" cy="14" r="3"/><path d="M6 12h4M6 16h4M7 8l10-5"/>',
   chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
+  road: '<path d="M8 3L4.5 21M16 3l3.5 18M12 4v3M12 10.5v3.5M12 17.5v3"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
 };
 const svg = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg>`;
@@ -50,6 +51,7 @@ const APPS = [
   ['cheats', '치트', 'star', 'linear-gradient(135deg,#ffd23f,#e2662b)'],
   ['jobs', '일자리', 'flag', 'linear-gradient(135deg,#59c27e,#2f6b4f)'],
   ['map', '지도', 'map', 'linear-gradient(135deg,#74aaff,#2b4c9a)'],
+  ['highway', '하이웨이', 'road', 'linear-gradient(135deg,#ffb347,#2b3a67)'],
   ['radio', '라디오', 'radio', 'linear-gradient(135deg,#b26bff,#5b2a9a)'],
   ['feed', '라이브', 'chat', 'linear-gradient(135deg,#ff5f8f,#7a2ad6)'],
   ['settings', '설정', 'gear', 'linear-gradient(135deg,#8a8f96,#4b4f55)'],
@@ -131,6 +133,24 @@ export class Phone {
         <div class="ph-section">레이스 (출발점으로 이동)</div>
         ${RACES.map((r, i) => `<button class="ph-item" data-act="race" data-i="${i}"><span>${r.name}<small>상금 $${r.reward.toLocaleString('en-US')}</small></span><span>GPS</span></button>`).join('')}
       </div></div>`;
+    } else if (p === 'highway') {
+      const hw = G.world.highway;
+      const P = G.player, v = P.vehicle;
+      const on = hw && hw.here;
+      const car = this.hwCar || 'super';
+      const cars = ['super', 'sports', 'muscle', 'sedan'].filter((id) => VTYPES[id]);
+      const moods = [[5.9, '일출', '해가 시내 뒤에서 떠오를 때'], [7.3, '아침', '맑은 아침 햇살'], [17.7, '골든 아워', '노을빛 바다'], [21.5, '야경', '바다 위 불빛 띠']];
+      html = this.header('오버시 하이웨이') + `<div class="ph-body"><div class="ph-list">
+        <div class="ph-hint" style="text-align:left;padding:4px 2px 8px">바다 위를 한 바퀴 도는 ${hw ? (hw.route.L / 1000).toFixed(1) : '16'} km 고속도로예요. 멀리 마을이 보이고, 속도 제한이 없어요.</div>
+        ${on ? '<button class="ph-item sel" data-act="hwhome"><span>마을로 돌아가기<small>떠나온 곳으로 · 지금 타고 있는 차와 함께</small></span><span>이동</span></button>' : ''}
+        <div class="ph-section">${on ? '다른 구간으로' : '순간이동'}</div>
+        ${hw ? hw.spots.map((s, i) => `<button class="ph-item" data-act="hw" data-i="${i}"><span>${s.name}<small>${s.sub}</small></span><span>이동</span></button>`).join('') : ''}
+        <div class="ph-section">${v && !v.isHeli ? '타고 갈 차 · 지금 차 (' + v.spec.name + ')로 가요' : '걸어서 출발하면 탈 차'}</div>
+        ${v && !v.isHeli ? '' : cars.map((id) => `<button class="ph-item ${car === id ? 'sel' : ''}" data-act="hwcar" data-v="${id}"><span>${VTYPES[id].name}<small>최고 ${Math.round(VTYPES[id].vmax * 3.6)} km/h</small></span><span>${car === id ? '선택됨' : ''}</span></button>`).join('')}
+        <div class="ph-section">분위기 (시간)</div>
+        ${moods.map(([h, n, d]) => `<button class="ph-item" data-act="hour" data-h="${h}"><span>${n}<small>${d}</small></span><span>${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}</span></button>`).join('')}
+        <button class="ph-item" data-act="tfreeze"><span>시간 멈추기<small>지금 분위기 그대로 계속 달리기</small></span><span class="tog ${G.atmos.timeFrozen ? 'on' : ''}"></span></button>
+      </div></div>`;
     } else if (p === 'radio') {
       const R = G.audio && G.audio.radio;
       html = this.header('라디오') + `<div class="ph-body"><div class="ph-list">
@@ -197,6 +217,10 @@ export class Phone {
       case 'weapon': P.inv.give(b.dataset.w); P.equip(b.dataset.w); hud.toast(`<b>${WEAPONS.find((w) => w.id === b.dataset.w).name}</b> 획득`); break;
       case 'weather': G.atmos.setWeather(b.dataset.w); hud.toast(`날씨가 <b>${WEATHERS[b.dataset.w].name}</b>(으)로 바뀝니다.`); break;
       case 'hour': G.atmos.setHour(parseFloat(b.dataset.h)); break;
+      case 'hw': { const hw = G.world.highway; if (hw && hw.teleport(+b.dataset.i, this.hwCar || 'super')) { G.closeUI(); return; } break; }
+      case 'hwhome': { const hw = G.world.highway; if (hw) hw.goHome(); G.closeUI(); return; }
+      case 'hwcar': this.hwCar = b.dataset.v; break;
+      case 'tfreeze': G.atmos.timeFrozen = !G.atmos.timeFrozen; break;
       case 'tspeed': { const s = parseFloat(b.dataset.s); G.atmos.timeFrozen = s === 0; if (s > 0) G.atmos.timeSpeed = s; break; }
       case 'cheat': {
         const k = b.dataset.k;

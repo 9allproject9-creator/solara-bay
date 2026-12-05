@@ -864,61 +864,50 @@ fixed-dt frame stepping in a hidden browser pane that shares the GPU with anothe
   teleport into a big shop is one long frame (100+ ms) on purpose, so the shelves are never empty; the lab's frame
   stepping logs AudioSys non-finite errors (older than this round).
 
-## Round 25 (user request 2026-12-05): "최대한 모든 의자가 그런 곳에 앉거나 상호작용 할 수 있게 해줘. c가 앉기야. 버스 차 좋은 퀄리티로 추가하고 버스 정류장에서 버스 탈 수 있게해줘. 맵에서 지역 더 추가해줘", then "게임에 순간이동 할 수 있는 맵이 있어야 해. 그 맵은 그냥 겁나 긴 고속도로야. 멀리서 그 마을 보는 감성? 그리고 차로 빨리 달리는 그 쾌감 ... 완전 멋져야 해 야경이랑 아침에 보는거랑"
-Built on branch seats-bus-districts, one commit per verified piece. Shots in shots/hw_* (not in git); timings from the
-lab's fixed-dt frame stepping in a hidden browser pane, so single frames are noisy.
-- Sitting (79b21be): world/seats.js is a register of places to sit (grid lookup, who sits where, cleared with the shop
-  that owned them). Street benches, bus stop benches, the Sky Tower deck and every shop furniture builder register
-  their seats; C walks over, turns and sits; C / F / Space / a move key stands up (the racing cabinet steers with A/D).
-- City bus (e24b1f6): vehicles/busmodel.js, a 12 m low-floor bus (two doors, 27 seats, grab poles, LED destination,
-  twin rear wheels, a bright interior at night).
-- Bus routes (86351bf): ai/buses.js, world/busroutes.js. Four routes both ways, stops no more than 300 m apart (228),
-  E to board ($2), walk to a free seat, E/F rings the bell, off at the next stop; people wait on the stop benches and
-  really board; stop panels show arrivals; routes, stops and buses on the map.
-- Palm Cove (8ed4ccc): world/cove.js, a 6x3-block island across the strait to the south-west with two bridges (Cove
-  Bridge, Sunset Causeway), a 34 m bell tower square with a tiled fountain, resort, villas and beach; bus 5 runs there.
-  The island/bridge code no longer assumes Luna Island is the only one.
-- The Solara Oversea Highway (this commit): a 16.3 km closed loop out at sea round the whole town, reached from the
-  phone's new 하이웨이 app (four spots, the car to take when on foot, four moods: sunrise 05:54, morning, golden hour,
-  night, and a time-freeze toggle; "마을로 돌아가기" puts you back where you left, car and all).
-  - world/highway.js: the route (centripetal Catmull-Rom through 20 control points, resampled every ~2 m, heights
-    smoothed; s along, u across, + to the right of increasing s; traffic keeps right, the loop runs clockwise), a 10 m
-    nearest-sample grid for project(), the deck height and walls for the player, peds and cars (layout.js hooks.deck /
-    hooks.name past +-1500 m, collision.js statics.extra, fleet.js collideVehicle), area names, radar and map drawing,
-    the four teleport spots and the fade. Far from town the haze thins (fogK) so the town reads across the water.
-  - world/hwbuild.js: the deck (asphalt, lane lines, rumble strips, joints, lamp pools in its own shader), parapets
-    with a blue edge line and rail, median barrier, girders and piers, median lamps every ~50 m (lit in every
-    material by shaderlib hwLight from a 360x360 float map of the road), reflectors, the North Sky Bridge (two
-    inverted-Y pylons 156 m tall, 88 stay cables lit blue at night, a red aviation light), seven sign gantries with
-    real distances, the Sunrise Viewpoint pull-off on the town side of the west causeway (parking stalls, benches
-    you can sit on, binoculars, lamps, a name stone), the sodium-lit East Island Tunnel (0.9 km, lamps every 4 m, jet
-    fans, exit signs, portals with name plates) and two wind farms with turning rotors and blinking lights.
-  - ai/hwtraffic.js: ~550 cars on slots that follow each other in one dimension per lane; within 620 m of the player
-    they become real cars (budget 3 a frame, more after a teleport) driven by HwDriver (pure pursuit, car following,
-    lane changes, a wrecked state), past 800 m they go back to slots; far slots are drawn as instanced stand-ins and
-    every slot's head and tail lights as glow points (stand-ins within 340 m are hidden).
-  - world/islands.js: the six outer islands were faceted icosahedra (200 m facets) meant for 6 km away; the highway
-    passes 160-340 m from three of them and bores through one, so they are now one height function sampled on a 12 m
-    grid (20 m for the two far ones): ragged coast, sand shelves on the gentle shores and cliffs on the others,
-    ridged spurs and gullies, painted scrub, forest, rock, dry tops, with shader noise over it. The highway finds its
-    tunnel from the same function (no raycasts) and carves the ground out of the tube near the portals. 96k triangles.
-  - Camera: past ~170 km/h the field of view keeps widening (up to +7 deg) and a fine buzz runs through the chassis.
-  - Fixes from looking at the shots: concrete albedo was 0.79 linear (lamp-lit walls burnt white at night) -> 0.5
-    like the town bridges; hwLight lit everything above a lamp's position at any height (the stay cables glowed white
-    along their whole length) -> nothing above the heads; the parked car at the viewpoint blazed its headlights off the
-    benches 3 m ahead -> headlights stay off until you drive (v.lightsParked); the map opened zoomed in on the highway
-    -> it frames the whole loop and zooms out to 0.07; the tunnel's length text was hard-coded.
-  - Checks: 16.3 km loop, minimum radius 490 m, closest point 1806 m from town; driving from rest a super car reaches
-    ~190 km/h in 15 s and ~217 km/h flat out on the deck (never left it); steering into the parapet stops the body at
-    the wall (centre u 13.76, wall 14.8), into the median at 1.44 (median 0.42); an autopilot overtaking through
-    traffic drove 11 km (s 2400 -> 13360, through the tunnel, a whole fast day/night cycle) at 150-216 km/h average
-    with 0 hits, 0 errors, 43-49 real cars round it, 0 wrecks, geometry count and heap steady; teleports from foot
-    (car spawned), from a viewpoint bench and with 3 stars (heat cleared) all land seated in a car; going home puts
-    the car back where it was and fog and traffic return to town values. Frame time on the highway 14-19 ms median
-    (1024x768, GPU-synced), the same as downtown with or without the highway and islands drawn (A/B within noise).
-- Weak spots: the islands have no trees (painted forest only) and their night side is almost black; the tunnel
-  portal headwall is a plain pale box; at dawn and blue hour the lamp pools still read light on the asphalt; the
-  autopilot was mine, so real players will hit traffic more often (a 180 km/h rear-end costs ~490 health); the
-  player's top speed is set by the car (a super car ~220 km/h), there is no highway-only boost; the stand-in boxes
-  for far cars are crude if you look at them through binoculars; the fade's CSS transition only runs while the tab is
-  drawn (fine in play, odd in a hidden test pane); the radio caption can sit over the radar.
+## Round 25 (사용자 요청 2026-12-05): "최대한 모든 의자가 그런 곳에 앉거나 상호작용 할 수 있게 해줘. c가 앉기야. 버스 차 좋은 퀄리티로 추가하고 버스 정류장에서 버스 탈 수 있게해줘. 맵에서 지역 더 추가해줘", 이어서 "게임에 순간이동 할 수 있는 맵이 있어야 해. 그 맵은 그냥 겁나 긴 고속도로야. 멀리서 그 마을 보는 감성? 그리고 차로 빨리 달리는 그 쾌감 ... 완전 멋져야 해 야경이랑 아침에 보는거랑"
+브랜치 seats-bus-districts에서 작업했고, 확인을 마친 조각마다 커밋 하나씩. 사진은 shots/hw_*(git에 없음). 시간 수치는 숨겨진 브라우저
+창에서 lab의 고정 dt 프레임 진행으로 잰 것이라 한 프레임씩 보면 들쭉날쭉하다.
+- 앉기(79b21be): world/seats.js가 앉을 자리 목록이다(격자 검색, 누가 어디 앉았는지 기록, 자리를 가진 가게가 지워지면 같이 지움). 길거리
+  벤치, 정류장 벤치, 스카이 타워 전망대, 모든 가게 가구 빌더가 자리를 등록한다. C를 누르면 걸어가서 돌아 앉고, C / F / Space / 이동 키로
+  일어난다(레이싱 게임기는 A/D로 조향).
+- 시내버스(e24b1f6): vehicles/busmodel.js, 12m 저상버스(문 두 개, 좌석 27석, 손잡이 기둥, LED 행선지, 뒤 2중 바퀴, 밤에 밝은 실내).
+- 버스 노선(86351bf): ai/buses.js, world/busroutes.js. 4개 노선 양방향, 정류장 간격 최대 300m(228곳), E로 탑승($2), 빈 자리로 걸어가
+  앉음, E/F로 하차 벨, 다음 정류장에서 내림. 사람들이 정류장 벤치에서 기다리다 실제로 탄다. 정류장 안내판에 도착 정보, 지도에 노선·정류장·
+  버스 표시.
+- 팜 코브(8ed4ccc): world/cove.js, 남서쪽 해협 건너 6x3 블록 섬. 다리 2개(코브 브리지, 선셋 코즈웨이), 타일 분수가 있는 34m 종탑 광장,
+  리조트, 빌라, 해변. 5번 버스가 간다. 섬·다리 코드가 이제 루나 섬 하나만 있다고 가정하지 않는다.
+- 솔라라 오버시 하이웨이(62318a0): 마을 전체를 바다 위로 한 바퀴 도는 16.3km 순환 도로. 폰의 새 '하이웨이' 앱으로 간다(구간 4곳, 걸어서
+  갈 때 탈 차 고르기, 분위기 4가지: 일출 05:54, 아침, 골든 아워, 야경, 그리고 시간 멈추기. "마을로 돌아가기"는 차까지 그대로 떠난 자리로
+  돌려놓는다).
+  - world/highway.js: 경로(제어점 20개를 지나는 centripetal Catmull-Rom, 약 2m마다 다시 샘플, 높이 다듬기. s는 도로 방향, u는 가로 방향이며
+    s가 커지는 방향의 오른쪽이 +. 우측통행이고 순환로는 시계 방향), project()용 10m 최근접 샘플 격자, 플레이어·보행자·차를 위한 노면 높이와
+    벽(±1500m 바깥에서 layout.js hooks.deck / hooks.name, collision.js statics.extra, fleet.js collideVehicle), 구역 이름, 레이더와 지도
+    그리기, 순간이동 지점 4곳과 화면 전환. 마을에서 멀어지면 안개가 옅어져(fogK) 바다 건너 마을이 보인다.
+  - world/hwbuild.js: 노면(아스팔트, 차선, 럼블 스트립, 이음매, 가로등 빛 웅덩이를 자체 셰이더로), 파란 테두리선과 난간이 있는 방호벽,
+    중앙분리대, 거더와 교각, 약 50m마다 중앙 가로등(shaderlib hwLight가 360x360 float 도로 지도로 모든 재질을 비춤), 반사판, 노스 스카이
+    브리지(156m 역Y자 주탑 2개, 밤에 파랗게 빛나는 사장 케이블 88개, 빨간 항공 장애등), 실제 거리가 적힌 표지판 갠트리 7개, 서쪽 둑길 시내
+    쪽의 선라이즈 뷰포인트 휴게소(주차칸, 앉을 수 있는 벤치, 망원경, 가로등, 이름석), 나트륨등의 이스트 아일랜드 터널(0.9km, 4m마다 조명,
+    제트팬, 비상구 표시, 이름판 달린 갱문), 날개가 돌고 경고등이 깜박이는 풍력 단지 2곳.
+  - ai/hwtraffic.js: 차선마다 1차원으로 서로 따라가는 슬롯 약 550대. 플레이어 620m 안에서는 실제 차가 되고(한 프레임 3대, 순간이동 직후엔
+    더 많이) HwDriver가 몬다(pure pursuit, 차간 거리 유지, 차선 변경, 사고 상태). 800m 밖에서는 다시 슬롯이 된다. 먼 슬롯은 인스턴스 대역
+    상자로, 모든 슬롯의 전조등·후미등은 빛 점으로 그린다(340m 안의 대역 상자는 숨김).
+  - world/islands.js: 바깥 섬 6개는 6km 밖에서 보라고 만든 각진 정이십면체(면 하나가 200m)였다. 고속도로가 그중 3개 옆을 160–340m 거리로
+    지나가고 하나는 뚫고 지나가서, 이제 높이 함수 하나를 12m 격자로 샘플한다(먼 두 개는 20m): 울퉁불퉁한 해안, 완만한 해안의 모래턱과
+    다른 쪽의 절벽, 능선과 골짜기, 칠한 덤불·숲·바위·마른 꼭대기, 그 위에 셰이더 노이즈. 고속도로는 같은 함수로 터널 위치를 찾고(레이캐스트
+    없음) 갱문 근처의 땅을 터널 단면 밖으로 깎아 낸다. 삼각형 9만 6천 개.
+  - 카메라: 약 170km/h를 넘으면 시야각이 계속 넓어지고(최대 +7도) 차체에 잔떨림이 들어간다.
+  - 사진을 보고 고친 것: 콘크리트 반사율이 선형 0.79라 밤에 가로등 받은 벽이 하얗게 탔다 → 시내 다리처럼 0.5. hwLight가 가로등보다 위에
+    있는 건 높이와 상관없이 다 비췄다(사장 케이블이 통째로 하얗게 빛남) → 가로등 머리 위는 비추지 않음. 뷰포인트에 세운 차가 3m 앞 벤치에
+    전조등을 쏘았다 → 출발할 때까지 전조등을 꺼 둠(v.lightsParked). 지도가 고속도로에서 확대된 채 열렸다 → 순환로 전체가 보이게 열고
+    0.07까지 축소 가능. 터널 길이 글자가 고정값이었다 → 실제 길이로 계산.
+  - 확인한 것: 순환로 16.3km, 최소 반지름 490m, 마을에서 가장 가까운 지점 1806m. 슈퍼카가 정지에서 15초에 약 190km/h, 노면 위 최고 약
+    217km/h(노면을 벗어난 적 없음). 방호벽 쪽으로 핸들을 꺾으면 차체가 벽에서 멈춤(중심 u 13.76, 벽 14.8), 중앙분리대 쪽은 1.44(분리대
+    0.42). 차들 사이로 추월하는 자동 주행이 11km(s 2400 → 13360, 터널 통과, 빠른 낮밤 한 바퀴)를 평균 150–216km/h로 달렸고 충돌 0, 오류 0,
+    주변 실제 차 43–49대, 사고 차 0, 형상 수와 힙 변화 없음. 걸어서(차 생성), 뷰포인트 벤치에 앉아서, 별 3개 수배 중(수배 풀림)에 순간이동하면
+    모두 차에 앉은 채 도착. 돌아가면 차가 원래 자리로 가고 안개와 교통이 시내 값으로 돌아옴. 고속도로 프레임 시간 중간값 14–19ms(1024x768,
+    GPU 동기화). 시내는 고속도로와 섬을 그릴 때와 안 그릴 때가 같음(A/B 차이가 오차 안).
+- 약점: 섬에 나무가 없고(숲은 색칠뿐) 밤 쪽은 거의 검다. 터널 갱문 윗벽이 밋밋한 밝은 상자다. 새벽과 해 진 직후의 파란 시간에 가로등 빛
+  웅덩이가 아스팔트에 아직 밝게 보인다. 자동 주행은 내가 만든 것이라 실제 플레이어는 차에 더 자주 부딪힐 것이다(180km/h 추돌이면 체력 약
+  490 감소). 플레이어 최고 속도는 차가 정한다(슈퍼카 약 220km/h). 고속도로 전용 부스트는 없다. 먼 차의 대역 상자는 망원경으로 보면 조잡하다.
+  화면 전환의 CSS transition은 탭이 그려지는 동안만 돈다(플레이할 땐 괜찮고 숨겨진 시험 창에서만 이상함). 라디오 자막이 레이더 위에 겹칠 수
+  있다.

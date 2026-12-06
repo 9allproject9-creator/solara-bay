@@ -273,7 +273,7 @@ function oceanMaterial() {
   return atmoMat(m, 'ocean', (sh) => {
     VWP_VERT(sh);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nuniform float uTime;\nuniform float uWet;\n${GLSL_NOISE}
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nuniform float uTime;\nuniform float uWet;\nuniform float uNight;\n${GLSL_NOISE}
         ${GLSL_LAND}
         float seabed(float d){ return d < 70.0 ? 0.12 - 0.017 * d : max(-30.0, -1.07 - (d - 70.0) * 0.06); }
         vec2 wave(vec2 p, vec2 dir, float amp, float k, float w, float t){ float ph = dot(dir, p) * k - w * t; return dir * (amp * k * cos(ph)); }`)
@@ -315,7 +315,10 @@ function oceanMaterial() {
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(0.035, 0.12, smoothstep(200.0, 2500.0, camDist)), 0.7, foam);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(wN, 0.0)).xyz);')
       // shallow water near the beach lets the sand show through instead of mirroring the white sky
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectSpecular *= mix(0.3, 1.0, smoothstep(0.2, 3.5, depth));');
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        reflectedLight.indirectSpecular *= mix(0.3, 1.0, smoothstep(0.2, 3.5, depth));
+        // the moon's (and a sinking sun's) glint: a sparkling path, not one blinding blob through the bloom
+        reflectedLight.directSpecular = min(reflectedLight.directSpecular * (1.0 - 0.7 * uNight), vec3(mix(40.0, 2.5, uNight)));`);
   });
 }
 

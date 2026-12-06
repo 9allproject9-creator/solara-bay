@@ -18,6 +18,14 @@ window.G6SETS = {
     { label: '흐림', pos: [-760, 4, 0], look: [0, 300, -300], hour: 13, weather: 'cloudy', player: [-740, 0] },
     { label: '밤 도시 위 구름', pos: [-760, 4, 0], look: [0, 250, 0], hour: 23, player: [-740, 0] },
   ],
+  night: [
+    { label: '다리 위에서 본 밤 도심', pos: [-300, 14, -880], look: [0, 40, -300], hour: 22, player: [-300, -880] },
+    { label: '해변을 따라 본 밤바다', pos: [-760, 3, 250], look: [-700, 2, -500], hour: 22.5, player: [-740, 250] },
+    { label: '해 진 직후 바다(달)', pos: [-760, 4, 0], look: [-1600, 200, 200], hour: 19.0, player: [-740, 0] },
+    { label: '동쪽 바다에서 본 마리나', pos: [900, 5, 430], look: [600, 25, 300], hour: 21.5, player: [800, 430] },
+    { label: '비 오는 밤 다리', pos: [-300, 14, -880], look: [0, 40, -300], hour: 22, rain: true, player: [-300, -880] },
+    { label: '새벽 바다', pos: [780, 3, 0], look: [1600, 120, 100], hour: 5.9, player: [760, 0] },
+  ],
 };
 window.g6 = async (name, set = 'main', cols = 3, W = 512, H = 384) => {
   const G = window.__G, shots = window.G6SETS[set];

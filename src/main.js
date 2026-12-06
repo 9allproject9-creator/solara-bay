@@ -454,6 +454,9 @@ async function boot() {
     if (world.ground) for (const k of ['road', 'slabs', 'beach', 'ocean']) pr.include(world.ground[k]);
     pr.include(G.atmos.sky);
     pr.envPass = G.atmos.skyU.uEnvPass;
+    // the sea mirrors the probe too: at night the lit towers and the promenade lamps across the water shimmer on it
+    // instead of only the sky (it reads the probe's blurred copy, never the cube face being drawn)
+    if (world.ground && world.ground.ocean) pr.use(world.ground.ocean.material, 0.6);
     for (const t of Object.values(G.fleet.types)) for (const [m, k] of [[t.paintMat, 0.85], [t.doorPaintMat, 0.85], [t.glassMat, 1.0], [t.doorGlassMat, 1.0], [t.trimMatD, 0.5]]) if (m) pr.use(m, k);
   }
   // the textured cars (if they're still on the way, the procedural ones fill in until they arrive)

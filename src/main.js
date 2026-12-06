@@ -223,6 +223,7 @@ function frameInner() {
   }
 
   G.atmos.update(dt);
+  if (G.world.ground && G.world.ground.updateSea) G.world.ground.updateSea(G.camera.position);
   const P = G.player;
   if (P.vehicle) focus.set(P.vehicle.x, P.vehicle.y, P.vehicle.z); else focus.copy(P.pos);
   if (G.mode === 'title') focus.set(G.camera.position.x - 60, 0, G.camera.position.z);
@@ -454,12 +455,12 @@ async function boot() {
   if (G.q.ao) {
     const pr = G.probe = new ReflectionProbe(R.r, scene, 128);
     for (const m of world.bdata.meshes) pr.include(m);
-    if (world.ground) for (const k of ['road', 'slabs', 'beach', 'ocean']) pr.include(world.ground[k]);
+    if (world.ground) for (const k of ['road', 'slabs', 'beach', 'ocean', 'swell']) pr.include(world.ground[k]);
     pr.include(G.atmos.sky);
     pr.envPass = G.atmos.skyU.uEnvPass;
     // the sea mirrors the probe too: at night the lit towers and the promenade lamps across the water shimmer on it
     // instead of only the sky (it reads the probe's blurred copy, never the cube face being drawn)
-    if (world.ground && world.ground.ocean) pr.use(world.ground.ocean.material, 0.6);
+    if (world.ground && world.ground.ocean) { pr.use(world.ground.ocean.material, 0.6); pr.use(world.ground.swell.material, 0.6); }
     for (const t of Object.values(G.fleet.types)) for (const [m, k] of [[t.paintMat, 0.85], [t.doorPaintMat, 0.85], [t.glassMat, 1.0], [t.doorGlassMat, 1.0], [t.trimMatD, 0.5]]) if (m) pr.use(m, k);
   }
   // the textured cars (if they're still on the way, the procedural ones fill in until they arrive)

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { atmoMat, GLSL_NOISE, GLSL_LAMPS, GLSL_SHOPS, GLSL_WET, GLSL_LAND } from '../engine/shaderlib.js';
 import { CELL, HALF_ROAD, N, COAST, PROM, BLOCK_HALF, CURB_H, BT, beachHeight, SEA_LEVEL, GRIDS, BRIDGE, BRIDGES, EDGE, bridgesOn } from './layout.js';
 import { buildIslandMeshes } from './islands.js';
+import { GLSL_SWELL } from './swell.js';
 
 const VWP_VERT = (sh) => {
   sh.vertexShader = sh.vertexShader
@@ -268,23 +269,45 @@ function sandMaterial() {
   });
 }
 
-function oceanMaterial() {
+// the swell grid round the camera (see buildGround): its centre x, z and half size (0: none, the flat sea everywhere)
+const SEA_GRID = { value: new THREE.Vector3(0, 0, 0) };
+const SEABED = 'float seabed(float d){ return d < 70.0 ? 0.12 - 0.017 * d : max(-30.0, -1.07 - (d - 70.0) * 0.06); }';
+// the sea: the flat ring out to the horizon, or (grid) the fine mesh round the camera that the swell lifts and drops.
+// The flat sea leaves a hole where the grid lies, and the grid keeps off the island square the flat sea never covered
+function oceanMaterial(grid = false) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.06, metalness: 0 });
-  return atmoMat(m, 'ocean', (sh) => {
+  return atmoMat(m, grid ? 'oceanSwell' : 'ocean', (sh) => {
+    sh.uniforms.uGrid = SEA_GRID;
     VWP_VERT(sh);
+    if (grid) {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', `#include <common>\nuniform float uTime;\nuniform float uWet;\nuniform vec3 uGrid;\n${GLSL_LAND}\n${SEABED}\n${GLSL_SWELL}`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          {
+            vec2 swp = (modelMatrix * vec4(transformed, 1.0)).xz;
+            vec2 se = abs(swp - uGrid.xy);
+            float sedge = 1.0 - smoothstep(uGrid.z * 0.6, uGrid.z * 0.94, max(se.x, se.y));
+            transformed.y += swellH(swp, uTime, 1.0 + uWet * 0.8) * swellCalm(swp) * sedge;
+          }`);
+    }
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nuniform float uTime;\nuniform float uWet;\nuniform float uNight;\n${GLSL_NOISE}
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nuniform float uTime;\nuniform float uWet;\nuniform float uNight;\nuniform vec3 uGrid;\n${GLSL_NOISE}
         ${GLSL_LAND}
-        float seabed(float d){ return d < 70.0 ? 0.12 - 0.017 * d : max(-30.0, -1.07 - (d - 70.0) * 0.06); }
+        ${SEABED}
+        ${GLSL_SWELL}
         vec2 wave(vec2 p, vec2 dir, float amp, float k, float w, float t){ float ph = dot(dir, p) * k - w * t; return dir * (amp * k * cos(ph)); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+        ${grid ? 'if (max(abs(vWP.x), abs(vWP.z)) < 742.0) discard;'
+                : 'if (uGrid.z > 0.0 && max(abs(vWP.x - uGrid.x), abs(vWP.z - uGrid.y)) < uGrid.z - 0.4) discard;'}
         vec2 op = vWP.xz;
         float camDist = length(vWP - cameraPosition);
         float t = uTime;
         float storm = 1.0 + uWet * 0.8;
+        float idist = islandD(op);
         vec2 g = vec2(0.0);
-        g += wave(op, normalize(vec2(0.8, 0.6)), 0.22 * storm, 0.18, 0.9, t);
-        g += wave(op, normalize(vec2(-0.3, 1.0)), 0.12 * storm, 0.33, 1.3, t);
+        // the swell (world/swell.js: the same waves the grid is lifted by and the jet skis ride), weaker over the shallows
+        float sdepth = ${SEA_LEVEL.toFixed(2)} - seabed(idist);
+        g += swellG(op, t, storm) * mix(0.35, 1.0, smoothstep(1.0, 7.0, sdepth));
         g += wave(op, normalize(vec2(1.0, -0.2)), 0.07, 0.61, 1.9, t);
         g += wave(op, normalize(vec2(-0.7, -0.6)), 0.04, 1.1, 2.6, t);
         float detail = 1.0 / (1.0 + camDist * 0.006);
@@ -297,7 +320,6 @@ function oceanMaterial() {
         g += vec2(sx - s0, sz - s0) / e * 0.05 * detail;
         g *= mix(1.0, 0.35, smoothstep(300.0, 3000.0, camDist));
         vec3 wN = normalize(vec3(-g.x, 1.0, -g.y));
-        float idist = islandD(op);
         float depth = ${SEA_LEVEL.toFixed(2)} - seabed(idist);
         vec3 shallow = vec3(0.06, 0.42, 0.40);
         vec3 deep = vec3(0.006, 0.04, 0.07);
@@ -317,8 +339,10 @@ function oceanMaterial() {
       // shallow water near the beach lets the sand show through instead of mirroring the white sky
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         reflectedLight.indirectSpecular *= mix(0.3, 1.0, smoothstep(0.2, 3.5, depth));
-        // the moon's (and a sinking sun's) glint: a sparkling path, not one blinding blob through the bloom
-        reflectedLight.directSpecular = min(reflectedLight.directSpecular * (1.0 - 0.7 * uNight), vec3(mix(40.0, 2.5, uNight)));`);
+        // the moon's (and a sinking sun's) glint: a path of sparkles on the wavelets, not one blinding blob through the bloom
+        float spark = smoothstep(0.42, 0.82, vnoise(op * 3.1 + vec2(t * 0.9, -t * 0.7)) * 0.6 + vnoise(op * 7.3 - vec2(t * 1.3)) * 0.4);
+        spark = mix(1.0, 0.25 + 1.6 * spark, detail);
+        reflectedLight.directSpecular = min(reflectedLight.directSpecular * (1.0 - 0.7 * uNight) * spark, vec3(mix(13.0, 2.5, uNight)));`);
   });
 }
 
@@ -486,10 +510,28 @@ export function buildGround(scene, blocks) {
   ocean.matrixAutoUpdate = false;
   ocean.frustumCulled = false;
   scene.add(ocean);
+  // the swell grid: 480 m square of 2 m cells following the camera (snapped to its cells, so the vertices never swim),
+  // the swell fading out toward its edges into the flat sea
+  const GH = 240, GN = 240, GS = (GH * 2) / GN;
+  const swell = new THREE.Mesh(new THREE.PlaneGeometry(GH * 2, GH * 2, GN, GN).rotateX(-Math.PI / 2), oceanMaterial(true));
+  swell.matrixAutoUpdate = false;
+  swell.frustumCulled = false;
+  swell.visible = false;
+  scene.add(swell);
+  const updateSea = (cam) => {
+    const cx = Math.round(cam.x / GS) * GS, cz = Math.round(cam.z / GS) * GS;
+    // (high above, the swell is too small to see; deep in the city the grid would lie wholly on land)
+    const on = cam.y < 170 && Math.max(Math.abs(cx), Math.abs(cz)) > 742 - GH;
+    swell.visible = on;
+    if (!on) { SEA_GRID.value.z = 0; return; }
+    swell.position.set(cx, SEA_LEVEL, cz);
+    swell.updateMatrix();
+    SEA_GRID.value.set(cx, cz, GH);
+  };
 
   for (const m of buildIslandMeshes()) {
     scene.add(m);
     MOUNDS.push(m);
   }
-  return { road, slabs, beach, ocean };
+  return { road, slabs, beach, ocean, swell, updateSea };
 }

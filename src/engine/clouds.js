@@ -56,7 +56,7 @@ precision highp sampler3D;
 uniform sampler3D tNoise;
 uniform vec3 uCam, uLightDir, uLit, uAmbTop, uAmbBot, uHaze, uGlow;
 uniform float uCover, uBase, uThick, uDens, uHazeDist, uTime, uFrame;
-uniform vec2 uCloudOff;
+uniform vec2 uCloudOff, uTexel;
 varying vec2 vUv;
 const float RE = 6360000.0;
 ${GLSL_CLOUDCOV}
@@ -69,14 +69,22 @@ vec3 gWind;
 float density(vec3 w, float h, bool detail){
   if (h <= 0.0 || h >= 1.0) return 0.0;
   float th = cloudTh(uCover);
-  float cov = smoothstep(th, th + 0.22, cloudCovN(w.xz));
+  float cn = cloudCovN(w.xz);
+  float cov = smoothstep(th, th + 0.22, cn);
   if (cov < 0.01) return 0.0;
-  // cumulus: a flat base, full-bodied up to most of its height, a rounded top. How tall a cloud grows comes from a
-  // slower field of its own (a few towers among the heaps), lower and flatter as the sky closes over (stratus)
+  // cumulus: a flat base and a dome. A heap grows tallest over the middle of its patch and slopes down toward the
+  // edges (core: how deep inside), so a small patch makes a low, flat puff and only a big one piles up high; the
+  // higher up, the more of the billow it takes to stay cloud, so the sides round in toward a cauliflower head (and
+  // a little in at the foot too: the sides bulge out over a flat base instead of a skirt spreading under them)
+  // instead of standing as walls. How tall the big heaps grow comes from a slower field of its own, lower and
+  // flatter as the sky closes over (stratus)
+  float core = smoothstep(th, th + 0.34, cn);
   vec2 q = w.xz * (1.0 / 1800.0) + uCloudOff;
-  float tall = smoothstep(0.38, 0.78, ccN(q * 0.31 + 11.3));
-  float top = mix(0.26, 0.95, tall) * mix(1.0, 0.45, smoothstep(0.75, 1.0, uCover)) * mix(0.75, 1.0, cov);
-  float prof = smoothstep(0.0, 0.03, h) * (1.0 - smoothstep(top * 0.55, top, h)) * (1.0 - 0.3 * h / max(top, 0.05));
+  float tall = smoothstep(0.45, 0.85, ccN(q * 0.31 + 11.3));
+  float top = mix(0.32, 0.8, tall) * mix(0.45, 1.0, core) * mix(1.0, 0.5, smoothstep(0.75, 1.0, uCover));
+  float hn = h / max(top, 0.04);
+  if (hn >= 1.0) return 0.0;
+  float prof = smoothstep(0.0, 0.035, h) * mix(0.7, 1.0, smoothstep(0.0, 0.3, hn)) * (1.0 - smoothstep(0.5, 1.0, hn) * 0.85) * (1.0 - smoothstep(0.85, 1.0, hn));
   vec4 n = texture(tNoise, (w + gWind) * vec3(1.0 / 4200.0, 1.0 / 2400.0, 1.0 / 4200.0));
   float shape = remap(n.r, (n.g * 0.625 + n.b * 0.25 + n.a * 0.125) - 1.0, 1.0, 0.0, 1.0);
   float d = clamp(remap(shape * prof, 1.0 - cov * 0.92, 1.0, 0.0, 1.0), 0.0, 1.0);
@@ -84,16 +92,19 @@ float density(vec3 w, float h, bool detail){
   if (detail) {
     vec4 dn = texture(tNoise, (w + gWind * 1.3) * (1.0 / 520.0) + vec3(0.0, -uTime * 0.0009, 0.0));
     float df = dn.g * 0.625 + dn.b * 0.25 + dn.a * 0.125;
-    df = mix(df, 1.0 - df, clamp(h * 6.0, 0.0, 1.0));   // wispy at the base, billowing higher up (erode between the cells: round bumps stay)
-    d = clamp(remap(d, df * 0.62, 1.0, 0.0, 1.0), 0.0, 1.0);
+    df = mix(df, 1.0 - df, clamp(hn * 2.5, 0.0, 1.0));   // wispy at the base, billowing higher up (erode between the cells: round bumps stay)
+    d = clamp(remap(d, df * 0.72, 1.0, 0.0, 1.0), 0.0, 1.0);
   }
   return d * uDens;
 }
 // phase, normalised so an isotropic one is 1
 float hg(float c, float g){ float g2 = g * g; return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5); }
 void main(){
-  float az = vUv.x * 6.2831853;
-  float sy = vUv.y * vUv.y;                  // sin(elevation): rows bunch up toward the horizon
+  // each pass looks through a different point of its texel (R2 sequence): blended together, a cloud's edge comes out
+  // smooth instead of stepping texel by texel
+  vec2 uv = vUv + (fract(vec2(0.7548777, 0.5698403) * uFrame) - 0.5) * uTexel;
+  float az = uv.x * 6.2831853;
+  float sy = clamp(uv.y, 0.0, 1.0); sy *= sy;                  // sin(elevation): rows bunch up toward the horizon
   float cy = sqrt(max(1.0 - sy * sy, 0.0));
   vec3 rd = vec3(cos(az) * cy, sy, sin(az) * cy);
   float camY = clamp(uCam.y, 0.0, uBase - 60.0);
@@ -174,6 +185,7 @@ export class Clouds {
     this.strips = 8;
     this.next = 0;
     this.dirty = true;
+    this.catchUp = 0;   // passes still owed after a jump across the map, a few a frame instead of all at once
     this.lastCam = new THREE.Vector3(1e9, 0, 0);
     this.rt = null;
     this.U = {
@@ -183,7 +195,7 @@ export class Clouds {
       uAmbBot: { value: new THREE.Color(0.3, 0.32, 0.36) }, uHaze: { value: new THREE.Color(0.7, 0.8, 0.9) },
       uGlow: { value: new THREE.Color(0, 0, 0) },
       uCover: { value: 0.35 }, uBase: { value: 1150 }, uThick: { value: 2300 }, uDens: { value: 0.045 },
-      uHazeDist: { value: 32000 }, uTime: { value: 0 }, uFrame: { value: 0 },
+      uHazeDist: { value: 32000 }, uTime: { value: 0 }, uFrame: { value: 0 }, uTexel: { value: new THREE.Vector2() },
       uCloudOff: ATMO.uCloudOff,
     };
     // each new pass over a strip is blended over the last one with a different step offset: the march's sampling
@@ -228,6 +240,7 @@ export class Clouds {
     if (w === this.W) return;
     if (this.rt) { this.rt.dispose(); this.rt = null; }
     this.W = w; this.H = w / 4;
+    if (w > 0) this.U.uTexel.value.set(1 / this.W, 1 / this.H);
     this.strips = w >= 2048 ? 16 : 8;   // (a strip per frame: the whole sky every quarter second or so)
     if (w > 0) {
       this.rt = new THREE.WebGLRenderTarget(this.W, this.H, {
@@ -241,30 +254,36 @@ export class Clouds {
   get texture() { return this.rt ? this.rt.texture : this.empty; }
   get on() { return !!this.rt; }
 
-  // render the next strip of the panorama (all of it when the sky changed at a stroke: a new hour, a jump across
-  // the map, a new weather set instantly)
+  // render the next strip of the panorama (all of it when the sky changed at a stroke: a new hour, a new weather
+  // set instantly; after a jump across the map the fresh sky comes in over a few frames, four strips at a time)
   update(camPos) {
     if (!this.rt) return;
     const U = this.U;
     U.uCam.value.copy(camPos);
-    if (camPos.distanceToSquared(this.lastCam) > 400 * 400) this.dirty = true;
+    if (this.lastCam.x > 1e8) this.dirty = true;
+    else if (!this.dirty && camPos.distanceToSquared(this.lastCam) > 400 * 400) { this.catchUp = this.strips * 2; this.lastCam.copy(camPos); }
     const prev = this.r.getRenderTarget(), ac = this.r.autoClear;
     this.r.autoClear = false;   // (a clear would wipe the strip the new pass blends over)
     const sw = this.W / this.strips;
-    const n = this.dirty ? this.strips * 2 : 1;
+    if (this.dirty) this.catchUp = 0;
+    const steady = !this.dirty && this.catchUp === 0;
+    const n = this.dirty ? this.strips * 2 : this.catchUp > 0 ? Math.min(4, this.catchUp) : 1;
     for (let k = 0; k < n; k++) {
-      // a fresh sky: the first pass replaces what was there, the second already blends
-      this.mat.blendAlpha = this.dirty && k < this.strips ? 1 : 0.4;
+      // a fresh sky: the first pass over each strip replaces what was there, the second already blends
+      let s, fresh;
+      if (this.dirty) { s = k % this.strips; fresh = k < this.strips; }
+      else if (this.catchUp > 0) { const i = this.strips * 2 - this.catchUp; s = i % this.strips; fresh = i < this.strips; this.catchUp--; }
+      else { s = this.next; fresh = false; }
+      this.mat.blendAlpha = fresh ? 1 : 0.4;
       U.uFrame.value = (U.uFrame.value + 1) % 64;
-      const s = this.dirty ? k % this.strips : this.next;
       this.rt.scissor.set(s * sw, 0, sw, this.H);
       this.rt.scissorTest = true;
       this.r.setRenderTarget(this.rt);
       this.quad.render(this.r);
-      if (!this.dirty) this.next = (this.next + 1) % this.strips;
+      if (steady) this.next = (this.next + 1) % this.strips;
     }
     if (this.dirty) { this.dirty = false; this.lastCam.copy(camPos); }
-    else if (this.next === 0) this.lastCam.copy(camPos);
+    else if (this.next === 0 && !this.catchUp) this.lastCam.copy(camPos);
     this.r.autoClear = ac;
     this.r.setRenderTarget(prev);
   }

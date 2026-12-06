@@ -86,23 +86,39 @@ THREE.ShaderChunk.fog_fragment = /* glsl */`
 // fog varying) dims its directional light under a moving noise field. Coverage follows the weather's cloudiness
 // (ATMO.uCloudAmt, set by atmosphere.js); materials outside atmoMat read 0 and are left alone.
 ATMO.uCloudAmt = { value: 0 };
+ATMO.uCloudCov = { value: 0.35 };   // the weather's cloudiness (the clouds' coverage threshold, engine/clouds.js)
 ATMO.uCloudOff = { value: new THREE.Vector2() };
 ATMO.uLightDir = { value: new THREE.Vector3(0, 1, 0) }; // toward the sun (the moon at night)
+ATMO.uCloudL = ATMO.uLightDir;   // (the same vector under a name no material declares itself)
+// Where the clouds are: a smooth 2D field drifting with the wind (uCloudOff, in units of 1.8 km). The volumetric
+// clouds (engine/clouds.js) grow where it is high and the ground shadows below are read from the same field, so a
+// shadow on the street lies under a real cloud. (Needs uCloudOff declared.)
+export const GLSL_CLOUDCOV = /* glsl */`
+float ccH(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float ccN(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(ccH(i), ccH(i + vec2(1.0, 0.0)), u.x), mix(ccH(i + vec2(0.0, 1.0)), ccH(i + vec2(1.0, 1.0)), u.x), u.y); }
+float cloudCovN(vec2 xz){
+  vec2 q = xz * (1.0 / 1800.0) + uCloudOff;
+  return ccN(q) * 0.62 + ccN(q * 2.37 + 7.1) * 0.28 + ccN(q * 5.1 + 3.3) * 0.1;
+}
+// the coverage field's threshold for the weather's cloudiness (0.34 clear .. 1 storm)
+float cloudTh(float cover){ return 0.74 - cover * 0.45; }`;
 THREE.ShaderChunk.lights_pars_begin += /* glsl */`
 // a material may shade the direct light per pixel (buildings: the sun's shadow inside a window recess)
 float gDirShade = 1.0;
-uniform float uCloudAmt;
+uniform float uCloudAmt, uCloudCov;
 uniform vec2 uCloudOff;
-float csH(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-float csN(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(csH(i), csH(i + vec2(1.0, 0.0)), u.x), mix(csH(i + vec2(0.0, 1.0)), csH(i + vec2(1.0, 1.0)), u.x), u.y); }
+uniform vec3 uCloudL;
+${GLSL_CLOUDCOV}
+// the shadow of the cloud overhead: follow the light up to the middle of the cloud layer and read the coverage there
 float cloudShade(){
   #ifdef USE_FOG
     if (uCloudAmt < 0.01) return 1.0;
-    vec2 q = vFogWorldPos.xz * 0.004 + uCloudOff;
-    float n = csN(q) * 0.65 + csN(q * 2.3 + 7.1) * 0.35;
-    float th = 0.78 - uCloudAmt * 0.38;
-    return 1.0 - smoothstep(th, th + 0.14, n) * 0.85 * min(1.0, uCloudAmt * 1.8);
+    float ly = max(uCloudL.y, 0.12);
+    vec2 pc = vFogWorldPos.xz + uCloudL.xz / ly * (1700.0 - vFogWorldPos.y);
+    float th = cloudTh(uCloudCov);
+    float c = smoothstep(th + 0.03, th + 0.2, cloudCovN(pc));
+    return 1.0 - c * 0.82 * min(1.0, uCloudAmt * 2.2);
   #else
     return 1.0;
   #endif

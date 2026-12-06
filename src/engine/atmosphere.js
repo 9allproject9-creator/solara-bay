@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { G } from '../core/state.js';
 import { clamp, lerp, damp, smoothstep, rand } from '../core/math.js';
 import { ATMO, GLSL_NOISE } from './shaderlib.js';
+import { Clouds } from './clouds.js';
 
 const K = [
   // hour, zenith, horizon, sun/moon light, light I, hemi sky, hemi ground, hemi I, exposure, night, cloud lit, cloud dark, sky glow
@@ -25,6 +26,8 @@ const K = [
   cl: new THREE.Color(k[10]), cd: new THREE.Color(k[11]), glow: new THREE.Color(k[12]),
 }));
 
+const _tc = new THREE.Color();
+
 export const WEATHERS = {
   clear: { name: '맑음', cloud: 0.34, fog: 1.0, sun: 1.0, rain: 0, wet: 0, storm: 0, dark: 0 },
   cloudy: { name: '흐림', cloud: 0.78, fog: 1.5, sun: 0.5, rain: 0, wet: 0, storm: 0, dark: 0.3 },
@@ -42,7 +45,8 @@ void main(){
 }`;
 const SKY_FRAG = /* glsl */`
 uniform vec3 uSunDir, uMoonDir, uZenith, uHorizon, uGround, uSunGlow, uSunDisk, uCloudLit, uCloudDark, uFogCol;
-uniform float uNight, uCloudCover, uTime, uFlash, uEnvPass, uDusk;
+uniform float uNight, uCloudCover, uTime, uFlash, uEnvPass, uDusk, uVol;
+uniform sampler2D tClouds;
 varying vec3 vDir;
 ${GLSL_NOISE}
 void main(){
@@ -90,7 +94,22 @@ void main(){
     vec3 cl = mix(uCloudDark, uCloudLit, shade);
     cl += uSunGlow * pow(max(mu, 0.0), 7.0) * 0.6 * sunUp;
     c *= smoothstep(-0.01, 0.16, y);
+    if (uVol > 0.5) {
+      // with the volumetric clouds below, this flat layer becomes thin high cirrus: streaked along the wind, pale,
+      // half see-through
+      float ci = fbm3(cp * vec2(0.55, 2.4) + wind * 1.6 + 31.0);
+      c = smoothstep(0.62 - cov * 0.2, 0.95, ci) * smoothstep(-0.01, 0.2, y) * (0.55 - cov * 0.3);
+      cl = mix(uCloudLit, uCloudDark, 0.25) + uSunGlow * pow(max(mu, 0.0), 5.0) * 0.8 * sunUp;
+    }
     col = mix(col, cl, c * 0.93);
+  }
+  if (uVol > 0.5 && y > -0.03) {
+    // the volumetric clouds (engine/clouds.js): rgb what they scatter toward us, a what still shows through
+    vec2 puv = vec2(fract(atan(d.z, d.x) * 0.15915494), sqrt(max(y, 0.0)));
+    vec4 vc = texture2D(tClouds, puv);
+    float hz = smoothstep(-0.03, 0.004, y);
+    col = col * mix(1.0, vc.a, hz) + vc.rgb * hz;
+    col += uFlash * vec3(0.7, 0.75, 1.0) * (1.0 - vc.a) * hz * 1.6;   // lightning inside the clouds
   }
   col = mix(col, uFogCol, exp(-h * 16.0) * 0.8 * (1.0 - below));
   col += uFlash * vec3(0.55, 0.6, 0.8) * (0.4 + 0.6 * h);
@@ -169,7 +188,9 @@ export class Atmosphere {
     scene.fog = new THREE.FogExp2(0xb4cfef, 0.0006);
 
     // ---- sky ----
+    this.clouds = new Clouds(renderer);
     const U = {
+      tClouds: { value: this.clouds.texture }, uVol: { value: 0 },
       uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uMoonDir: { value: new THREE.Vector3(0, -1, 0) },
       uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uGround: { value: new THREE.Color() },
       uSunGlow: { value: new THREE.Color() }, uSunDisk: { value: new THREE.Color() },
@@ -233,16 +254,19 @@ export class Atmosphere {
     const cam = this.sun.shadow.camera;
     cam.left = -this.shadowRange; cam.right = this.shadowRange; cam.top = this.shadowRange; cam.bottom = -this.shadowRange;
     cam.updateProjectionMatrix();
+    this.clouds.setSize(q.clouds || 0);
+    this.skyU.tClouds.value = this.clouds.texture;
+    this.skyU.uVol.value = this.clouds.on ? 1 : 0;
     this.rainCount = q.rain;
     this.envSize = q.env;
     this.envTimer = 99;
   }
 
-  setHour(h) { this.hour = ((h % 24) + 24) % 24; this.envTimer = 99; }
+  setHour(h) { this.hour = ((h % 24) + 24) % 24; this.envTimer = 99; if (this.clouds) this.clouds.dirty = true; }
   setWeather(id, instant = false) {
     if (!WEATHERS[id]) return;
     this.weatherId = id;
-    if (instant) Object.assign(this.w, WEATHERS[id]);
+    if (instant) { Object.assign(this.w, WEATHERS[id]); if (this.clouds) this.clouds.dirty = true; }
     this.nextWeatherChange = 60 * rand(6, 14);
   }
   get weatherName() { return WEATHERS[this.weatherId].name; }
@@ -355,6 +379,8 @@ export class Atmosphere {
     // cloud shadows drift with the wind while the sun is up (shaderlib cloudShade)
     ATMO.uCloudAmt.value = (w.cloud || 0) * smoothstep(0.0, 0.15, this.sunDir.y);
     ATMO.uCloudOff.value.x += dt * 0.006; ATMO.uCloudOff.value.y += dt * 0.0035;
+    ATMO.uCloudCov.value = w.cloud || 0;
+    this.cloudLight(c, s, nightF);
     ATMO.uLampI.value = 0.95 * smoothstep(0.18, 0.5, nightF);
     const hr = this.hour;
     ATMO.uLitRatio.value = hr > 17 || hr < 1 ? 0.42 : hr < 5 ? 0.16 : hr < 8 ? 0.3 : 0.25;
@@ -394,6 +420,30 @@ export class Atmosphere {
     if (force || this.envTimer > 25 || angle > 0.035 || Math.abs(this.envCloud - w.cloud) > 0.06) this.refreshEnv();
   }
 
+  // the volumetric clouds' light (engine/clouds.js): the sun while it is up and just below the horizon (the cloud
+  // bases stay lit pink a while after sunset), then the moon; colours from the time-of-day table
+  cloudLight(c, s, nightF) {
+    const CU = this.clouds.U, w = this.w, dk = w.dark || 0;
+    const sy = this.sunDir.y;
+    if (sy > -0.07) {
+      CU.uLightDir.value.copy(this.sunDir);
+      CU.uLit.value.copy(c.cl).multiplyScalar(1.05 * (0.25 + 0.75 * smoothstep(-0.07, 0.03, sy)) * (1 - dk * 0.35));
+    } else {
+      if (this.moonDir.y > 0.03) CU.uLightDir.value.copy(this.moonDir); else CU.uLightDir.value.set(0.3, 0.8, 0.2).normalize();
+      CU.uLit.value.copy(c.cl).multiplyScalar(0.6);
+    }
+    CU.uAmbTop.value.copy(c.cd).multiplyScalar(0.72).add(_tc.copy(c.zen).multiplyScalar(0.32));
+    CU.uAmbBot.value.copy(c.cd).multiplyScalar(0.5).add(_tc.copy(c.hg).multiplyScalar(0.22));
+    CU.uHaze.value.copy(c.hor);
+    CU.uGlow.value.setRGB(1.0, 0.5, 0.24).multiplyScalar(0.045 * smoothstep(0.3, 0.8, nightF) * (1 + dk * 0.8));
+    CU.uCover.value = w.cloud || 0;
+    CU.uBase.value = lerp(1150, 700, dk);
+    CU.uThick.value = lerp(2300, 1700, dk);
+    CU.uDens.value = lerp(0.045, 0.06, dk);
+    CU.uHazeDist.value = 32000 / Math.max(0.5, w.fog || 1);
+    CU.uTime.value = G.time;
+  }
+
   refreshEnv() {
     this.envTimer = 0;
     this.envSun.copy(this.sunDir);
@@ -407,6 +457,7 @@ export class Atmosphere {
   // Follow a focus point with the sun shadow camera, snapping to shadow texels to prevent shimmering.
   follow(camera, focus) {
     this.sky.position.copy(camera.position);
+    this.clouds.update(camera.position);
     this.rainU.uCam.value.copy(camera.position);
     if (!this.sun.castShadow) return;
     const r = this.shadowRange;

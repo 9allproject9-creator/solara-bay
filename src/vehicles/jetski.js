@@ -7,10 +7,14 @@ import * as THREE from 'three';
 import { G } from '../core/state.js';
 import { atmoMat } from '../engine/shaderlib.js';
 import { groundHeight, SEA_LEVEL } from '../world/layout.js';
+import { swellHeight } from '../world/swell.js';
 import { mergeVertices, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { clamp, damp, lerp, rand, smoothstep } from '../core/math.js';
+import { clamp, damp, lerp, rand, smoothstep, wrapAngle } from '../core/math.js';
+import { Humanoid, copPalette, COP_VARIANT } from '../actors/humanoid.js';
+import { COP_GUN } from '../ai/police.js';
 
 const HULL_L = 3.3, HULL_W = 1.18, DECK = 0.64, SEAT_TOP = 1.05;
+const POLICE_PAINT = ['#f4f6f8', '#1d3c8f'];
 const PAINTS = [['#14d6c8', '#f4f6f8'], ['#ff3d8b', '#f4f6f8'], ['#ffd21a', '#16181c'], ['#ff6a1f', '#f4f6f8'], ['#6be03a', '#16181c'], ['#2f7bff', '#f4f6f8']];
 
 // ---------- the hull: a top-view outline extruded downward, then the bow rockered up and the bottom given a V ----------
@@ -71,6 +75,48 @@ function railGeometry() {
     out.push(new THREE.Vector3(ox, DECK - BEV - 0.1 * tb * tb, oz));
   }
   return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(out, true), 160, 0.034, 6, true);
+}
+
+// the foam ring at the waterline: a band from just inside the hull's outline (its waterline is narrower than its deck)
+// out half a metre, white and broken at the hull, fading outward. The geometry and the noise are shared
+let _ringGeo = null, _ringTex = null;
+function foamRing() {
+  if (!_ringGeo) {
+    const pts = hullOutline().getSpacedPoints(72), n = pts.length - 1, pos = [], col = [], uv = [], idx = [];
+    for (let i = 0; i <= n; i++) {
+      const p = pts[i % n], a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n];
+      let tx = b.x - a.x, ty = b.y - a.y; const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+      const ox = ty, oz = -tx;                                   // outward
+      const ix = p.x * 0.9 + ox * -0.02, iz = p.y * 0.95 + oz * -0.02;
+      pos.push(ix, 0, iz, ix + ox * 0.55, 0, iz + oz * 0.55);
+      col.push(1, 1, 1, 0.95, 1, 1, 1, 0);
+      uv.push(0, i / n * 6, 1, i / n * 6);
+      if (i < n) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+    }
+    _ringGeo = new THREE.BufferGeometry();
+    _ringGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    _ringGeo.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+    _ringGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    _ringGeo.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    _ringGeo.setIndex(idx);
+    // broken foam: blotchy noise, denser toward the hull
+    const W = 64, H = 128, c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d'), img = g.createImageData(W, H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const nz = (Math.sin(x * 0.9 + y * 0.31) + Math.sin(x * 0.37 - y * 0.83) + Math.sin((x + y) * 1.7)) / 3 * 0.5 + 0.5;
+      const a = clamp(smoothstep(0.32, 0.7, nz * (1.15 - x / W * 0.6) + Math.random() * 0.18), 0, 1);
+      const o = (y * W + x) * 4; img.data[o] = 255; img.data[o + 1] = 255; img.data[o + 2] = 255; img.data[o + 3] = Math.round(a * 255);
+    }
+    g.putImageData(img, 0, 0);
+    _ringTex = new THREE.CanvasTexture(c);
+    _ringTex.wrapS = THREE.ClampToEdgeWrapping; _ringTex.wrapT = THREE.RepeatWrapping;
+  }
+  const mat = atmoMat(new THREE.MeshStandardMaterial({ map: _ringTex, vertexColors: true, transparent: true, depthWrite: false, roughness: 0.9, metalness: 0,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 'jetFoam');
+  const mesh = new THREE.Mesh(_ringGeo, mat);
+  mesh.renderOrder = 2;
+  mesh.visible = false;
+  return mesh;
 }
 
 // the white wake's foam: bright churned edges (the V's arms), a lacy middle, flecks; u across, v along
@@ -174,6 +220,13 @@ export class JetSki {
     this.mesh = jetskiMesh(paint, trimC);
     if (G.probe) for (const m of this.mesh.userData.paint) G.probe.use(m, 0.8);
     scene.add(this.mesh);
+    if (colors === POLICE_PAINT) {
+      this.police = true;
+      const mk = (c, x) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.07, 0.09), new THREE.MeshBasicMaterial({ color: c })); m.position.set(x, DECK + 0.31, 0.42); this.mesh.add(m); return m; };
+      this.lights = [mk(0xff2030, 0.09), mk(0x2060ff, -0.09)];
+    }
+    this.foam = foamRing();
+    scene.add(this.foam);
     this.x = x; this.z = z; this.y = SEA_LEVEL - 0.22;
     this.vx = 0; this.vy = 0; this.vz = 0;
     this.heading = heading; this.yawRate = 0;
@@ -204,11 +257,11 @@ export class JetSki {
   }
   get forwardSpeed() { return this.vx * Math.sin(this.heading) + this.vz * Math.cos(this.heading); }
 
-  // the sea's swell under (x, z): small, but enough to rock it at rest and kick it at speed
+  // the sea's surface under (x, z): the swell the sea itself is lifted by (world/swell.js), and a little chop on top
+  // that rocks it even in the calm shallows
   swell(x, z, t) {
-    const st = 1 + ((G.atmos && G.atmos.w && G.atmos.w.rain) || 0) * 0.9;
-    const a = 0.8 * x + 0.6 * z, b = -0.29 * x + 0.96 * z;
-    return (Math.sin(a * 0.18 - t * 0.9) * 0.07 + Math.sin(b * 0.33 - t * 1.3) * 0.04 + Math.sin((x - z) * 0.61 - t * 1.9) * 0.015) * st;
+    const wet = (G.atmos && G.atmos.w && G.atmos.w.wet) || 0;
+    return swellHeight(x, z, t, wet) + Math.sin((x - z) * 0.61 - t * 1.9) * 0.02 * (1 + wet);
   }
 
   damage(a) {
@@ -223,6 +276,7 @@ export class JetSki {
     if (G.weapons) G.weapons.explosion(this.x, this.y + 0.8, this.z, 6, 0.8, null);
     for (const m of this.mesh.userData.paint) { m.color.setRGB(0.05, 0.045, 0.04); if (m.userData.uTrim) m.userData.uTrim.value.setRGB(0.04, 0.035, 0.03); }
     if (this.driver === 'player') { G.player.exitVehicle(true); G.player.damage(60); }
+    if (this.rider && !this.rider.dead) this.rider.thrown();
   }
 
   update(dt, wake) {
@@ -230,6 +284,8 @@ export class JetSki {
     let thr = 0, brk = 0, steer = 0, boost = false, hop = false;
     if (ridden && !G.uiOpen) {
       thr = this.inThrottle; brk = this.inBrake; steer = -this.inSteer; boost = this.inBoost; hop = this.inHandbrake;
+    } else if (this.ai && this.rider && !this.rider.dead && !this.destroyed) {
+      thr = this.ai.thr; brk = this.ai.brk; steer = this.ai.steer; boost = this.ai.boost;
     }
     const t = G.time;
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
@@ -241,13 +297,14 @@ export class JetSki {
     const onWater = depth > 0.32;
     this.beached = !onWater;
     const surf = SEA_LEVEL + this.swell(this.x, this.z, t);
+    this.surf = surf;
     const planing = smoothstep(7, 17, Math.abs(vf));
     const draft = lerp(0.24, 0.1, planing);
     const floatY = surf - draft;
     // thrust (the jet only pushes with the nozzle in the water), drag, and the keel's grip sideways
     // (in the shallows the pump still bites a little: enough to back off a beach, not to drive up it)
     const wet = this.airborne ? 0 : onWater ? 1 : depth > -0.08 ? 0.35 : 0;
-    const acc = (boost ? 17.5 : 13) * thr;
+    const acc = (boost ? 17.5 : 13) * thr * (this.police ? 1.3 : 1);   // (a police ski is tuned: it can run a stolen one down)
     const rev = brk * (vf > 0.8 ? 10 : 5.5);
     vf += (acc - rev) * wet * dt;
     if (vf < -5) vf = -5;
@@ -259,8 +316,11 @@ export class JetSki {
       const k = Math.exp(-dt * (depth > 0 ? 2.5 : 6));
       vf *= k; vl *= k;
     }
+    // high and dry: the rider shoves it along with their feet, slowly (back down into the water, or further up if
+    // they insist), so a jet ski run up a beach is never stuck there
+    if (ridden && !onWater && !this.airborne && depth <= -0.08) vf = damp(vf, (thr - brk) * 1.4, 3, dt);
     // steering: a jet needs flow through the pump to turn, so it bites harder on the throttle
-    const auth = clamp(0.2 + Math.abs(vf) / 8, 0, 1) * (0.55 + 0.45 * Math.max(thr, brk)) * (this.airborne ? 0.25 : 1) * (onWater ? 1 : 0.2);
+    const auth = clamp(0.2 + Math.abs(vf) / 8, 0, 1) * (0.55 + 0.45 * Math.max(thr, brk)) * (this.airborne ? 0.25 : 1) * (onWater ? 1 : 0.45);
     const yawT = steer * 1.9 * auth / (1 + Math.abs(vf) / 38) * (vf < -0.5 ? -1 : 1);
     this.yawRate = damp(this.yawRate, yawT, 5.5, dt);
     this.steer = damp(this.steer, steer, 10, dt);
@@ -271,7 +331,7 @@ export class JetSki {
     this.hopCd -= dt;
     if (hop && !this.airborne && onWater && this.hopCd <= 0 && Math.abs(vf) > 4) {
       this.vy = 4.2 + Math.abs(vf) * 0.07; this.airborne = true; this.airTime = 0; this.hopCd = 0.9;
-      if (G.fx) G.fx.splash(this.x, SEA_LEVEL, this.z, 0.8);
+      if (G.fx) G.fx.splash(this.x, surf, this.z, 0.8);
     }
     const floor = Math.max(floatY, gy);
     if (this.airborne) {
@@ -280,16 +340,19 @@ export class JetSki {
         const hit = -this.vy;
         this.airborne = false; this.y = floor; this.vy *= -0.15;
         if (hit > 3.5) {
-          if (G.fx && onWater) G.fx.splash(this.x, SEA_LEVEL, this.z, clamp(hit / 6, 0.6, 1.6));
+          if (G.fx && onWater) G.fx.splash(this.x, surf, this.z, clamp(hit / 6, 0.6, 1.6));
           if (G.audio && onWater) G.audio.splash(this.x, this.z);
           if (ridden && G.cam) G.cam.shake(clamp(hit / 14, 0.1, 0.45));
         }
       }
     } else {
-      this.vy += ((floor - this.y) * 55 - this.vy * 10) * dt;
+      // the water holds it up but cannot pull it down: over a crest at speed the surface falls away faster than
+      // gravity can follow, and it flies clear for a moment
+      let acc = (floor - this.y) * 55 - this.vy * 10;
+      if (this.y > floor) acc = Math.max(acc, -9.8);
+      this.vy += acc * dt;
       this.y += this.vy * dt;
-      // a crest at speed throws it clear for a moment
-      if (this.vy > 2.6 && planing > 0.6) { this.airborne = true; this.airTime = 0; }
+      if (this.y > floor + 0.14 && planing > 0.4) { this.airborne = true; this.airTime = 0; }
       if (this.y < gy) { this.y = gy; this.vy = Math.max(0, this.vy); }
     }
     // move, then keep it out of quays, piers, pillars and hulls
@@ -325,6 +388,7 @@ export class JetSki {
       if (G.cam && ridden) G.cam.shake(clamp(impact / 25, 0.2, 0.7));
       if (G.audio) G.audio.impact(clamp(impact / 20, 0.2, 1), this.x, this.y + 0.5, this.z, 'car');
       // a hard hit throws the rider over the bars (exitVehicle flings the body along the speed it had)
+      if (this.rider && !this.rider.dead && impact > 15) this.rider.thrown();
       if (ridden && impact > 15 && !this.destroyed) {
         const nvx = this.vx, nvz = this.vz;
         this.vx = pvx; this.vz = pvz; this.speed = Math.hypot(pvx, pvz);
@@ -372,7 +436,7 @@ export class JetSki {
       this.sprayAcc -= 1;
       const back = sp * rand(0.2, 0.45) + 1.5, up = rand(2.5, 6) * (0.5 + 0.5 * thr), side = rand(-1.1, 1.1);
       const drop = Math.random() < 0.35;
-      P.emit(nx + rand(-0.15, 0.15), SEA_LEVEL + 0.15, nz + rand(-0.15, 0.15),
+      P.emit(nx + rand(-0.15, 0.15), (this.surf ?? SEA_LEVEL) + 0.15, nz + rand(-0.15, 0.15),
         this.vx - fx * back + lx * side, up, this.vz - fz * back + lz * side,
         rand(0.45, 0.85), drop ? 0.09 : 0.14, drop ? 0.06 : rand(0.55, 1.0), 0.9 * L, 0.94 * L, 0.98 * L, drop ? 0.9 : 0.55, 0, 0.7, 9.5, drop ? 2 : 0, drop ? 1.6 : 1);
     }
@@ -381,7 +445,7 @@ export class JetSki {
       const [bx, bz] = this.local(0, HULL_L * 0.2);
       for (const s of [-1, 1]) {
         const out = rand(2, 3.5) * s;
-        P.emit(bx + lx * s * 0.55, SEA_LEVEL + 0.1, bz + lz * s * 0.55, this.vx * 0.55 + lx * out, rand(1.2, 2.6), this.vz * 0.55 + lz * out,
+        P.emit(bx + lx * s * 0.55, (this.surf ?? SEA_LEVEL) + 0.1, bz + lz * s * 0.55, this.vx * 0.55 + lx * out, rand(1.2, 2.6), this.vz * 0.55 + lz * out,
           rand(0.35, 0.6), 0.14, rand(0.5, 0.8), 0.88 * L, 0.92 * L, 0.96 * L, 0.5, 0, 1.2, 9, 0);
       }
     }
@@ -391,14 +455,33 @@ export class JetSki {
     const m = this.mesh;
     // (out of sight at a distance; the little parts only near the camera)
     const c = G.camera ? G.camera.position : null;
-    if (c) { const d2 = (c.x - this.x) ** 2 + (c.z - this.z) ** 2; m.visible = d2 < 1100 * 1100; m.userData.detail.visible = d2 < 80 * 80; }
+    const d2 = c ? (c.x - this.x) ** 2 + (c.z - this.z) ** 2 : 0;
+    if (c) { m.visible = d2 < 1100 * 1100; m.userData.detail.visible = d2 < 80 * 80; }
+    // the ring of foam where the hull meets the water, lying on the swell (tilted with it), wider and whiter at speed
+    const f = this.foam;
+    f.visible = m.visible && d2 < 160 * 160 && !this.destroyed && !this.airborne && !this.beached && this.surf !== undefined;
+    if (f.visible) {
+      const t = G.time, e = 1.5, h = this.heading, fx = Math.sin(h), fz = Math.cos(h);
+      const hF = this.swell(this.x + fx * e, this.z + fz * e, t), hB = this.swell(this.x - fx * e, this.z - fz * e, t);
+      const hR = this.swell(this.x + fz * e, this.z - fx * e, t), hL = this.swell(this.x - fz * e, this.z + fx * e, t);
+      f.position.set(this.x, this.surf + 0.025, this.z);
+      f.rotation.order = 'YXZ';
+      f.rotation.set(-Math.atan((hF - hB) / (2 * e)), h, Math.atan((hR - hL) / (2 * e)));
+      const sp = Math.min(1, this.speed / 12);
+      f.scale.set(1 + sp * 0.3, 1, 1 + sp * 0.2);
+      f.material.opacity = 0.42 + 0.45 * sp;
+    }
     m.position.set(this.x, this.y, this.z);
     m.rotation.order = 'YXZ';
     m.rotation.set(this.pitch + this.visPitch, this.heading, -this.visRoll);
     m.userData.bars.rotation.y = this.steer * 0.38;
+    if (this.lights) { const ph = (G.time * 3.2) % 1; this.lights[0].visible = ph < 0.5; this.lights[1].visible = ph >= 0.5; }
   }
 
-  dispose() { this.scene.remove(this.mesh); this.removed = true; }
+  dispose() {
+    this.scene.remove(this.mesh); this.scene.remove(this.foam); this.foam.material.dispose(); this.removed = true;
+    if (this.rider) this.rider.dispose();
+  }
 }
 
 // ---------- the wake: foam strips laid on the sea behind every moving jet ski, spreading and fading ----------
@@ -442,7 +525,8 @@ class Wake {
     if (this.live <= 0) { this.mesh.visible = false; return; }
     this.live -= dt;
     this.mesh.visible = true;
-    const S = this.seg, P = this.pos, C = this.col, U = this.uv, now = G.time, y = SEA_LEVEL + 0.035;
+    const S = this.seg, P = this.pos, C = this.col, U = this.uv, now = G.time;
+    const wet = (G.atmos && G.atmos.w && G.atmos.w.wet) || 0;
     for (let k = 0; k < WAKE_N; k++) {
       const o = k * 9, b = k * 4, age1 = now - S[o + 6];
       if (!(age1 >= 0 && age1 < WAKE_LIFE)) { for (let j = 0; j < 4; j++) C[(b + j) * 4 + 3] = 0; continue; }
@@ -455,6 +539,7 @@ class Wake {
         const w = 0.5 + age * 0.95 * Math.max(s, 0.3);
         const a = age < WAKE_LIFE ? s * Math.pow(1 - age / WAKE_LIFE, 1.6) * smoothstep(0, 0.15, age) * 0.95 : 0;
         const x = e ? x1 : x0, z = e ? z1 : z0, v = e ? v1 : v0;
+        const y = SEA_LEVEL + 0.035 + (a > 0 ? swellHeight(x, z, now, wet) : 0);   // riding the swell it was left on
         for (let side = 0; side < 2; side++) {
           const j = b + e * 2 + side, sg = side ? -1 : 1, q = j * 3, c = j * 4;
           P[q] = x + nx * w * sg; P[q + 1] = y; P[q + 2] = z + nz * w * sg;
@@ -498,16 +583,19 @@ export class JetSkis {
     }
     if (!best) return null;
     // only so many: the oldest delivered one nobody is on goes
-    const extra = this.list.filter((j) => !j.home && j.driver !== 'player');
+    const extra = this.list.filter((j) => !j.home && !j.ai && !j.police && !j.free && j.driver !== 'player');
     if (extra.length >= 4) { const o = extra[0]; o.dispose(); this.list.splice(this.list.indexOf(o), 1); }
     const j = new JetSki(this.scene, best.x, best.z, best.h);
     this.list.push(j);
     return j;
   }
   update(dt) {
+    this.traffic(dt);
     for (let i = this.list.length - 1; i >= 0; i--) {
       const j = this.list[i];
+      if (j.ai && j.rider && !j.rider.dead && !j.destroyed) think(j, dt);
       j.update(dt, this.wake);
+      if (j.rider) j.rider.sync(dt);
       // a wreck sinks and a dock's own comes back to its mooring once nobody is looking
       if (j.destroyed) {
         j.sinking += dt;
@@ -519,6 +607,203 @@ export class JetSkis {
         }
       }
     }
+    this.bump();
     this.wake.update(dt);
   }
+
+  // other people out on the water: a rider cruising a loop off the west beach and one off the marina while the
+  // player is anywhere near; and, wanted, out at sea (on a jet ski or swimming), police jet skis that chase, ram from
+  // three stars and shoot, and keep the police on the player's trail (a patrol car can't follow onto the water)
+  traffic(dt) {
+    const P = G.player, px = P.vehicle ? P.vehicle.x : P.pos.x, pz = P.vehicle ? P.vehicle.z : P.pos.z;
+    this.respawn = this.respawn || [0, 0];
+    LOOPS.forEach((L, k) => {
+      const j = this.list.find((q) => q.ai && q.ai.loop === k);
+      const near = Math.hypot(px - L.cx, pz - L.cz) < 1000;
+      if (j && !near && Math.hypot(px - j.x, pz - j.z) > 900) { j.dispose(); this.list.splice(this.list.indexOf(j), 1); return; }
+      // lost its rider (or wrecked): it drifts free (anyone can take it) and a new rider joins the loop a minute on
+      if (j && (j.destroyed || (j.rider && j.rider.dead))) { j.ai = null; j.free = true; this.respawn[k] = 60; return; }
+      if (j || !near || (this.respawn[k] -= dt) > 0) return;
+      // join the loop at the waypoint farthest from the player (out of sight)
+      let bi = 0, bd = -1;
+      L.pts.forEach((q, i) => { const d = Math.hypot(q[0] - px, q[1] - pz); if (d > bd) { bd = d; bi = i; } });
+      if (bd < 200) return;
+      const [x, z] = L.pts[bi], [nx, nz] = L.pts[(bi + 1) % L.pts.length];
+      const n = new JetSki(this.scene, x, z, Math.atan2(nx - x, nz - z), PAINTS[(k * 3 + 1) % PAINTS.length]);
+      n.ai = { kind: 'cruise', loop: k, i: (bi + 1) % L.pts.length, speed: rand(15, 22), thr: 0, brk: 0, steer: 0, boost: false, shootCd: 0 };
+      n.rider = new Rider(this.scene, n, false); n.driver = 'npc';
+      this.list.push(n);
+    });
+    // police
+    const police = G.police, heat = police ? police.heat : 0;
+    const atSea = !P.dead && ((P.vehicle && P.vehicle.isBoat) || P.swimming);
+    const cops = this.list.filter((q) => q.police && q.ai && !q.destroyed && q.rider && !q.rider.dead);
+    const want = heat >= 4 ? 2 : heat >= 1 ? 1 : 0;
+    this.copT = (this.copT || 0) - dt;
+    if (atSea && heat > 0 && cops.length < want && this.copT <= 0) {
+      this.copT = 8;
+      const spot = seaSpot(px, pz, 150, 190);
+      if (spot) {
+        const n = new JetSki(this.scene, spot.x, spot.z, Math.atan2(px - spot.x, pz - spot.z), POLICE_PAINT);
+        n.ai = { kind: 'police', thr: 0, brk: 0, steer: 0, boost: false, shootCd: rand(1.5, 2.5) };
+        n.rider = new Rider(this.scene, n, true); n.driver = 'npc';
+        this.list.push(n);
+        if (G.hud && cops.length === 0) G.hud.toast('<b>경찰 제트스키</b>가 쫓아옵니다!');
+      }
+    }
+    // police and riderless strays are cleared away once well out of sight
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const j = this.list[i];
+      if (!(j.police || j.free) || j.driver === 'player' || j.home) continue;
+      if (Math.hypot(px - j.x, pz - j.z) > (j.police ? 400 : 700)) { j.dispose(); this.list.splice(i, 1); }
+    }
+  }
+
+  // jet skis knock into each other (and a police one rams): pushed apart, the hit shared out
+  bump() {
+    const L = this.list;
+    for (let a = 0; a < L.length; a++) for (let b = a + 1; b < L.length; b++) {
+      const A = L[a], B = L[b];
+      if (A.destroyed && B.destroyed) continue;
+      const dx = B.x - A.x, dz = B.z - A.z, d2 = dx * dx + dz * dz;
+      if (d2 > 2.4 * 2.4 || d2 < 1e-6 || Math.abs(A.y - B.y) > 1.5) continue;
+      const d = Math.sqrt(d2), nx = dx / d, nz = dz / d, push = (2.4 - d) / 2;
+      A.x -= nx * push; A.z -= nz * push; B.x += nx * push; B.z += nz * push;
+      const rel = (A.vx - B.vx) * nx + (A.vz - B.vz) * nz;
+      if (rel <= 0) continue;
+      const k = rel * 0.75;
+      A.vx -= nx * k; A.vz -= nz * k; B.vx += nx * k; B.vz += nz * k;
+      if (rel > 5) {
+        A.damage((rel - 5) * 18); B.damage((rel - 5) * 18);
+        if (G.audio) G.audio.impact(clamp(rel / 20, 0.2, 1), (A.x + B.x) / 2, A.y + 0.5, (A.z + B.z) / 2, 'car');
+        for (const J of [A, B]) {
+          if (J.rider && !J.rider.dead && rel > 13) J.rider.thrown();
+          if (J.driver === 'player' && rel > 12 && G.player.vehicle === J) { if (G.cam) G.cam.shake(0.5); G.player.exitVehicle(); }
+        }
+      }
+    }
+  }
+}
+
+// the cruising loops (deep water, clear of the piers): off the west beach and off the marina
+const LOOPS = [
+  { cx: -930, cz: 120, pts: [[-890, -330], [-985, -60], [-935, 280], [-1010, 520], [-900, 590], [-860, 260], [-880, -80]] },
+  { cx: 980, cz: 400, pts: [[905, 160], [995, 330], [935, 620], [1045, 540], [1070, 260]] },
+];
+const depthAt = (x, z) => SEA_LEVEL - groundHeight(x, z, SEA_LEVEL + 1);
+// a clear patch of deep water r0..r1 from (x, z), toward the open sea first
+function seaSpot(x, z, r0, r1) {
+  for (let k = 0; k < 32; k++) {
+    const a = (k / 32) * Math.PI * 2, r = lerp(r0, r1, (k % 4) / 3), px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+    if (depthAt(px, pz) < 3) continue;
+    _probe.x = px; _probe.z = pz;
+    if (G.world.statics.resolveCircle(_probe, SEA_LEVEL - 0.3, 1.5, 2.2)) continue;
+    return { x: px, z: pz };
+  }
+  return null;
+}
+// steer toward (tx, tz) at about speed want, bearing off when the water ahead shoals
+function steerTo(j, tx, tz, want) {
+  const a = j.ai;
+  let des = Math.atan2(tx - j.x, tz - j.z);
+  const L = 14 + j.speed * 0.9;
+  const ahead = (h) => depthAt(j.x + Math.sin(h) * L, j.z + Math.cos(h) * L);
+  if (ahead(des) < 2.2) { const l = ahead(j.heading + 0.75), r = ahead(j.heading - 0.75); des = j.heading + (l > r ? 1.3 : -1.3); }
+  const err = wrapAngle(des - j.heading);
+  a.steer = clamp(err * 1.8, -1, 1);
+  a.thr = j.speed < want ? 1 : j.speed < want + 3 ? 0.25 : 0;
+  a.brk = j.speed > want + 6 ? 0.7 : 0;
+  if (Math.abs(err) > 1.4 && j.speed > 12) a.thr = 0.3;
+  a.boost = want > 24 && Math.abs(err) < 0.3;
+}
+const _mz = new THREE.Vector3();
+function think(j, dt) {
+  const a = j.ai, P = G.player, police = G.police;
+  if (a.kind === 'cruise') {
+    const L = LOOPS[a.loop], q = L.pts[a.i];
+    if (Math.hypot(q[0] - j.x, q[1] - j.z) < 30) a.i = (a.i + 1) % L.pts.length;
+    steerTo(j, q[0], q[1], a.speed);
+    return;
+  }
+  // police: chase (leading the target), ram from three stars, shoot from two; leave once the heat is off
+  const tv = P.vehicle, tx = tv ? tv.x : P.pos.x, tz = tv ? tv.z : P.pos.z, ty = tv ? tv.y + 1.2 : P.pos.y + 1.0;
+  const tvx = tv ? tv.vx : (P.vel ? P.vel.x : 0), tvz = tv ? tv.vz : (P.vel ? P.vel.z : 0), tsp = Math.hypot(tvx, tvz);
+  const d = Math.hypot(tx - j.x, tz - j.z);
+  if (!police || police.heat <= 0 || P.dead) { a.kind = 'leave'; }
+  if (a.kind === 'leave') { steerTo(j, j.x + (j.x - tx), j.z + (j.z - tz), 22); return; }
+  const lead = clamp(d / 30, 0, 1.2);
+  const ram = police.heat >= 3 && d < 35;
+  const want = ram ? tsp + 7 : d > 45 ? 30 : d > 16 ? Math.max(10, tsp + 3) : Math.max(4, tsp);
+  if (ram || d > 16) steerTo(j, tx + tvx * lead, tz + tvz * lead, want);
+  else steerTo(j, tx + Math.sin(j.heading + 1.2) * 14, tz + Math.cos(j.heading + 1.2) * 14, want);   // circle round
+  const los = d < 110 && G.world.statics.los(j.x, j.y + 1.6, j.z, tx, ty, tz, true);
+  if (los) police.spotted();
+  a.shootCd -= dt;
+  if (police.heat >= 2 && los && d < 50 && a.shootCd <= 0 && !ram) {
+    a.shootCd = rand(0.6, 1.2);
+    const side = Math.sign((tx - j.x) * Math.cos(j.heading) - (tz - j.z) * Math.sin(j.heading)) || 1;
+    const [mx, mz] = j.local(side * 0.45, 0.1);
+    _mz.set(mx, j.y + 1.55, mz);
+    // (riding alongside, the target hardly moves against them: aim by the speed between the two)
+    const rel = Math.hypot(tvx - j.vx, tvz - j.vz);
+    const acc = clamp(0.9 - d / 70 - rel / 35, 0.15, 0.8);
+    G.weapons.npcFire(j.rider, COP_GUN, _mz.x, _mz.y, _mz.z, tx, ty, tz, acc);
+  }
+}
+
+// the person on an NPC jet ski: astride, hands on the bars (the same pose and grip as the player's); shot or thrown
+// off by a crash they go over the side and under
+class Rider {
+  constructor(scene, j, cop) {
+    this.scene = scene; this.j = j; this.cop = cop; this.vehicle = j;
+    this.health = cop ? 120 : 80; this.dead = false; this.fall = 0;
+    this.pos = new THREE.Vector3(j.x, j.y, j.z);
+    this.human = cop ? new Humanoid(copPalette(), 1.0, { ...COP_VARIANT }) : new Humanoid(undefined, rand(0.95, 1.05));
+    scene.add(this.human.root);
+    this.wheel = { c: new THREE.Vector3(), a: new THREE.Vector3(), r: 0, turn: 0 };
+    this._e = new THREE.Euler(); this._v = new THREE.Vector3();
+  }
+  damage(amount, by = null) {
+    if (this.dead) return;
+    this.health -= amount;
+    const died = this.health <= 0;
+    if (by === G.player && G.police) G.police.crime(this.cop ? (died ? 'killcop' : 'hitcop') : (died ? 'kill' : 'assault'), this.j.x, this.j.z);
+    if (died) this.thrown();
+  }
+  // over the side: the jet ski runs on a little and stops, free for anyone to take
+  thrown() {
+    if (this.dead) return;
+    this.dead = true; this.fall = 0;
+    const j = this.j;
+    j.driver = null;
+    this.side = Math.random() < 0.5 ? -1 : 1;
+    this.from = this.pos.clone();
+    if (G.fx) G.fx.splash(j.x, j.surf ?? SEA_LEVEL, j.z, 0.9);
+  }
+  sync(dt) {
+    const j = this.j, h = this.human, r = h.root;
+    const c = G.camera ? G.camera.position : null;
+    if (this.dead) {
+      this.fall += dt;
+      const k = Math.min(1, this.fall / 0.7);
+      const [ox, oz] = [Math.cos(j.heading) * this.side * 1.4 * k, -Math.sin(j.heading) * this.side * 1.4 * k];
+      r.position.set(this.from.x + ox, this.from.y - k * 1.3 - Math.max(0, this.fall - 0.7) * 0.4, this.from.z + oz);
+      r.rotation.z = this.side * 1.3 * k;
+      r.visible = this.fall < 3.5;
+      return;
+    }
+    this._e.set(j.pitch + j.visPitch, j.heading, -j.visRoll, 'YXZ');
+    this._v.set(j.seat.x, j.seat.y - 0.5, j.seat.z).applyEuler(this._e);
+    this.pos.set(this._v.x + j.x, this._v.y + j.y - j.bounce, this._v.z + j.z);
+    r.position.copy(this.pos);
+    r.rotation.order = 'YXZ';
+    r.rotation.set(j.pitch + j.visPitch, j.heading, -j.visRoll);
+    r.visible = !c || (c.x - j.x) ** 2 + (c.z - j.z) ** 2 < 450 * 450;
+    if (!r.visible) return;
+    const w = this.wheel, rc = j.rim.c, st = j.seat;
+    w.c.set(rc[0] - st.x, rc[1] - (st.y - 0.5), rc[2] - st.z);
+    w.a.fromArray(j.rim.a); w.r = j.rim.r; w.turn = -(j.steer || 0) * 0.38;
+    h.animate(dt, { speed: 0, grounded: true, sit: true, steer: 0, wheel: w, straddle: true });
+  }
+  dispose() { this.scene.remove(this.human.root); }
 }

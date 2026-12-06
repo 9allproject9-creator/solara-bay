@@ -295,6 +295,7 @@ const _ray = new THREE.Vector3();
 const _dq = new THREE.Quaternion(), _de = new THREE.Euler();
 
 // ray vs vehicle OBB; returns t or -1
+const NO_LIST = [];
 export function rayVehicle(v, ox, oy, oz, dx, dy, dz, maxT) {
   const c = Math.cos(v.heading), s = Math.sin(v.heading);
   // world -> local (x lateral, z forward): rotate by -heading around Y
@@ -382,8 +383,8 @@ export class Weapons {
         if (t > 0 && t < best) { best = t; res = { kind: 'ground', obj: null, t, nx: 0, ny: 1, nz: 0 }; }
       }
     }
-    // vehicles
-    for (const v of G.vehicles) {
+    // vehicles (and the jet skis, which live in their own list)
+    for (const list of [G.vehicles, G.jetskis ? G.jetskis.list : NO_LIST]) for (const v of list) {
       if (v === ignoreVeh) continue;
       const ddx = v.x - ox, ddz = v.z - oz;
       const along = ddx * dx + ddz * dz;
@@ -420,6 +421,14 @@ export class Weapons {
       if (shooter === G.player) { G.hud && G.hud.hitmark(a.dead); }
     } else if (h.kind === 'vehicle') {
       const v = h.obj;
+      // a jet ski rider sits out in the open: a hit above the seat is a hit on them, not the hull
+      const rider = v.isBoat && h.y - v.y > 1.0 ? (v.driver === 'player' ? G.player : v.riderActor || null) : null;
+      if (rider && !rider.dead) {
+        rider.damage(dmg, shooter, dx, dz);
+        if (fx) fx.blood(h.x, h.y, h.z, dx, 0, dz, 1);
+        if (shooter === G.player) G.hud && G.hud.hitmark(rider.dead);
+        return;
+      }
       v.damage(dmg * 0.55);
       if (w && w.id === 'sniper') v.damage(120);
       if (fx) fx.impact(h.x, h.y, h.z, h.nx, h.ny, h.nz, 'car');
@@ -511,6 +520,16 @@ export class Weapons {
       v.av += (Math.random() - 0.5) * 4 * k;
       v.sleeping = false;
       if (v.ai && v.ai.onShot) v.ai.onShot(G.player);
+    }
+    // jet skis: wrecked by a close blast, thrown up and away by a farther one
+    if (G.jetskis) for (const j of G.jetskis.list) {
+      if (j === source || j.destroyed) continue;
+      const dx = j.x - x, dz = j.z - z, dy = j.y + 0.5 - y, d = Math.hypot(dx, dy, dz);
+      if (d > radius * 1.6) continue;
+      const k = 1 - d / (radius * 1.6), n = Math.hypot(dx, dz) || 1;
+      j.damage(k * 900 * power);
+      j.vx += (dx / n) * k * 12 * power; j.vz += (dz / n) * k * 12 * power;
+      j.vy = Math.max(j.vy, k * 7 * power); j.airborne = true; j.airTime = 0;
     }
     for (const a of G.chars) {
       if (a.vehicle) continue;

@@ -735,7 +735,16 @@ export class Harbor {
       mesh.castShadow = true; mesh.receiveShadow = true;
       mesh.computeBoundingSphere();
       this.scene.add(mesh);
-      for (const b of list) if (k < 3) this.statics.add({ kind: 'cyl', x: b.x, z: b.z, r: 2.2, minY: -3, maxY: 2.4 });
+      // solid hulls: a row of posts along each boat from bow to stern (one post at the middle let a jet ski cut
+      // straight through a yacht's bow and stern)
+      if (k < 3) for (const b of list) {
+        const hl = [6.5, 5.5, 4.0][k] * b.s, hw = [2.1, 1.8, 1.3][k] * b.s, ax = Math.cos(b.ry), az = -Math.sin(b.ry);
+        const n = Math.max(2, Math.round((hl - hw) * 2 / (hw * 1.1)) + 1);
+        for (let i = 0; i < n; i++) {
+          const u = -(hl - hw) + (2 * (hl - hw) * i) / (n - 1), r = hw * (1 - 0.35 * Math.max(0, u / hl) ** 2);
+          this.statics.add({ kind: 'cyl', x: b.x + ax * u, z: b.z + az * u, r, minY: -3, maxY: 2.4 });
+        }
+      }
     });
     // beach umbrellas: white poles + coloured canopies + towels
     if (this.umb.length) {

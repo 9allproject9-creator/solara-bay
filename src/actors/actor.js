@@ -5,6 +5,7 @@ import { G } from '../core/state.js';
 import { GRAVITY } from '../core/config.js';
 import { clamp, damp, dampAngle, wrapAngle } from '../core/math.js';
 import { groundHeight, SEA_LEVEL } from '../world/layout.js';
+import { swellHeight } from '../world/swell.js';
 import { BLOW } from './humanoid.js';
 import { endGrab, release } from '../combat/grapple.js';
 
@@ -240,9 +241,10 @@ export class Actor {
       this.vel.z += (dvz - this.vel.z) * k;
       const gy = Math.max(groundHeight(p.x, p.z, p.y), G.world.statics.floorAt(p.x, p.z, p.y));
       const water = gy < SEA_LEVEL - 1.25;
-      if (water && p.y < SEA_LEVEL - 1.2) {
+      const sw = water ? swellHeight(p.x, p.z, G.time, (G.atmos && G.atmos.w && G.atmos.w.wet) || 0) : 0;   // bobbing on the swell
+      if (water && p.y < SEA_LEVEL - 1.2 + sw) {
         this.swimming = true;
-        p.y = damp(p.y, SEA_LEVEL - 1.32, 6, dt);
+        p.y = damp(p.y, SEA_LEVEL - 1.32 + sw, 6, dt);
         this.vel.y = 0;
         this.grounded = true;
       } else {

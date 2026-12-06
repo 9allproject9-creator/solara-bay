@@ -39437,7 +39437,7 @@ function think(j, dt) {
   }
   const lead = clamp(d / 30, 0, 1.2);
   const ram = police.heat >= 3 && d < 35;
-  const want = ram ? tsp + 7 : d > 45 ? 30 : d > 16 ? Math.max(10, tsp + 3) : Math.max(4, tsp);
+  const want = ram ? tsp + 7 : d > 45 ? 30 : d > 16 ? Math.max(10, tsp + 6) : Math.max(4, tsp);
   if (ram || d > 16) steerTo(j, tx + tvx * lead, tz + tvz * lead, want);
   else steerTo(j, tx + Math.sin(j.heading + 1.2) * 14, tz + Math.cos(j.heading + 1.2) * 14, want);
   const los = d < 110 && G.world.statics.los(j.x, j.y + 1.6, j.z, tx, ty, tz, true);

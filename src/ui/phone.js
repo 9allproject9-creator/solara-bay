@@ -95,7 +95,7 @@ export class Phone {
       html = this.header(null) + `<div class="ph-body"><div class="ph-grid">${APPS.map(([id, name, ic, bg]) => `<button class="ph-app" data-page="${id}"><span class="ic" style="background:${bg}">${svg(ic)}</span>${name}</button>`).join('')}</div></div><div class="ph-hint">T 또는 Esc로 닫기</div>`;
     } else if (p === 'vehicles') {
       const items = Object.values(VTYPES).map((t) => `<button class="ph-item" data-act="spawn" data-v="${t.id}"><span>${t.name}<small>최고 ${Math.round(t.vmax * 3.6)} km/h · ${t.drive.toUpperCase()}</small></span><span>소환</span></button>`).join('');
-      html = this.header('차량 소환') + `<div class="ph-body"><div class="ph-list">${items}<button class="ph-item" data-act="spawn" data-v="heli"><span>스카이호퍼 헬기<small>Space 상승 · Shift 하강</small></span><span>소환</span></button></div></div>`;
+      html = this.header('차량 소환') + `<div class="ph-body"><div class="ph-list">${items}<button class="ph-item" data-act="spawn" data-v="heli"><span>스카이호퍼 헬기<small>Space 상승 · Shift 하강</small></span><span>소환</span></button><button class="ph-item" data-act="spawn" data-v="jetski"><span>웨이브러너 제트스키<small>가까운 바다로 배달 · Space 점프</small></span><span>소환</span></button></div></div>`;
     } else if (p === 'weapons') {
       html = this.header('무기 상점(무료)') + `<div class="ph-body"><div class="ph-list">
         <button class="ph-item" data-act="allweapons"><span>모든 무기 받기<small>권총부터 로켓 발사기까지</small></span><span>받기</span></button>
@@ -233,7 +233,7 @@ export class Phone {
       case 'money': P.addMoney(100000); break;
       case 'wanted5': G.cheats.noWanted = false; G.police.setHeat(5); break;
       case 'wanted0': G.police.clear(true); break;
-      case 'repair': if (P.vehicle && !P.vehicle.isHeli) { const v = P.vehicle; v.health = v.maxHealth; v.burning = 0; if (v.repairBody) v.repairBody(); hud.toast('차량을 <b>수리</b>했습니다.'); } else hud.toast('차에 탄 상태에서 사용하세요.'); break;
+      case 'repair': if (P.vehicle && !P.vehicle.isHeli && !P.vehicle.isBoat) { const v = P.vehicle; v.health = v.maxHealth; v.burning = 0; if (v.repairBody) v.repairBody(); hud.toast('차량을 <b>수리</b>했습니다.'); } else hud.toast('차에 탄 상태에서 사용하세요.'); break;
       case 'boom': {
         const px = P.pos.x, pz = P.pos.z;
         for (const v of G.vehicles) if (v !== P.vehicle && Math.hypot(v.x - px, v.z - pz) < 60 && !v.destroyed) v.explode();
@@ -257,6 +257,12 @@ export class Phone {
 
   spawnVehicle(id) {
     const P = G.player;
+    if (id === 'jetski') {
+      const px = P.vehicle ? P.vehicle.x : P.pos.x, pz = P.vehicle ? P.vehicle.z : P.pos.z;
+      const j = G.jetskis && G.jetskis.spawnNear(px, pz);
+      G.hud.toast(j ? '<b>제트스키</b>를 가까운 물가에 띄웠어요. 미니맵의 하늘색 점 · <span class="kc">F</span>로 탑승' : '근처에 제트스키를 띄울 만한 바다가 없어요. 해변이나 부두로 가서 다시 불러 보세요.');
+      return;
+    }
     const fx = -Math.sin(G.cam.yaw), fz = -Math.cos(G.cam.yaw);
     let x = P.pos.x + fx * 7, z = P.pos.z + fz * 7;
     if (P.vehicle) { const v = P.vehicle; x = v.x + fx * 10; z = v.z + fz * 10; }

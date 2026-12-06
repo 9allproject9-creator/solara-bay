@@ -277,7 +277,8 @@ export class HUD {
     if (!v && P.state === 'foot' && !G.uiOpen) {
       const e = P.findEnterable();
       if (e) prompt = `<span class="kc">F</span> ${e.driver && e.driver !== 'player' ? '차량 빼앗기' : '탑승'} · ${e.spec.name}`;
-    } else if (v && v.isHeli) prompt = '<span class="kc">Space</span> 상승 · <span class="kc">Shift</span> 하강 · <span class="kc">W</span><span class="kc">S</span> 전후 · <span class="kc">A</span><span class="kc">D</span> 회전';
+    } else if (v && v.isBoat) prompt = '<span class="kc">W</span> 가속 · <span class="kc">S</span> 후진 · <span class="kc">A</span><span class="kc">D</span> 회전 · <span class="kc">Shift</span> 부스트 · <span class="kc">Space</span> 점프';
+    else if (v && v.isHeli) prompt = '<span class="kc">Space</span> 상승 · <span class="kc">Shift</span> 하강 · <span class="kc">W</span><span class="kc">S</span> 전후 · <span class="kc">A</span><span class="kc">D</span> 회전';
     if (P.seatPrompt && !v && P.state === 'foot' && !G.uiOpen) prompt = prompt ? prompt + ' &nbsp; ' + P.seatPrompt : P.seatPrompt;
     if (this.missionPrompt) prompt = this.missionPrompt;
     if (this.actionPrompt && !v) prompt = this.actionPrompt;
@@ -368,6 +369,7 @@ export class HUD {
     const flash = Math.floor(G.time * 5) % 2;
     for (const veh of G.vehicles) if (veh.ai && veh.ai.mode === 'police') blip(veh.x, veh.z, flash ? '#ff3448' : '#3d7dff', 4 * s, 'dot', true);
     if (G.police) for (const c of G.police.cops) blip(c.pos.x, c.pos.z, flash ? '#ff3448' : '#3d7dff', 3 * s, 'dot', false);
+    if (G.jetskis) for (const j of G.jetskis.list) if (j.driver !== 'player' && !j.destroyed) blip(j.x, j.z, '#5ee6ff', 3.2 * s, 'dot', false);
     if (G.helis) for (const h of G.helis.list) if (h.police) blip(h.x, h.z, flash ? '#ff3448' : '#3d7dff', 5 * s, 'square', true);
     const tgt = this.objective || this.waypoint;
     if (tgt) blip(tgt.x, tgt.z, tgt.color || '#c792ff', 6 * s, 'dot', true);

@@ -1324,6 +1324,15 @@ export class Humanoid {
       spineX = lerp(spineX, -0.2, w); headX = lerp(headX, 0.12, w);
       hipY = lerp(hipY, 0.5, w); hipYr = lerp(hipYr, 0, w); hipZ = lerp(hipZ, 0, w);
     }
+    // ---- astride a jet ski: knees out round the seat, feet back on the footwells, leaning in over the bars ----
+    if (s.sitW > 0.01 && Pm.straddle) {
+      const w = s.sitW;
+      thL = lerp(thL, -1.25, w); thR = lerp(thR, -1.22, w);
+      knL = lerp(knL, 1.95, w); knR = lerp(knR, 1.9, w);
+      ftL = lerp(ftL, -0.25, w); ftR = lerp(ftR, -0.25, w);
+      thLz = lerp(thLz, 0.3, w); thRz = lerp(thRz, -0.3, w);
+      spineX = lerp(spineX, 0.22, w); headX = lerp(headX, 0.06, w);
+    }
     // ---- sitting on a bench / passenger seat: hands rest on the thighs ----
     if (s.sitW > 0.01 && Pm.bench) {
       const w = s.sitW;

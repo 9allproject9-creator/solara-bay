@@ -506,7 +506,7 @@ button:focus-visible, .chip:focus-visible { outline: 2px solid var(--sun-2); out
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
 // src/main.js
-import * as THREE51 from "three";
+import * as THREE52 from "three";
 
 // src/engine/shaderlib.js
 import * as THREE2 from "three";
@@ -9776,6 +9776,19 @@ var Humanoid = class {
       hipY = lerp(hipY, 0.5, w);
       hipYr = lerp(hipYr, 0, w);
       hipZ = lerp(hipZ, 0, w);
+    }
+    if (s.sitW > 0.01 && Pm.straddle) {
+      const w = s.sitW;
+      thL = lerp(thL, -1.25, w);
+      thR = lerp(thR, -1.22, w);
+      knL = lerp(knL, 1.95, w);
+      knR = lerp(knR, 1.9, w);
+      ftL = lerp(ftL, -0.25, w);
+      ftR = lerp(ftR, -0.25, w);
+      thLz = lerp(thLz, 0.3, w);
+      thRz = lerp(thRz, -0.3, w);
+      spineX = lerp(spineX, 0.22, w);
+      headX = lerp(headX, 0.06, w);
     }
     if (s.sitW > 0.01 && Pm.bench) {
       const w = s.sitW;
@@ -30584,6 +30597,7 @@ var Highway = class {
     if (P3.state === "dead" || P3.state === "busted") return "지금은 이동할 수 없어요.";
     if (P3.state !== "foot" && P3.state !== "drive" && P3.state !== "sit" && P3.state !== "bus") return "타고 내리는 중에는 이동할 수 없어요.";
     if (P3.vehicle && P3.vehicle.isHeli) return "헬기는 하이웨이에 가져갈 수 없어요. 내려서 다시 시도하세요.";
+    if (P3.vehicle && P3.vehicle.isBoat) return "제트스키는 하이웨이에 가져갈 수 없어요. 내려서 다시 시도하세요.";
     if (P3.vehicle && P3.vehicle.spec.tank) return "전차는 하이웨이에 올라갈 수 없어요.";
     return null;
   }
@@ -31949,7 +31963,7 @@ var CameraRig = class {
         this.cockpit = true;
       } else if (this.mode === 2 && veh.seat && !veh.isHeli && !s.tank) {
         const st = fromSeat ? veh.seats[R2.si] : veh.seat;
-        pos.copy(p.carPoint(veh, st.x, st.y + 0.64, st.z - 0.1));
+        pos.copy(veh.isBoat ? p.carPoint(veh, st.x, st.y + 0.66, st.z + 0.24) : p.carPoint(veh, st.x, st.y + 0.64, st.z - 0.1));
         this.exitK = p.state === "exit" ? Math.min(1, (this.exitK || 0) + dt * 4) : 0;
         if (this.exitK > 0) pos.lerp(p.eyePos(_eye), this.exitK * this.exitK * (3 - 2 * this.exitK));
         this.lookYaw = I.mouseMovedRecently ? clamp(wrapAngle(this.yaw + Math.PI - veh.heading), -2.3, 2.3) : damp(this.lookYaw, 0, 3, dt);
@@ -38356,8 +38370,663 @@ var Helis = class {
   }
 };
 
-// src/fx/fx.js
+// src/vehicles/jetski.js
 import * as THREE41 from "three";
+import { mergeVertices, mergeGeometries as mergeGeometries10 } from "three/addons/utils/BufferGeometryUtils.js";
+var HULL_L = 3.3;
+var HULL_W = 1.18;
+var DECK2 = 0.64;
+var SEAT_TOP = 1.05;
+var PAINTS2 = [["#14d6c8", "#f4f6f8"], ["#ff3d8b", "#f4f6f8"], ["#ffd21a", "#16181c"], ["#ff6a1f", "#f4f6f8"], ["#6be03a", "#16181c"], ["#2f7bff", "#f4f6f8"]];
+function hullOutline() {
+  const L4 = HULL_L, W3 = HULL_W, s = new THREE41.Shape();
+  const zs = -L4 * 0.47, zb = L4 * 0.53;
+  s.moveTo(-W3 * 0.4, zs);
+  s.lineTo(W3 * 0.4, zs);
+  s.quadraticCurveTo(W3 * 0.5, zs + 0.05, W3 * 0.5, zs + 0.5);
+  s.quadraticCurveTo(W3 * 0.52, 0.45, W3 * 0.3, zb - 0.55);
+  s.quadraticCurveTo(W3 * 0.12, zb - 0.08, 0, zb);
+  s.quadraticCurveTo(-W3 * 0.12, zb - 0.08, -W3 * 0.3, zb - 0.55);
+  s.quadraticCurveTo(-W3 * 0.52, 0.45, -W3 * 0.5, zs + 0.5);
+  s.quadraticCurveTo(-W3 * 0.5, zs + 0.05, -W3 * 0.4, zs);
+  return s;
+}
+var BEV = 0.11;
+var BEV_S = 0.08;
+var Z_BOW = HULL_L * 0.53;
+var bowT = (z) => clamp((z - 0.2) / (Z_BOW - 0.2), 0, 1);
+function hullGeometry() {
+  const g0 = new THREE41.ExtrudeGeometry(hullOutline(), { depth: DECK2 - 2 * BEV, bevelEnabled: true, bevelThickness: BEV, bevelSize: BEV_S, bevelSegments: 3, curveSegments: 14, steps: 1 });
+  g0.rotateX(Math.PI / 2);
+  g0.translate(0, DECK2 - BEV, 0);
+  g0.deleteAttribute("normal");
+  g0.deleteAttribute("uv");
+  const g = mergeVertices(g0, 1e-4);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i), tb = bowT(z);
+    let y = p.getY(i);
+    if (y < DECK2 * 0.5) y += 0.42 * tb * tb + Math.abs(x) * 0.34;
+    else y -= 0.1 * tb * tb;
+    p.setY(i, y);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+function hullMat(paint2, trimC) {
+  const m = new THREE41.MeshPhysicalMaterial({ color: paint2, metalness: 0.15, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08 });
+  const uTrim = { value: new THREE41.Color(trimC) };
+  m.userData.uTrim = uTrim;
+  return atmoMat(m, "jetHull", (sh) => {
+    sh.uniforms.uTrim = uTrim;
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying float vLY;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvLY = position.y;");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vLY;\nuniform vec3 uTrim;").replace("#include <color_fragment>", `#include <color_fragment>
+        diffuseColor.rgb = mix(uTrim, diffuseColor.rgb, smoothstep(0.296, 0.304, vLY));
+        diffuseColor.rgb *= 1.0 - 0.8 * (smoothstep(0.315, 0.322, vLY) - smoothstep(0.345, 0.352, vLY));`);
+  });
+}
+function railGeometry() {
+  const pts = hullOutline().getSpacedPoints(96), n = pts.length - 1, out = [];
+  for (let i = 0; i < n; i++) {
+    const a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n], p = pts[i];
+    let tx = b.x - a.x, ty = b.y - a.y;
+    const tl = Math.hypot(tx, ty) || 1;
+    tx /= tl;
+    ty /= tl;
+    const ox = p.x + ty * (BEV_S + 0.012), oz = p.y - tx * (BEV_S + 0.012), tb = bowT(oz);
+    out.push(new THREE41.Vector3(ox, DECK2 - BEV - 0.1 * tb * tb, oz));
+  }
+  return new THREE41.TubeGeometry(new THREE41.CatmullRomCurve3(out, true), 160, 0.034, 6, true);
+}
+function foamTexture() {
+  const W3 = 128, H2 = 256, c = document.createElement("canvas");
+  c.width = W3;
+  c.height = H2;
+  const g = c.getContext("2d"), img = g.createImageData(W3, H2);
+  const hsh = (x, y) => {
+    const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  };
+  const vn = (x, y) => {
+    const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    const w = (a, b) => hsh((a % 16 + 16) % 16, (b % 32 + 32) % 32);
+    return lerp(lerp(w(ix, iy), w(ix + 1, iy), ux), lerp(w(ix, iy + 1), w(ix + 1, iy + 1), ux), uy);
+  };
+  for (let y = 0; y < H2; y++) for (let x = 0; x < W3; x++) {
+    const u = x / W3, v = y / H2;
+    const edge = Math.exp(-(((u - 0.1) / 0.07) ** 2)) + Math.exp(-(((u - 0.9) / 0.07) ** 2));
+    const mid = 0.55 * Math.exp(-(((u - 0.5) / 0.22) ** 2));
+    const n = vn(u * 16, v * 32) * 0.6 + vn(u * 32 + 5, v * 64) * 0.4;
+    const fade = smoothstep(0, 0.06, u) * smoothstep(1, 0.94, u);
+    const a = clamp((edge * 0.9 + mid) * smoothstep(0.28, 0.75, n) * 1.5, 0, 1) * fade;
+    const o = (y * W3 + x) * 4;
+    img.data[o] = 255;
+    img.data[o + 1] = 255;
+    img.data[o + 2] = 255;
+    img.data[o + 3] = Math.round(a * 255);
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE41.CanvasTexture(c);
+  t.wrapS = THREE41.ClampToEdgeWrapping;
+  t.wrapT = THREE41.RepeatWrapping;
+  t.colorSpace = THREE41.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+function jetskiMesh(paint2, trimC) {
+  const g = new THREE41.Group();
+  const body = hullMat(paint2, trimC);
+  const paintM = atmoMat(new THREE41.MeshPhysicalMaterial({ color: paint2, metalness: 0.15, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08 }));
+  const trim = atmoMat(new THREE41.MeshPhysicalMaterial({ color: trimC, metalness: 0.1, roughness: 0.4, clearcoat: 0.8, clearcoatRoughness: 0.15 }));
+  const black = atmoMat(new THREE41.MeshStandardMaterial({ color: 1381914, roughness: 0.55, metalness: 0.2 }));
+  const seatM = atmoMat(new THREE41.MeshStandardMaterial({ color: 1908516, roughness: 0.75, metalness: 0 }));
+  const matM = atmoMat(new THREE41.MeshStandardMaterial({ color: 2829875, roughness: 0.95, metalness: 0 }));
+  const chrome = atmoMat(new THREE41.MeshStandardMaterial({ color: 14212579, roughness: 0.18, metalness: 1 }));
+  const glass = atmoMat(new THREE41.MeshPhysicalMaterial({ color: 793124, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.72, clearcoat: 1, side: THREE41.DoubleSide }));
+  const hull = new THREE41.Mesh(hullGeometry(), body);
+  const rail = new THREE41.Mesh(railGeometry(), black);
+  const mats2 = new THREE41.Mesh(new THREE41.BoxGeometry(HULL_W * 0.86, 0.02, 1.45), matM);
+  mats2.position.set(0, DECK2 + 4e-3, -0.4);
+  const seat2 = new THREE41.Mesh(new THREE41.CapsuleGeometry(0.17, 1, 6, 14).rotateX(Math.PI / 2).scale(1.3, 1, 1), seatM);
+  seat2.position.set(0, SEAT_TOP - 0.17, -0.56);
+  const ph = SEAT_TOP - DECK2 - 0.15;
+  const pedestal = new THREE41.Mesh(new THREE41.BoxGeometry(0.4, ph, 1.25).translate(0, ph / 2, 0), paintM);
+  pedestal.position.set(0, DECK2, -0.5);
+  const cowl = new THREE41.Mesh(new THREE41.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5).scale(0.46, 0.34, 0.8), paintM);
+  cowl.position.set(0, DECK2 - 0.08, 0.5);
+  const nose = new THREE41.Mesh(new THREE41.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5).scale(0.2, 0.12, 0.36), trim);
+  nose.position.set(0, DECK2 - 0.05, 1.2);
+  const screen2 = new THREE41.Mesh(new THREE41.SphereGeometry(0.42, 18, 8, Math.PI / 2 - 0.85, 1.7, 0.42, 0.62), glass);
+  screen2.position.set(0, DECK2 - 0.02, 0.36);
+  const bars = new THREE41.Group();
+  bars.position.set(0, DECK2 + 0.5, 0.2);
+  bars.rotation.x = -0.33;
+  const barsTilt = new THREE41.Group();
+  const post = new THREE41.Mesh(new THREE41.CylinderGeometry(0.035, 0.05, 0.42, 8).translate(0, -0.21, 0), black);
+  const bar = new THREE41.Mesh(new THREE41.CylinderGeometry(0.018, 0.018, 0.62, 8).rotateZ(Math.PI / 2), chrome);
+  const grips = new THREE41.Mesh(new THREE41.CylinderGeometry(0.027, 0.027, 0.13, 8).rotateZ(Math.PI / 2).translate(0.3, 0, 0), black);
+  const grips2 = grips.clone();
+  grips2.position.x = -0.6;
+  const pad = new THREE41.Mesh(new THREE41.BoxGeometry(0.2, 0.06, 0.08), black);
+  barsTilt.add(post, bar, grips, grips2, pad);
+  bars.add(barsTilt);
+  const nozzle = new THREE41.Mesh(new THREE41.CylinderGeometry(0.09, 0.12, 0.3, 12).rotateX(Math.PI / 2), black);
+  nozzle.position.set(0, 0.22, -HULL_L * 0.47 - 0.1);
+  const handle = new THREE41.Mesh(new THREE41.TorusGeometry(0.12, 0.018, 6, 12, Math.PI).rotateY(Math.PI / 2), chrome);
+  handle.position.set(0, DECK2, -HULL_L * 0.47 + 0.16);
+  const bake = (parts, m) => {
+    const geos = parts.map((p) => {
+      p.updateMatrix();
+      const q = p.geometry.index ? p.geometry : p.geometry;
+      return q.clone().applyMatrix4(p.matrix);
+    });
+    return new THREE41.Mesh(geos.length > 1 ? mergeGeometries10(geos, false) : geos[0], m);
+  };
+  const shell3 = bake([pedestal, cowl], paintM);
+  const blackS = bake([rail, nozzle], black);
+  const barsB = bake([post, grips, grips2, pad], black), barsC = bake([bar], chrome);
+  barsTilt.clear();
+  barsTilt.add(barsB, barsC);
+  for (const m of [hull, shell3, seat2, blackS]) {
+    m.castShadow = true;
+    m.receiveShadow = true;
+  }
+  const detail = new THREE41.Group();
+  detail.add(mats2, nose, screen2, bars, handle);
+  g.add(hull, shell3, seat2, blackS, detail);
+  g.userData.bars = barsTilt;
+  g.userData.detail = detail;
+  g.userData.paint = [body, paintM, trim];
+  return g;
+}
+var _probe = { x: 0, z: 0 };
+var JetSki = class {
+  constructor(scene, x, z, heading = 0, colors = null) {
+    this.isBoat = true;
+    this.scene = scene;
+    const [paint2, trimC] = colors || PAINTS2[Math.floor(Math.random() * PAINTS2.length)];
+    this.mesh = jetskiMesh(paint2, trimC);
+    if (G.probe) for (const m of this.mesh.userData.paint) G.probe.use(m, 0.8);
+    scene.add(this.mesh);
+    this.x = x;
+    this.z = z;
+    this.y = SEA_LEVEL - 0.22;
+    this.vx = 0;
+    this.vy = 0;
+    this.vz = 0;
+    this.heading = heading;
+    this.yawRate = 0;
+    this.pitch = 0;
+    this.visPitch = 0;
+    this.visRoll = 0;
+    this.bounce = 0;
+    this.speed = 0;
+    this.rpm = 900;
+    this.gear = 1;
+    this.slip = 0;
+    this.health = 600;
+    this.maxHealth = 600;
+    this.destroyed = false;
+    this.sinking = 0;
+    this.airborne = false;
+    this.airTime = 0;
+    this.beached = false;
+    this.driver = null;
+    this.ai = null;
+    this.inThrottle = 0;
+    this.inBrake = 0;
+    this.inSteer = 0;
+    this.inHandbrake = false;
+    this.inBoost = false;
+    this.halfW = HULL_W / 2;
+    this.halfL = HULL_L / 2;
+    this.type = "jetski";
+    this.spec = { name: "웨이브러너 제트스키", vmax: 30, roofY: 1.75, beltF: 1.2, L: HULL_L, W: HULL_W };
+    this.seat = { x: 0, y: SEAT_TOP, z: -0.15 };
+    this.rim = { c: [0, DECK2 + 0.5, 0.2], a: [0, -0.946, 0.324], r: 0.3 };
+    this.steer = 0;
+    this.wakeLast = null;
+    this.hopCd = 0;
+    this.sprayAcc = 0;
+    this.sync();
+  }
+  local(lx, lz) {
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    return [this.x + fz * lx + fx * lz, this.z - fx * lx + fz * lz];
+  }
+  get forwardSpeed() {
+    return this.vx * Math.sin(this.heading) + this.vz * Math.cos(this.heading);
+  }
+  // the sea's swell under (x, z): small, but enough to rock it at rest and kick it at speed
+  swell(x, z, t) {
+    const st = 1 + (G.atmos && G.atmos.w && G.atmos.w.rain || 0) * 0.9;
+    const a = 0.8 * x + 0.6 * z, b = -0.29 * x + 0.96 * z;
+    return (Math.sin(a * 0.18 - t * 0.9) * 0.07 + Math.sin(b * 0.33 - t * 1.3) * 0.04 + Math.sin((x - z) * 0.61 - t * 1.9) * 0.015) * st;
+  }
+  damage(a) {
+    if (this.destroyed) return;
+    if (this.driver === "player" && G.cheats && G.cheats.god) a *= 0.1;
+    this.health -= a;
+    if (this.health <= 0) this.explode();
+  }
+  explode() {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    if (G.weapons) G.weapons.explosion(this.x, this.y + 0.8, this.z, 6, 0.8, null);
+    for (const m of this.mesh.userData.paint) {
+      m.color.setRGB(0.05, 0.045, 0.04);
+      if (m.userData.uTrim) m.userData.uTrim.value.setRGB(0.04, 0.035, 0.03);
+    }
+    if (this.driver === "player") {
+      G.player.exitVehicle(true);
+      G.player.damage(60);
+    }
+  }
+  update(dt, wake) {
+    const ridden = this.driver === "player" && !this.destroyed;
+    let thr = 0, brk = 0, steer = 0, boost = false, hop = false;
+    if (ridden && !G.uiOpen) {
+      thr = this.inThrottle;
+      brk = this.inBrake;
+      steer = -this.inSteer;
+      boost = this.inBoost;
+      hop = this.inHandbrake;
+    }
+    const t = G.time;
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    const lx = fz, lz = -fx;
+    let vf = this.vx * fx + this.vz * fz, vl = this.vx * lx + this.vz * lz;
+    const gy = groundHeight(this.x, this.z, this.y + 0.6);
+    const depth = SEA_LEVEL - gy;
+    const onWater = depth > 0.32;
+    this.beached = !onWater;
+    const surf = SEA_LEVEL + this.swell(this.x, this.z, t);
+    const planing = smoothstep(7, 17, Math.abs(vf));
+    const draft = lerp(0.24, 0.1, planing);
+    const floatY = surf - draft;
+    const wet = this.airborne ? 0 : onWater ? 1 : depth > -0.08 ? 0.35 : 0;
+    const acc = (boost ? 17.5 : 13) * thr;
+    const rev = brk * (vf > 0.8 ? 10 : 5.5);
+    vf += (acc - rev) * wet * dt;
+    if (vf < -5) vf = -5;
+    const drag = 0.016 * vf * Math.abs(vf) + 0.12 * vf + (thr === 0 ? 0.5 * Math.sign(vf) * Math.min(1, Math.abs(vf)) : 0);
+    vf -= drag * dt * (this.airborne ? 0.15 : 1);
+    vl *= Math.exp(-dt * (this.airborne ? 0.2 : lerp(3.6, 2.4, planing)));
+    if (!onWater && !this.airborne) {
+      const k = Math.exp(-dt * (depth > 0 ? 2.5 : 6));
+      vf *= k;
+      vl *= k;
+    }
+    const auth = clamp(0.2 + Math.abs(vf) / 8, 0, 1) * (0.55 + 0.45 * Math.max(thr, brk)) * (this.airborne ? 0.25 : 1) * (onWater ? 1 : 0.2);
+    const yawT = steer * 1.9 * auth / (1 + Math.abs(vf) / 38) * (vf < -0.5 ? -1 : 1);
+    this.yawRate = damp(this.yawRate, yawT, 5.5, dt);
+    this.steer = damp(this.steer, steer, 10, dt);
+    this.vx = fx * vf + lx * vl;
+    this.vz = fz * vf + lz * vl;
+    this.heading += this.yawRate * dt;
+    this.hopCd -= dt;
+    if (hop && !this.airborne && onWater && this.hopCd <= 0 && Math.abs(vf) > 4) {
+      this.vy = 4.2 + Math.abs(vf) * 0.07;
+      this.airborne = true;
+      this.airTime = 0;
+      this.hopCd = 0.9;
+      if (G.fx) G.fx.splash(this.x, SEA_LEVEL, this.z, 0.8);
+    }
+    const floor = Math.max(floatY, gy);
+    if (this.airborne) {
+      this.vy -= 9.8 * dt;
+      this.y += this.vy * dt;
+      this.airTime += dt;
+      if (this.y <= floor && this.vy < 0) {
+        const hit = -this.vy;
+        this.airborne = false;
+        this.y = floor;
+        this.vy *= -0.15;
+        if (hit > 3.5) {
+          if (G.fx && onWater) G.fx.splash(this.x, SEA_LEVEL, this.z, clamp(hit / 6, 0.6, 1.6));
+          if (G.audio && onWater) G.audio.splash(this.x, this.z);
+          if (ridden && G.cam) G.cam.shake(clamp(hit / 14, 0.1, 0.45));
+        }
+      }
+    } else {
+      this.vy += ((floor - this.y) * 55 - this.vy * 10) * dt;
+      this.y += this.vy * dt;
+      if (this.vy > 2.6 && planing > 0.6) {
+        this.airborne = true;
+        this.airTime = 0;
+      }
+      if (this.y < gy) {
+        this.y = gy;
+        this.vy = Math.max(0, this.vy);
+      }
+    }
+    const ox = this.x, oz = this.z, pvx = this.vx, pvz = this.vz;
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
+    let impact = 0;
+    for (const lz2 of [HULL_L * 0.48, -HULL_L * 0.4]) {
+      const [px, pz] = this.local(0, lz2);
+      const g2 = groundHeight(px, pz, this.y + 0.6);
+      if (g2 > this.y + 0.42 && g2 > SEA_LEVEL - 0.05) {
+        const into = Math.max(0, lz2 > 0 ? this.forwardSpeed : -this.forwardSpeed);
+        impact = Math.max(impact, into);
+        this.x = ox;
+        this.z = oz;
+        this.vx *= -0.25;
+        this.vz *= -0.25;
+        break;
+      }
+    }
+    if (G.world && G.world.statics) {
+      for (const lz2 of [0.9, -0.8]) {
+        const [px, pz] = this.local(0, lz2);
+        _probe.x = px;
+        _probe.z = pz;
+        if (G.world.statics.resolveCircle(_probe, this.y, 1.1, 0.62)) {
+          const dx = _probe.x - px, dz = _probe.z - pz, dl = Math.hypot(dx, dz) || 1;
+          const vn = (this.vx * dx + this.vz * dz) / dl;
+          if (vn < 0) {
+            impact = Math.max(impact, -vn);
+            this.vx -= dx / dl * vn * 1.3;
+            this.vz -= dz / dl * vn * 1.3;
+          }
+          this.x += dx;
+          this.z += dz;
+        }
+      }
+    }
+    if (impact > 6 && !this.destroyed) {
+      this.damage((impact - 6) * 22);
+      if (G.cam && ridden) G.cam.shake(clamp(impact / 25, 0.2, 0.7));
+      if (G.audio) G.audio.impact(clamp(impact / 20, 0.2, 1), this.x, this.y + 0.5, this.z, "car");
+      if (ridden && impact > 15 && !this.destroyed) {
+        const nvx = this.vx, nvz = this.vz;
+        this.vx = pvx;
+        this.vz = pvz;
+        this.speed = Math.hypot(pvx, pvz);
+        G.player.exitVehicle();
+        this.vx = nvx * 0.3;
+        this.vz = nvz * 0.3;
+      }
+    }
+    this.speed = Math.hypot(this.vx, this.vz);
+    const e = 0.9, s0 = this.swell(this.x + fx * e, this.z + fz * e, t) - this.swell(this.x - fx * e, this.z - fz * e, t);
+    const s1 = this.swell(this.x + lx * e * 0.5, this.z + lz * e * 0.5, t) - this.swell(this.x - lx * e * 0.5, this.z - lz * e * 0.5, t);
+    let pT = -0.07 * planing - 0.05 * thr * (1 - planing) + 0.06 * brk * smoothstep(1, 6, vf) - s0 * 0.5 / e;
+    if (this.airborne) pT = clamp(-this.vy * 0.045, -0.3, 0.35);
+    this.visPitch = damp(this.visPitch, pT, this.airborne ? 2.5 : 6, dt);
+    const rT = clamp(this.yawRate * Math.abs(vf) * 0.028, -0.5, 0.5) + s1 * 0.4;
+    this.visRoll = damp(this.visRoll, rT, 4.5, dt);
+    const rpmT = 900 + thr * 3200 + Math.abs(vf) * 130 + (this.airborne && thr > 0 ? 1500 : 0) + (!onWater && thr > 0 ? 1200 : 0);
+    this.rpm = damp(this.rpm, Math.min(7600, rpmT), 4, dt);
+    this.gear = vf < -0.4 ? -1 : 1;
+    this.sync();
+    if (!onWater || this.destroyed) {
+      this.wakeLast = null;
+      return;
+    }
+    if (G.fx && !this.airborne) this.spray(dt, vf, thr, fx, fz, lx, lz);
+    if (wake) {
+      const [sx, sz] = this.local(0, -HULL_L * 0.45);
+      const st = clamp(Math.abs(vf) / 16, 0.3, 1);
+      if (Math.abs(vf) > 2.2 && !this.airborne) {
+        const L4 = this.wakeLast;
+        if (!L4) this.wakeLast = { x: sx, z: sz, t: G.time, s: 0 };
+        else if (Math.hypot(sx - L4.x, sz - L4.z) > 1.3) {
+          wake.add(L4.x, L4.z, L4.t, L4.s, sx, sz, G.time, st);
+          L4.x = sx;
+          L4.z = sz;
+          L4.t = G.time;
+          L4.s = st;
+        }
+      } else this.wakeLast = null;
+    }
+  }
+  spray(dt, vf, thr, fx, fz, lx, lz) {
+    const P3 = G.fx.alphaP, m = G.fx.mult, sp = Math.abs(vf);
+    const nt = G.atmos ? G.atmos.night : 0, L4 = lerp(1, 0.4, nt);
+    const n = (thr * (this.inBoost ? 120 : 80) + sp * 2) * dt * m;
+    this.sprayAcc += n;
+    const [nx, nz] = this.local(0, -HULL_L * 0.5);
+    while (this.sprayAcc >= 1) {
+      this.sprayAcc -= 1;
+      const back = sp * rand(0.2, 0.45) + 1.5, up = rand(2.5, 6) * (0.5 + 0.5 * thr), side = rand(-1.1, 1.1);
+      const drop = Math.random() < 0.35;
+      P3.emit(
+        nx + rand(-0.15, 0.15),
+        SEA_LEVEL + 0.15,
+        nz + rand(-0.15, 0.15),
+        this.vx - fx * back + lx * side,
+        up,
+        this.vz - fz * back + lz * side,
+        rand(0.45, 0.85),
+        drop ? 0.09 : 0.14,
+        drop ? 0.06 : rand(0.55, 1),
+        0.9 * L4,
+        0.94 * L4,
+        0.98 * L4,
+        drop ? 0.9 : 0.55,
+        0,
+        0.7,
+        9.5,
+        drop ? 2 : 0,
+        drop ? 1.6 : 1
+      );
+    }
+    if (sp > 6 && Math.random() < dt * sp * 1.6 * m) {
+      const [bx, bz] = this.local(0, HULL_L * 0.2);
+      for (const s of [-1, 1]) {
+        const out = rand(2, 3.5) * s;
+        P3.emit(
+          bx + lx * s * 0.55,
+          SEA_LEVEL + 0.1,
+          bz + lz * s * 0.55,
+          this.vx * 0.55 + lx * out,
+          rand(1.2, 2.6),
+          this.vz * 0.55 + lz * out,
+          rand(0.35, 0.6),
+          0.14,
+          rand(0.5, 0.8),
+          0.88 * L4,
+          0.92 * L4,
+          0.96 * L4,
+          0.5,
+          0,
+          1.2,
+          9,
+          0
+        );
+      }
+    }
+  }
+  sync() {
+    const m = this.mesh;
+    const c = G.camera ? G.camera.position : null;
+    if (c) {
+      const d2 = (c.x - this.x) ** 2 + (c.z - this.z) ** 2;
+      m.visible = d2 < 1100 * 1100;
+      m.userData.detail.visible = d2 < 80 * 80;
+    }
+    m.position.set(this.x, this.y, this.z);
+    m.rotation.order = "YXZ";
+    m.rotation.set(this.pitch + this.visPitch, this.heading, -this.visRoll);
+    m.userData.bars.rotation.y = this.steer * 0.38;
+  }
+  dispose() {
+    this.scene.remove(this.mesh);
+    this.removed = true;
+  }
+};
+var WAKE_N = 360;
+var WAKE_LIFE = 9;
+var Wake = class {
+  constructor(scene) {
+    this.seg = new Float32Array(WAKE_N * 9);
+    this.i = 0;
+    this.vAcc = 0;
+    const g = new THREE41.BufferGeometry();
+    this.pos = new Float32Array(WAKE_N * 4 * 3);
+    this.col = new Float32Array(WAKE_N * 4 * 4);
+    this.uv = new Float32Array(WAKE_N * 4 * 2);
+    const nrm = new Float32Array(WAKE_N * 4 * 3), idx = [];
+    for (let k = 0; k < WAKE_N; k++) {
+      for (let j = 0; j < 4; j++) nrm[(k * 4 + j) * 3 + 1] = 1;
+      const b = k * 4;
+      idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+    }
+    g.setAttribute("position", new THREE41.BufferAttribute(this.pos, 3).setUsage(THREE41.DynamicDrawUsage));
+    g.setAttribute("color", new THREE41.BufferAttribute(this.col, 4).setUsage(THREE41.DynamicDrawUsage));
+    g.setAttribute("uv", new THREE41.BufferAttribute(this.uv, 2).setUsage(THREE41.DynamicDrawUsage));
+    g.setAttribute("normal", new THREE41.BufferAttribute(nrm, 3));
+    g.setIndex(idx);
+    const m = atmoMat(new THREE41.MeshStandardMaterial({
+      map: foamTexture(),
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.85,
+      metalness: 0,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2
+    }), "wake");
+    this.mesh = new THREE41.Mesh(g, m);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 3;
+    this.mesh.visible = false;
+    scene.add(this.mesh);
+    this.geo = g;
+    this.live = 0;
+  }
+  add(x0, z0, t0, s0, x1, z1, t1, s1) {
+    const k = this.i, o = k * 9, S = this.seg, L4 = Math.hypot(x1 - x0, z1 - z0);
+    S[o] = x0;
+    S[o + 1] = z0;
+    S[o + 2] = t0;
+    S[o + 3] = s0;
+    S[o + 4] = x1;
+    S[o + 5] = z1;
+    S[o + 6] = t1;
+    S[o + 7] = s1;
+    S[o + 8] = this.vAcc;
+    this.vAcc = (this.vAcc + L4 / 7) % 64;
+    this.i = (k + 1) % WAKE_N;
+    this.live = WAKE_LIFE;
+  }
+  update(dt) {
+    if (this.live <= 0) {
+      this.mesh.visible = false;
+      return;
+    }
+    this.live -= dt;
+    this.mesh.visible = true;
+    const S = this.seg, P3 = this.pos, C4 = this.col, U = this.uv, now = G.time, y = SEA_LEVEL + 0.035;
+    for (let k = 0; k < WAKE_N; k++) {
+      const o = k * 9, b = k * 4, age1 = now - S[o + 6];
+      if (!(age1 >= 0 && age1 < WAKE_LIFE)) {
+        for (let j = 0; j < 4; j++) C4[(b + j) * 4 + 3] = 0;
+        continue;
+      }
+      const x0 = S[o], z0 = S[o + 1], x1 = S[o + 4], z1 = S[o + 5];
+      const dx = x1 - x0, dz = z1 - z0, L4 = Math.hypot(dx, dz) || 1, nx = -dz / L4, nz = dx / L4;
+      const v0 = S[o + 8], v1 = v0 + L4 / 7;
+      for (let e = 0; e < 2; e++) {
+        const age = Math.max(0, now - S[o + 2 + e * 4]), s = S[o + 3 + e * 4];
+        const w = 0.5 + age * 0.95 * Math.max(s, 0.3);
+        const a = age < WAKE_LIFE ? s * Math.pow(1 - age / WAKE_LIFE, 1.6) * smoothstep(0, 0.15, age) * 0.95 : 0;
+        const x = e ? x1 : x0, z = e ? z1 : z0, v = e ? v1 : v0;
+        for (let side = 0; side < 2; side++) {
+          const j = b + e * 2 + side, sg = side ? -1 : 1, q = j * 3, c = j * 4;
+          P3[q] = x + nx * w * sg;
+          P3[q + 1] = y;
+          P3[q + 2] = z + nz * w * sg;
+          C4[c] = 1;
+          C4[c + 1] = 1;
+          C4[c + 2] = 1;
+          C4[c + 3] = a;
+          U[j * 2] = side;
+          U[j * 2 + 1] = v;
+        }
+      }
+    }
+    const g = this.geo;
+    g.attributes.position.needsUpdate = true;
+    g.attributes.color.needsUpdate = true;
+    g.attributes.uv.needsUpdate = true;
+  }
+};
+var DOCKS = [
+  { x: -781, z: 34, h: -Math.PI / 2 },
+  { x: -781, z: 41, h: -Math.PI / 2 - 0.15 },
+  { x: -782, z: 48, h: -Math.PI / 2 + 0.1 },
+  { x: 838.6, z: 398.5, h: Math.PI / 2 },
+  { x: 838.6, z: 401.5, h: Math.PI / 2 },
+  { x: 838.6, z: 468.5, h: Math.PI / 2 },
+  { x: 838.6, z: 471.5, h: Math.PI / 2 }
+];
+var JetSkis = class {
+  constructor(scene) {
+    this.scene = scene;
+    this.list = [];
+    this.wake = new Wake(scene);
+    DOCKS.forEach((d, i) => {
+      const j = new JetSki(scene, d.x, d.z, d.h, PAINTS2[i % PAINTS2.length]);
+      j.keep = true;
+      j.home = d;
+      this.list.push(j);
+    });
+  }
+  // a fresh one on the nearest water within reach of (x, z) - the phone's delivery
+  spawnNear(x, z) {
+    let best = null;
+    for (let r = 4; r <= 90 && !best; r += 4) {
+      for (let k = 0; k < 24; k++) {
+        const a = k / 24 * Math.PI * 2, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+        if (SEA_LEVEL - groundHeight(px, pz, SEA_LEVEL + 0.5) < 0.9) continue;
+        _probe.x = px;
+        _probe.z = pz;
+        if (G.world.statics.resolveCircle(_probe, SEA_LEVEL - 0.3, 1.2, 2.2)) continue;
+        best = { x: px, z: pz, h: Math.atan2(px - x, pz - z) };
+        break;
+      }
+    }
+    if (!best) return null;
+    const extra = this.list.filter((j2) => !j2.home && j2.driver !== "player");
+    if (extra.length >= 4) {
+      const o = extra[0];
+      o.dispose();
+      this.list.splice(this.list.indexOf(o), 1);
+    }
+    const j = new JetSki(this.scene, best.x, best.z, best.h);
+    this.list.push(j);
+    return j;
+  }
+  update(dt) {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const j = this.list[i];
+      j.update(dt, this.wake);
+      if (j.destroyed) {
+        j.sinking += dt;
+        j.mesh.position.y -= j.sinking * 0.3;
+        if (j.sinking > 6) {
+          const home = j.home;
+          j.dispose();
+          this.list.splice(i, 1);
+          if (home) {
+            const n = new JetSki(this.scene, home.x, home.z, home.h);
+            n.keep = true;
+            n.home = home;
+            this.list.push(n);
+          }
+        }
+      }
+    }
+    this.wake.update(dt);
+  }
+};
+
+// src/fx/fx.js
+import * as THREE42 from "three";
 var PVERT = (
   /* glsl */
   `
@@ -38403,32 +39072,32 @@ var Particles = class {
   constructor(scene, cap, additive, tex2) {
     this.cap = cap;
     this.n = 0;
-    const g = new THREE41.InstancedBufferGeometry();
-    g.setAttribute("position", new THREE41.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
+    const g = new THREE42.InstancedBufferGeometry();
+    g.setAttribute("position", new THREE42.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
     g.setIndex([0, 1, 2, 0, 2, 3]);
-    this.aPos = new THREE41.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(THREE41.DynamicDrawUsage);
-    this.aCol = new THREE41.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE41.DynamicDrawUsage);
-    this.aMisc = new THREE41.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE41.DynamicDrawUsage);
+    this.aPos = new THREE42.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(THREE42.DynamicDrawUsage);
+    this.aCol = new THREE42.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE42.DynamicDrawUsage);
+    this.aMisc = new THREE42.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE42.DynamicDrawUsage);
     g.setAttribute("iPos", this.aPos);
     g.setAttribute("iCol", this.aCol);
     g.setAttribute("iMisc", this.aMisc);
     g.instanceCount = 0;
-    const uniforms = THREE41.UniformsUtils.merge([THREE41.UniformsLib.fog, { uTex: { value: tex2 }, uLight: { value: new THREE41.Color(1, 1, 1) } }]);
+    const uniforms = THREE42.UniformsUtils.merge([THREE42.UniformsLib.fog, { uTex: { value: tex2 }, uLight: { value: new THREE42.Color(1, 1, 1) } }]);
     uniforms.uTex.value = tex2;
-    const m = new THREE41.ShaderMaterial({
+    const m = new THREE42.ShaderMaterial({
       uniforms,
       vertexShader: PVERT,
       fragmentShader: PFRAG(additive),
       fog: true,
       transparent: true,
       depthWrite: false,
-      blending: additive ? THREE41.AdditiveBlending : THREE41.NormalBlending
+      blending: additive ? THREE42.AdditiveBlending : THREE42.NormalBlending
     });
     m.onBeforeCompile = (sh) => {
       for (const k in ATMO) sh.uniforms[k] = ATMO[k];
     };
     this.mat = m;
-    this.mesh = new THREE41.Mesh(g, m);
+    this.mesh = new THREE42.Mesh(g, m);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = additive ? 11 : 10;
     scene.add(this.mesh);
@@ -38548,10 +39217,10 @@ var Particles = class {
 };
 var Ring = class {
   constructor(scene, geo, mat, cap) {
-    this.mesh = new THREE41.InstancedMesh(geo, mat, cap);
+    this.mesh = new THREE42.InstancedMesh(geo, mat, cap);
     this.mesh.frustumCulled = false;
-    this.mesh.instanceMatrix.setUsage(THREE41.DynamicDrawUsage);
-    const z = new THREE41.Matrix4().makeScale(0, 0, 0);
+    this.mesh.instanceMatrix.setUsage(THREE42.DynamicDrawUsage);
+    const z = new THREE42.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < cap; i++) this.mesh.setMatrixAt(i, z);
     this.cap = cap;
     this.i = 0;
@@ -38565,12 +39234,12 @@ var Ring = class {
     return k;
   }
 };
-var _m8 = new THREE41.Matrix4();
-var _q10 = new THREE41.Quaternion();
-var _v9 = new THREE41.Vector3();
-var _s5 = new THREE41.Vector3();
-var _z2 = new THREE41.Vector3(0, 0, 1);
-var _n = new THREE41.Vector3();
+var _m8 = new THREE42.Matrix4();
+var _q10 = new THREE42.Quaternion();
+var _v9 = new THREE42.Vector3();
+var _s5 = new THREE42.Vector3();
+var _z2 = new THREE42.Vector3(0, 0, 1);
+var _n = new THREE42.Vector3();
 var FX = class {
   constructor(scene) {
     this.scene = scene;
@@ -38579,18 +39248,18 @@ var FX = class {
     this.alphaP = new Particles(scene, 2600, false, tex2);
     this.mult = 1;
     const dt = makeDecalTexture();
-    const holeGeo = new THREE41.PlaneGeometry(1, 1);
+    const holeGeo = new THREE42.PlaneGeometry(1, 1);
     const uv = holeGeo.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 0.5);
-    const scorchGeo = new THREE41.PlaneGeometry(1, 1);
+    const scorchGeo = new THREE42.PlaneGeometry(1, 1);
     const uv2 = scorchGeo.attributes.uv;
     for (let i = 0; i < uv2.count; i++) uv2.setX(i, 0.5 + uv2.getX(i) * 0.5);
-    const dm = () => atmoMat(new THREE41.MeshBasicMaterial({ map: dt, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, color: 0 }));
+    const dm = () => atmoMat(new THREE42.MeshBasicMaterial({ map: dt, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, color: 0 }));
     this.holes = new Ring(scene, holeGeo, dm(), 160);
     this.scorch = new Ring(scene, scorchGeo, dm(), 30);
     this.holes.mesh.renderOrder = 4;
     this.scorch.mesh.renderOrder = 4;
-    this.cracks = new Ring(scene, new THREE41.PlaneGeometry(1, 1), atmoMat(new THREE41.MeshStandardMaterial({
+    this.cracks = new Ring(scene, new THREE42.PlaneGeometry(1, 1), atmoMat(new THREE42.MeshStandardMaterial({
       map: makeCrackTexture(),
       transparent: true,
       depthWrite: false,
@@ -38603,8 +39272,8 @@ var FX = class {
       metalness: 0
     }), "crack"), 16);
     this.cracks.mesh.renderOrder = 7;
-    const tg = new THREE41.BufferGeometry();
-    tg.setAttribute("position", new THREE41.Float32BufferAttribute([
+    const tg = new THREE42.BufferGeometry();
+    tg.setAttribute("position", new THREE42.Float32BufferAttribute([
       -0.5,
       0,
       0,
@@ -38631,21 +39300,21 @@ var FX = class {
       1
     ], 3));
     tg.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
-    this.tracers = new Ring(scene, tg, new THREE41.MeshBasicMaterial({ color: new THREE41.Color(6, 4.2, 1.6), transparent: true, opacity: 0.9, blending: THREE41.AdditiveBlending, depthWrite: false, side: THREE41.DoubleSide }), 48);
+    this.tracers = new Ring(scene, tg, new THREE42.MeshBasicMaterial({ color: new THREE42.Color(6, 4.2, 1.6), transparent: true, opacity: 0.9, blending: THREE42.AdditiveBlending, depthWrite: false, side: THREE42.DoubleSide }), 48);
     this.tracerLife = new Float32Array(48);
-    this.skids = new Ring(scene, new THREE41.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), atmoMat(new THREE41.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })), 1800);
+    this.skids = new Ring(scene, new THREE42.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), atmoMat(new THREE42.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })), 1800);
     this.skids.mesh.renderOrder = 3;
     this.skidLast = /* @__PURE__ */ new Map();
-    this.cblob = new THREE41.InstancedMesh(new THREE41.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), atmoMat(new THREE41.MeshBasicMaterial({ map: makeBlobTexture(), transparent: true, depthWrite: false, color: 0, opacity: 0.5, polygonOffset: true, polygonOffsetFactor: -2 })), 200);
+    this.cblob = new THREE42.InstancedMesh(new THREE42.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), atmoMat(new THREE42.MeshBasicMaterial({ map: makeBlobTexture(), transparent: true, depthWrite: false, color: 0, opacity: 0.5, polygonOffset: true, polygonOffsetFactor: -2 })), 200);
     this.cblob.count = 0;
     this.cblob.frustumCulled = false;
     this.cblob.renderOrder = 2;
     this.cblobN = 0;
     scene.add(this.cblob);
     const bt = makeBloodTexture();
-    const bmat = atmoMat(new THREE41.MeshStandardMaterial({ map: bt, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, color: new THREE41.Color(0.32, 5e-3, 8e-3), roughness: 0.22, metalness: 0.05 }), "blood");
+    const bmat = atmoMat(new THREE42.MeshStandardMaterial({ map: bt, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, color: new THREE42.Color(0.32, 5e-3, 8e-3), roughness: 0.22, metalness: 0.05 }), "blood");
     this.bloodRings = [0, 1, 2, 3].map((k) => {
-      const g = new THREE41.PlaneGeometry(1, 1);
+      const g = new THREE42.PlaneGeometry(1, 1);
       const uv3 = g.attributes.uv;
       for (let i = 0; i < uv3.count; i++) uv3.setXY(i, k % 2 * 0.5 + uv3.getX(i) * 0.5, (1 - Math.floor(k / 2)) * 0.5 + uv3.getY(i) * 0.5);
       const r = new Ring(scene, g, bmat, k === 1 ? 40 : 90);
@@ -38654,13 +39323,13 @@ var FX = class {
     });
     this.pools = [];
     this.flashes = [0, 1, 2].map(() => {
-      const l = new THREE41.PointLight(16755285, 0, 40, 1.8);
+      const l = new THREE42.PointLight(16755285, 0, 40, 1.8);
       scene.add(l);
       return { l, t: 0, dur: 1, i0: 0 };
     });
     this.fi = 0;
-    this.shellMesh = new THREE41.InstancedMesh(new THREE41.CylinderGeometry(1, 1, 1, 8), atmoMat(new THREE41.MeshStandardMaterial({ color: 16777215, metalness: 0.75, roughness: 0.32 })), SHELL_CAP);
-    this.shellMesh.instanceMatrix.setUsage(THREE41.DynamicDrawUsage);
+    this.shellMesh = new THREE42.InstancedMesh(new THREE42.CylinderGeometry(1, 1, 1, 8), atmoMat(new THREE42.MeshStandardMaterial({ color: 16777215, metalness: 0.75, roughness: 0.32 })), SHELL_CAP);
+    this.shellMesh.instanceMatrix.setUsage(THREE42.DynamicDrawUsage);
     this.shellMesh.setColorAt(0, SHELL_KIND.rifle.c);
     this.shellMesh.count = 0;
     this.shellMesh.frustumCulled = false;
@@ -38672,10 +39341,10 @@ var FX = class {
     if (this.shells.length >= SHELL_CAP) this.shells.shift();
     _e22.set(Math.random() * 6.3, Math.random() * 6.3, Math.random() * 6.3);
     this.shells.push({
-      p: new THREE41.Vector3(x, y, z),
-      v: new THREE41.Vector3(vx, vy, vz),
-      q: new THREE41.Quaternion().setFromEuler(_e22),
-      ax: new THREE41.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(),
+      p: new THREE42.Vector3(x, y, z),
+      v: new THREE42.Vector3(vx, vy, vz),
+      q: new THREE42.Quaternion().setFromEuler(_e22),
+      ax: new THREE42.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(),
       w: rand(14, 30),
       t: 0,
       S: SHELL_KIND[kind] || SHELL_KIND.rifle,
@@ -38751,7 +39420,7 @@ var FX = class {
   decal(x, y, z, nx, ny, nz, size, scorch) {
     _n.set(nx, ny, nz).normalize();
     _q10.setFromUnitVectors(_z2, _n);
-    const r = new THREE41.Quaternion().setFromAxisAngle(_z2, Math.random() * 6.28);
+    const r = new THREE42.Quaternion().setFromAxisAngle(_z2, Math.random() * 6.28);
     _q10.multiply(r);
     _m8.compose(_v9.set(x + _n.x * 0.02, y + _n.y * 0.02, z + _n.z * 0.02), _q10, _s5.set(size, size, size));
     (scorch ? this.scorch : this.holes).put(_m8);
@@ -38760,7 +39429,7 @@ var FX = class {
   crack(x, y, z, nx, nz, size = 1) {
     _n.set(nx, 0, nz).normalize();
     _q10.setFromUnitVectors(_z2, _n);
-    _q10.multiply(new THREE41.Quaternion().setFromAxisAngle(_z2, Math.random() * 6.28));
+    _q10.multiply(new THREE42.Quaternion().setFromAxisAngle(_z2, Math.random() * 6.28));
     _m8.compose(_v9.set(x + _n.x * 0.012, y, z + _n.z * 0.012), _q10, _s5.set(size, size, size));
     this.cracks.put(_m8);
   }
@@ -38820,7 +39489,7 @@ var FX = class {
   bloodDecal(k, x, y, z, nx, ny, nz, size) {
     _n.set(nx, ny, nz).normalize();
     _q10.setFromUnitVectors(_z2, _n);
-    const r = new THREE41.Quaternion().setFromAxisAngle(_z2, Math.random() * 6.28);
+    const r = new THREE42.Quaternion().setFromAxisAngle(_z2, Math.random() * 6.28);
     _q10.multiply(r);
     _m8.compose(_v9.set(x + _n.x * 0.025, y + _n.y * 0.025, z + _n.z * 0.025), _q10, _s5.set(size, size, size));
     return this.bloodRings[k].put(_m8);
@@ -38865,7 +39534,7 @@ var FX = class {
     }
     this.addP.update(dt, camera);
     this.alphaP.update(dt, camera);
-    const zero = new THREE41.Matrix4().makeScale(0, 0, 0);
+    const zero = new THREE42.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < this.tracerLife.length; i++) {
       if (this.tracerLife[i] > 0) {
         this.tracerLife[i] -= dt;
@@ -38884,7 +39553,7 @@ var FX = class {
       const p = this.pools[i];
       p.t += dt;
       const s = p.max * Math.min(1, 1 - Math.pow(1 - Math.min(1, p.t / 7), 2));
-      _q10.setFromAxisAngle(_v9.set(0, 1, 0), p.rot).multiply(new THREE41.Quaternion().setFromUnitVectors(_z2, _n.set(0, 1, 0)));
+      _q10.setFromAxisAngle(_v9.set(0, 1, 0), p.rot).multiply(new THREE42.Quaternion().setFromUnitVectors(_z2, _n.set(0, 1, 0)));
       _m8.compose(_v9.set(p.x, p.y + 0.02, p.z), _q10, _s5.set(s, s, s));
       const ring = this.bloodRings[1];
       ring.mesh.setMatrixAt(p.k, _m8);
@@ -38942,15 +39611,15 @@ var FX = class {
 };
 var SHELL_CAP = 96;
 var SHELL_KIND = {
-  pistol: { r: 48e-4, l: 0.019, c: new THREE41.Color(13214284) },
-  rifle: { r: 56e-4, l: 0.045, c: new THREE41.Color(13214284) },
-  shell: { r: 0.0105, l: 0.066, c: new THREE41.Color(11019292), hull: true }
+  pistol: { r: 48e-4, l: 0.019, c: new THREE42.Color(13214284) },
+  rifle: { r: 56e-4, l: 0.045, c: new THREE42.Color(13214284) },
+  shell: { r: 0.0105, l: 0.066, c: new THREE42.Color(11019292), hull: true }
 };
-var _e22 = new THREE41.Euler();
-var _q22 = new THREE41.Quaternion();
+var _e22 = new THREE42.Euler();
+var _q22 = new THREE42.Quaternion();
 
 // src/actors/player.js
-import * as THREE42 from "three";
+import * as THREE43 from "three";
 
 // src/ai/buses.js
 var L0 = LANE_OFF[0];
@@ -39662,18 +40331,18 @@ var Buses = class _Buses {
 };
 
 // src/actors/player.js
-var _v10 = new THREE42.Vector3();
-var _d = new THREE42.Vector3();
-var _e5 = new THREE42.Euler();
-var _ej = new THREE42.Vector3();
-var _ej2 = new THREE42.Vector3();
-var _m42 = new THREE42.Matrix4();
+var _v10 = new THREE43.Vector3();
+var _d = new THREE43.Vector3();
+var _e5 = new THREE43.Euler();
+var _ej = new THREE43.Vector3();
+var _ej2 = new THREE43.Vector3();
+var _m42 = new THREE43.Matrix4();
 var KICK = { pistol: 0.22, smg: 0.07, shotgun: 0.5, rifle: 0.11, sniper: 0.55, rpg: 0.4, lmg: 0.09, minigun: 0.03, autoshot: 0.3 };
 var RL_KIND = { shotgun: "shell", rpg: "rocket", minigun: "none" };
 var RL_TIME = { pistol: 1.45, smg: 1.7, rifle: 1.95, sniper: 2.2, shotgun: 2.3, rpg: 2.4, lmg: 3.2, minigun: 4.2, autoshot: 2.4 };
-var SHELL_GEO = new THREE42.CylinderGeometry(0.0105, 0.0105, 0.066, 10).rotateX(Math.PI / 2);
+var SHELL_GEO = new THREE43.CylinderGeometry(0.0105, 0.0105, 0.066, 10).rotateX(Math.PI / 2);
 var SHELL_M = null;
-var SHELL_MAT = () => SHELL_M || (SHELL_M = new THREE42.MeshStandardMaterial({ color: 11740702, roughness: 0.5, metalness: 0.1 }));
+var SHELL_MAT = () => SHELL_M || (SHELL_M = new THREE43.MeshStandardMaterial({ color: 11740702, roughness: 0.5, metalness: 0.1 }));
 var TANK_SHELL = { ...WEAPON_BY_ID.rpg, sound: "rpg" };
 var SIT_LABEL = { bench: "벤치에 앉기", chair: "의자에 앉기", stool: "스툴에 앉기", sofa: "소파에 앉기", booth: "부스에 앉기", barber: "이발 의자에 앉기", racer: "레이싱 게임에 앉기", bed: "침대에 걸터앉기", bus: "좌석에 앉기" };
 var SIT_IN = 0.5;
@@ -39964,7 +40633,7 @@ var Player = class extends Actor {
     this.speedNow = speed;
     let wheel = null;
     if (racer2 && sit) {
-      wheel = this.seatWheel || (this.seatWheel = { c: new THREE42.Vector3(0, 0.93, 0.6), a: new THREE42.Vector3(0, -0.42, 0.906), r: 0.15, turn: 0 });
+      wheel = this.seatWheel || (this.seatWheel = { c: new THREE43.Vector3(0, 0.93, 0.6), a: new THREE43.Vector3(0, -0.42, 0.906), r: 0.15, turn: 0 });
       wheel.turn = -q.steer * 1.1;
     }
     this.human.animate(dt, {
@@ -40258,6 +40927,14 @@ var Player = class extends Actor {
         best = v;
       }
     }
+    if (G.jetskis) for (const j of G.jetskis.list) {
+      if (j.destroyed || j.driver || j.speed > 6) continue;
+      const d = (j.x - this.pos.x) ** 2 + (j.z - this.pos.z) ** 2;
+      if (d < 4.2 * 4.2 && Math.abs(j.y - this.pos.y) < 2.6 && d < bd + 4) {
+        bd = d;
+        best = j;
+      }
+    }
     if (G.helis) for (const h of G.helis.list) {
       if (h.destroyed || h.police) continue;
       const d = (h.x - this.pos.x) ** 2 + (h.z - this.pos.z) ** 2;
@@ -40277,6 +40954,14 @@ var Player = class extends Actor {
       this.seq = null;
       this.enterFrom = this.pos.clone();
       v.driver = "player";
+      return;
+    }
+    if (v.isBoat) {
+      this.seq = null;
+      this.enterFrom = this.pos.clone();
+      this.enterT = 0;
+      v.driver = "player";
+      this.swimming = false;
       return;
     }
     this.seq = { v, stage: "walk", t: 0, jack: !!(v.driver && v.driver !== "player") };
@@ -40410,7 +41095,7 @@ var Player = class extends Actor {
     v.sleeping = false;
     if (G.hud) G.hud.vehicleName(v.spec.name);
     if (G.audio) {
-      G.audio.door(v.x, v.z);
+      if (!v.isBoat) G.audio.door(v.x, v.z);
       G.audio.radioOn();
     }
     G.cam.yaw = v.heading + Math.PI;
@@ -40443,7 +41128,22 @@ var Player = class extends Actor {
     if (G.world.statics.resolveCircle(probe, v.y, 1.6, 0.4)) {
       [ex, ez] = v.local(-v.halfW - 0.85, 0.2);
     }
-    this.pos.set(ex, Math.max(groundHeight(ex, ez), v.y), ez);
+    if (v.isBoat) {
+      let bestD = Infinity;
+      for (const [lx, lz] of [[1.5, 0.2], [-1.5, 0.2], [0, 2.4], [0, -2.4], [1.7, 1.4], [-1.7, 1.4], [1.7, -1.2], [-1.7, -1.2], [2.6, 0.2], [-2.6, 0.2], [0, 3.2], [0, -3.2], [0.9, -3.1], [-0.9, -3.1], [0.9, 3.1], [-0.9, 3.1], [0, -4]]) {
+        const [px, pz] = v.local(lx, lz), gy = groundHeight(px, pz, v.y + 2.5);
+        if (gy < SEA_LEVEL - 0.25 || gy > v.y + 2.4) continue;
+        const pr = { x: px, z: pz };
+        if (G.world.statics.resolveCircle(pr, gy, 1.6, 0.35)) continue;
+        const d = lx * lx + lz * lz;
+        if (d < bestD) {
+          bestD = d;
+          ex = px;
+          ez = pz;
+        }
+      }
+    }
+    this.pos.set(ex, Math.max(groundHeight(ex, ez, v.y + 2.5), v.y), ez);
     this.heading = v.heading;
     this.vehicle = null;
     this.hidden = false;
@@ -40456,14 +41156,14 @@ var Player = class extends Actor {
     v.siren = false;
     if (G.audio) {
       G.audio.radioOff();
-      G.audio.door(v.x, v.z);
+      if (!v.isBoat) G.audio.door(v.x, v.z);
     }
     if (sp > 6 && !force) {
       this.state = "foot";
       this.bailing = true;
-      this.knock(v.vx * 0.7, 3, v.vz * 0.7, Math.max(0, sp - 12) * 2.5, null);
+      this.knock(v.vx * 0.7, 3, v.vz * 0.7, Math.max(0, sp - 12) * (v.isBoat ? 1.2 : 2.5), null);
       this.bailing = false;
-      if (G.hud) G.hud.toast("달리는 차에서 <b>뛰어내렸습니다!</b>");
+      if (G.hud) G.hud.toast(v.isBoat ? "제트스키에서 <b>튕겨 나갔습니다!</b>" : "달리는 차에서 <b>뛰어내렸습니다!</b>");
     } else {
       this.state = this.dead ? "dead" : "foot";
       this.vel.set(v.vx * 0.5, 0, v.vz * 0.5);
@@ -40513,10 +41213,17 @@ var Player = class extends Actor {
       const v = this.enterTarget;
       if (!v || v.removed || v.destroyed) {
         this.state = "foot";
+      } else if (v.isBoat) {
+        const k = Math.min(1, this.enterT), e = k * k * (3 - 2 * k);
+        const seat2 = this.carPoint(v, v.seat.x, v.seat.y - 0.5, v.seat.z), f = this.enterFrom;
+        this.pos.set(lerp(f.x, seat2.x, e), lerp(f.y, seat2.y, e) + Math.sin(k * Math.PI) * 0.45, lerp(f.z, seat2.z, e));
+        this.heading = dampAngle(this.heading, k < 0.3 ? Math.atan2(v.x - f.x, v.z - f.z) : v.heading, 10, dt);
+        this.human.animate(dt, { speed: 0, grounded: k > 0.85, sit: k > 0.5, straddle: true });
+        if (this.enterT >= 1) this.finishEnter();
       } else {
         const [dx2, dz2] = v.local(v.halfW + 0.55, 0.3);
-        this.pos.x = THREE42.MathUtils.lerp(this.enterFrom.x, dx2, Math.min(1, this.enterT));
-        this.pos.z = THREE42.MathUtils.lerp(this.enterFrom.z, dz2, Math.min(1, this.enterT));
+        this.pos.x = THREE43.MathUtils.lerp(this.enterFrom.x, dx2, Math.min(1, this.enterT));
+        this.pos.z = THREE43.MathUtils.lerp(this.enterFrom.z, dz2, Math.min(1, this.enterT));
         this.pos.y = groundHeight(this.pos.x, this.pos.z);
         this.heading = dampAngle(this.heading, Math.atan2(v.x - this.pos.x, v.z - this.pos.z), 10, dt);
         this.human.animate(dt, { speed: 2.5, grounded: true });
@@ -40975,7 +41682,7 @@ var Player = class extends Actor {
     const src = what === "shell" ? null : g.userData.mag;
     if (!this.heldMag || this.heldMag.userData.src !== (src || "shell")) {
       if (this.heldMag && this.heldMag.parent) this.heldMag.parent.remove(this.heldMag);
-      this.heldMag = src ? new THREE42.Mesh(src.geometry, src.material) : new THREE42.Mesh(SHELL_GEO, SHELL_MAT());
+      this.heldMag = src ? new THREE43.Mesh(src.geometry, src.material) : new THREE43.Mesh(SHELL_GEO, SHELL_MAT());
       this.heldMag.userData.src = src || "shell";
     }
     const hand = this.human.bones.haL;
@@ -41097,7 +41804,7 @@ var Player = class extends Actor {
     }
     if (!G.cheats.infAmmo) this.inv.clip[w.id] = inClip - 1;
     else this.inv.clip[w.id] = Math.max(1, inClip - 1);
-    const muzzle = new THREE42.Vector3();
+    const muzzle = new THREE43.Vector3();
     if (this.gun) {
       this.gun.updateMatrixWorld(true);
       muzzle.copy(this.gun.userData.muzzle);
@@ -41301,14 +42008,14 @@ var Player = class extends Actor {
     this.hidden = false;
     let wheel = null;
     if (v.rim) {
-      wheel = this.wheelGrip || (this.wheelGrip = { c: new THREE42.Vector3(), a: new THREE42.Vector3(), r: 0, turn: 0 });
+      wheel = this.wheelGrip || (this.wheelGrip = { c: new THREE43.Vector3(), a: new THREE43.Vector3(), r: 0, turn: 0 });
       const rc = v.rim.c, st = v.seat;
       wheel.c.set(rc[0] - st.x, rc[1] - (st.y - 0.5), rc[2] - st.z);
       wheel.a.fromArray(v.rim.a);
       wheel.r = v.rim.r;
-      wheel.turn = -(v.steer || 0) * 6.5;
+      wheel.turn = v.isBoat ? -(v.steer || 0) * 0.38 : -(v.steer || 0) * 6.5;
     }
-    this.human.animate(dt, { speed: 0, grounded: true, sit: true, steer: v.inSteer, wheel });
+    this.human.animate(dt, { speed: 0, grounded: true, sit: true, steer: v.inSteer, wheel, straddle: !!v.isBoat });
     if (this.gun) this.gun.visible = false;
     this.syncMesh();
     const r = this.human.root;
@@ -41378,9 +42085,9 @@ var Player = class extends Actor {
 };
 
 // src/ai/scenes.js
-import * as THREE43 from "three";
+import * as THREE44 from "three";
 var alive = (p) => p && !p.dead && G.chars.includes(p);
-var camFwd = new THREE43.Vector3();
+var camFwd = new THREE44.Vector3();
 function findSpot(minD, maxD, tries = 14) {
   const P3 = G.player.vehicle || G.player.pos;
   const px = P3.x, pz = P3.z;
@@ -41805,26 +42512,26 @@ function cartGeometry() {
   const parts = [];
   const add = (geo, color) => {
     const g = geo.toNonIndexed();
-    const c = new THREE43.Color(color), n = g.attributes.position.count, a = new Float32Array(n * 3);
+    const c = new THREE44.Color(color), n = g.attributes.position.count, a = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       a[i * 3] = c.r;
       a[i * 3 + 1] = c.g;
       a[i * 3 + 2] = c.b;
     }
-    g.setAttribute("color", new THREE43.BufferAttribute(a, 3));
+    g.setAttribute("color", new THREE44.BufferAttribute(a, 3));
     if (g.attributes.uv) g.deleteAttribute("uv");
     parts.push(g);
   };
-  add(new THREE43.BoxGeometry(1.7, 0.85, 0.85).translate(0, 0.62, 0), "#d8dde2");
-  add(new THREE43.BoxGeometry(1.72, 0.12, 0.87).translate(0, 1.1, 0), "#9aa3ab");
-  add(new THREE43.BoxGeometry(1.5, 0.3, 0.05).translate(0, 0.72, 0.44), "#c8261e");
-  add(new THREE43.CylinderGeometry(0.22, 0.22, 0.08, 14).rotateZ(Math.PI / 2).translate(0.62, 0.22, 0.38), "#222");
-  add(new THREE43.CylinderGeometry(0.22, 0.22, 0.08, 14).rotateZ(Math.PI / 2).translate(0.62, 0.22, -0.38), "#222");
-  add(new THREE43.CylinderGeometry(0.03, 0.03, 1.4, 6).translate(-0.6, 1.8, 0), "#666");
-  add(new THREE43.BoxGeometry(0.5, 0.25, 0.4).translate(0.3, 1.28, 0), "#f2b705");
+  add(new THREE44.BoxGeometry(1.7, 0.85, 0.85).translate(0, 0.62, 0), "#d8dde2");
+  add(new THREE44.BoxGeometry(1.72, 0.12, 0.87).translate(0, 1.1, 0), "#9aa3ab");
+  add(new THREE44.BoxGeometry(1.5, 0.3, 0.05).translate(0, 0.72, 0.44), "#c8261e");
+  add(new THREE44.CylinderGeometry(0.22, 0.22, 0.08, 14).rotateZ(Math.PI / 2).translate(0.62, 0.22, 0.38), "#222");
+  add(new THREE44.CylinderGeometry(0.22, 0.22, 0.08, 14).rotateZ(Math.PI / 2).translate(0.62, 0.22, -0.38), "#222");
+  add(new THREE44.CylinderGeometry(0.03, 0.03, 1.4, 6).translate(-0.6, 1.8, 0), "#666");
+  add(new THREE44.BoxGeometry(0.5, 0.25, 0.4).translate(0.3, 1.28, 0), "#f2b705");
   const seg = 12;
   for (let i = 0; i < seg; i++) {
-    const g = new THREE43.ConeGeometry(1.25, 0.5, seg, 1, true, i / seg * Math.PI * 2, Math.PI * 2 / seg).translate(-0.6, 2.62, 0);
+    const g = new THREE44.ConeGeometry(1.25, 0.5, seg, 1, true, i / seg * Math.PI * 2, Math.PI * 2 / seg).translate(-0.6, 2.62, 0);
     add(g, i % 2 ? "#ffffff" : "#e8452c");
   }
   return parts;
@@ -41848,7 +42555,7 @@ var Vendors = class {
       this.spots.push({ x: u + 20, z: 713.5, h: Math.PI }, { x: u - 20, z: -713.5, h: 0 }, { x: 713.5, z: u, h: -Math.PI / 2 }, { x: -713.5, z: u + 15, h: Math.PI / 2 });
     }
     this.parts = cartGeometry();
-    this.mat = atmoMat(new THREE43.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25, side: THREE43.DoubleSide }));
+    this.mat = atmoMat(new THREE44.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25, side: THREE44.DoubleSide }));
     this.geo = null;
     for (const s of this.spots) s.mesh = null;
     this.callT = 5;
@@ -41863,12 +42570,12 @@ var Vendors = class {
         col.push(...g.attributes.color.array);
         nrm.push(...g.attributes.normal.array);
       }
-      this.geo = new THREE43.BufferGeometry();
-      this.geo.setAttribute("position", new THREE43.Float32BufferAttribute(pos, 3));
-      this.geo.setAttribute("normal", new THREE43.Float32BufferAttribute(nrm, 3));
-      this.geo.setAttribute("color", new THREE43.Float32BufferAttribute(col, 3));
+      this.geo = new THREE44.BufferGeometry();
+      this.geo.setAttribute("position", new THREE44.Float32BufferAttribute(pos, 3));
+      this.geo.setAttribute("normal", new THREE44.Float32BufferAttribute(nrm, 3));
+      this.geo.setAttribute("color", new THREE44.Float32BufferAttribute(col, 3));
     }
-    const m = new THREE43.Mesh(this.geo, this.mat);
+    const m = new THREE44.Mesh(this.geo, this.mat);
     m.castShadow = true;
     return m;
   }
@@ -42411,7 +43118,8 @@ var HUD = class {
     if (!v && P3.state === "foot" && !G.uiOpen) {
       const e = P3.findEnterable();
       if (e) prompt = `<span class="kc">F</span> ${e.driver && e.driver !== "player" ? "차량 빼앗기" : "탑승"} · ${e.spec.name}`;
-    } else if (v && v.isHeli) prompt = '<span class="kc">Space</span> 상승 · <span class="kc">Shift</span> 하강 · <span class="kc">W</span><span class="kc">S</span> 전후 · <span class="kc">A</span><span class="kc">D</span> 회전';
+    } else if (v && v.isBoat) prompt = '<span class="kc">W</span> 가속 · <span class="kc">S</span> 후진 · <span class="kc">A</span><span class="kc">D</span> 회전 · <span class="kc">Shift</span> 부스트 · <span class="kc">Space</span> 점프';
+    else if (v && v.isHeli) prompt = '<span class="kc">Space</span> 상승 · <span class="kc">Shift</span> 하강 · <span class="kc">W</span><span class="kc">S</span> 전후 · <span class="kc">A</span><span class="kc">D</span> 회전';
     if (P3.seatPrompt && !v && P3.state === "foot" && !G.uiOpen) prompt = prompt ? prompt + " &nbsp; " + P3.seatPrompt : P3.seatPrompt;
     if (this.missionPrompt) prompt = this.missionPrompt;
     if (this.actionPrompt && !v) prompt = this.actionPrompt;
@@ -42513,6 +43221,9 @@ var HUD = class {
     const flash = Math.floor(G.time * 5) % 2;
     for (const veh of G.vehicles) if (veh.ai && veh.ai.mode === "police") blip(veh.x, veh.z, flash ? "#ff3448" : "#3d7dff", 4 * s, "dot", true);
     if (G.police) for (const c of G.police.cops) blip(c.pos.x, c.pos.z, flash ? "#ff3448" : "#3d7dff", 3 * s, "dot", false);
+    if (G.jetskis) {
+      for (const j of G.jetskis.list) if (j.driver !== "player" && !j.destroyed) blip(j.x, j.z, "#5ee6ff", 3.2 * s, "dot", false);
+    }
     if (G.helis) {
       for (const h of G.helis.list) if (h.police) blip(h.x, h.z, flash ? "#ff3448" : "#3d7dff", 5 * s, "square", true);
     }
@@ -42714,16 +43425,16 @@ var HUD = class {
 };
 
 // src/game/missions.js
-import * as THREE44 from "three";
+import * as THREE45 from "three";
 function markerMaterial(color) {
-  const uniforms = THREE44.UniformsUtils.merge([THREE44.UniformsLib.fog, { uColor: { value: new THREE44.Color(color) }, uT: { value: 0 } }]);
-  const m = new THREE44.ShaderMaterial({
+  const uniforms = THREE45.UniformsUtils.merge([THREE45.UniformsLib.fog, { uColor: { value: new THREE45.Color(color) }, uT: { value: 0 } }]);
+  const m = new THREE45.ShaderMaterial({
     uniforms,
     fog: true,
     transparent: true,
     depthWrite: false,
-    blending: THREE44.AdditiveBlending,
-    side: THREE44.DoubleSide,
+    blending: THREE45.AdditiveBlending,
+    side: THREE45.DoubleSide,
     // a see-through column of light: bright where you look along its wall (the rim), faint through the middle so
     // it reads as a cylinder rather than a glowing block, fading upward, with a ring of light where it meets the
     // ground and a few slow bands rising up it; brighter at night, gentle in daylight (it used to bloom into a box)
@@ -42760,7 +43471,7 @@ var Marker = class {
   constructor(scene, x, z, color, r = 3, h = 6) {
     const y = groundHeight(x, z);
     this.mat = markerMaterial(color);
-    this.cyl = new THREE44.Mesh(new THREE44.CylinderGeometry(1, 1, 1, 36, 1, true).translate(0, 0.5, 0), this.mat);
+    this.cyl = new THREE45.Mesh(new THREE45.CylinderGeometry(1, 1, 1, 36, 1, true).translate(0, 0.5, 0), this.mat);
     this.cyl.position.set(x, y, z);
     this.cyl.scale.set(r, h, r);
     this.cyl.renderOrder = 12;
@@ -42826,28 +43537,28 @@ var Missions = class {
   buildPickups() {
     this.pickups = [];
     const rnd = mulberry32(4242);
-    const cashMat = atmoMat(new THREE44.MeshStandardMaterial({ color: 3112262, emissive: 3997562, emissiveIntensity: 1.6, roughness: 0.5 }));
-    const hpMat = atmoMat(new THREE44.MeshStandardMaterial({ color: 16777215, emissive: 16724032, emissiveIntensity: 2.2 }));
-    const arMat = atmoMat(new THREE44.MeshStandardMaterial({ color: 2117887, emissive: 3833343, emissiveIntensity: 2, metalness: 0.4, roughness: 0.3 }));
-    const cashGeo = new THREE44.BoxGeometry(0.55, 0.22, 0.3);
-    const hpGeo = new THREE44.BoxGeometry(0.5, 0.16, 0.16);
-    const arGeo = new THREE44.CylinderGeometry(0.32, 0.32, 0.1, 20).rotateX(Math.PI / 2);
+    const cashMat = atmoMat(new THREE45.MeshStandardMaterial({ color: 3112262, emissive: 3997562, emissiveIntensity: 1.6, roughness: 0.5 }));
+    const hpMat = atmoMat(new THREE45.MeshStandardMaterial({ color: 16777215, emissive: 16724032, emissiveIntensity: 2.2 }));
+    const arMat = atmoMat(new THREE45.MeshStandardMaterial({ color: 2117887, emissive: 3833343, emissiveIntensity: 2, metalness: 0.4, roughness: 0.3 }));
+    const cashGeo = new THREE45.BoxGeometry(0.55, 0.22, 0.3);
+    const hpGeo = new THREE45.BoxGeometry(0.5, 0.16, 0.16);
+    const arGeo = new THREE45.CylinderGeometry(0.32, 0.32, 0.1, 20).rotateX(Math.PI / 2);
     const blocks = G.world.blocks;
     const add = (kind, x, z, extra = {}) => {
-      const g = new THREE44.Group();
+      const g = new THREE45.Group();
       if (kind === "cash") {
-        const m = new THREE44.Mesh(cashGeo, cashMat);
+        const m = new THREE45.Mesh(cashGeo, cashMat);
         g.add(m);
         const m2 = m.clone();
         m2.position.y = 0.24;
         m2.rotation.y = 0.3;
         g.add(m2);
       } else if (kind === "health") {
-        g.add(new THREE44.Mesh(hpGeo, hpMat));
-        const v = new THREE44.Mesh(hpGeo, hpMat);
+        g.add(new THREE45.Mesh(hpGeo, hpMat));
+        const v = new THREE45.Mesh(hpGeo, hpMat);
         v.rotation.z = Math.PI / 2;
         g.add(v);
-      } else if (kind === "armor") g.add(new THREE44.Mesh(arGeo, arMat));
+      } else if (kind === "armor") g.add(new THREE45.Mesh(arGeo, arMat));
       else {
         const gun = makeGunMesh(extra.weapon, false);
         if (gun) {
@@ -43098,7 +43809,7 @@ var Missions = class {
       const r = v ? 3.2 : 1.5;
       if (d2 < r * r && Math.abs(py + 0.9 - p.y) < 2.5 && !P3.dead) this.collect(p);
     }
-    if (!this.active && v && !v.isHeli && !storyBusy) {
+    if (!this.active && v && !v.isHeli && !v.isBoat && !storyBusy) {
       for (const m of this.raceMarkers) if ((m.x - px) ** 2 + (m.z - pz) ** 2 < m.r * m.r) this.startRace(m.race);
       for (const m of this.jobMarkers) if (!this.active && (m.x - px) ** 2 + (m.z - pz) ** 2 < m.r * m.r) this.startDelivery();
     }
@@ -43290,7 +44001,7 @@ var Missions = class {
   // ---------- stunt jumps ----------
   updateStunt(dt, v) {
     const s = this.stunt;
-    if (!v || v.isHeli) {
+    if (!v || v.isHeli || v.isBoat) {
       if (s) this.stunt = null;
       G.slowmo = G.player.dead ? G.slowmo : G.cheats.slowmo ? 0.5 : 1;
       return;
@@ -43311,7 +44022,7 @@ var Missions = class {
         if (st.ramp >= 0 && st.t > 0.25 && !st.cine && v.vy > 0) {
           st.cine = true;
           const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
-          G.cam.cine = { pos: new THREE44.Vector3(v.x + fz * 14 + fx * 18, v.y + 3, v.z - fx * 14 + fz * 18), until: G.time + 2.2 };
+          G.cam.cine = { pos: new THREE45.Vector3(v.x + fz * 14 + fx * 18, v.y + 3, v.z - fx * 14 + fz * 18), until: G.time + 2.2 };
         }
         G.slowmo = st.ramp >= 0 && st.t > 0.2 && st.t < 2.4 ? 0.42 : G.cheats.slowmo ? 0.5 : 1;
       } else if (v.landed || !v.airborne) {
@@ -43580,7 +44291,7 @@ var Phone = class {
       html = this.header(null) + `<div class="ph-body"><div class="ph-grid">${APPS.map(([id, name, ic, bg]) => `<button class="ph-app" data-page="${id}"><span class="ic" style="background:${bg}">${svg(ic)}</span>${name}</button>`).join("")}</div></div><div class="ph-hint">T 또는 Esc로 닫기</div>`;
     } else if (p === "vehicles") {
       const items = Object.values(VTYPES).map((t) => `<button class="ph-item" data-act="spawn" data-v="${t.id}"><span>${t.name}<small>최고 ${Math.round(t.vmax * 3.6)} km/h · ${t.drive.toUpperCase()}</small></span><span>소환</span></button>`).join("");
-      html = this.header("차량 소환") + `<div class="ph-body"><div class="ph-list">${items}<button class="ph-item" data-act="spawn" data-v="heli"><span>스카이호퍼 헬기<small>Space 상승 · Shift 하강</small></span><span>소환</span></button></div></div>`;
+      html = this.header("차량 소환") + `<div class="ph-body"><div class="ph-list">${items}<button class="ph-item" data-act="spawn" data-v="heli"><span>스카이호퍼 헬기<small>Space 상승 · Shift 하강</small></span><span>소환</span></button><button class="ph-item" data-act="spawn" data-v="jetski"><span>웨이브러너 제트스키<small>가까운 바다로 배달 · Space 점프</small></span><span>소환</span></button></div></div>`;
     } else if (p === "weapons") {
       html = this.header("무기 상점(무료)") + `<div class="ph-body"><div class="ph-list">
         <button class="ph-item" data-act="allweapons"><span>모든 무기 받기<small>권총부터 로켓 발사기까지</small></span><span>받기</span></button>
@@ -43778,7 +44489,7 @@ var Phone = class {
         G.police.clear(true);
         break;
       case "repair":
-        if (P3.vehicle && !P3.vehicle.isHeli) {
+        if (P3.vehicle && !P3.vehicle.isHeli && !P3.vehicle.isBoat) {
           const v = P3.vehicle;
           v.health = v.maxHealth;
           v.burning = 0;
@@ -43846,6 +44557,12 @@ var Phone = class {
   }
   spawnVehicle(id) {
     const P3 = G.player;
+    if (id === "jetski") {
+      const px = P3.vehicle ? P3.vehicle.x : P3.pos.x, pz = P3.vehicle ? P3.vehicle.z : P3.pos.z;
+      const j = G.jetskis && G.jetskis.spawnNear(px, pz);
+      G.hud.toast(j ? '<b>제트스키</b>를 가까운 물가에 띄웠어요. 미니맵의 하늘색 점 · <span class="kc">F</span>로 탑승' : "근처에 제트스키를 띄울 만한 바다가 없어요. 해변이나 부두로 가서 다시 불러 보세요.");
+      return;
+    }
     const fx = -Math.sin(G.cam.yaw), fz = -Math.cos(G.cam.yaw);
     let x = P3.pos.x + fx * 7, z = P3.pos.z + fz * 7;
     if (P3.vehicle) {
@@ -45467,7 +46184,7 @@ var AudioSys = class {
     const e = this.engine;
     if (v && !paused) {
       const rpm = v.rpm;
-      const base = v.type === "muscle" ? 0.42 : v.type === "super" || v.type === "sports" ? 0.62 : v.type === "van" || v.type === "pickup" ? 0.38 : 0.5;
+      const base = v.type === "jetski" ? 0.8 : v.type === "muscle" ? 0.42 : v.type === "super" || v.type === "sports" ? 0.62 : v.type === "van" || v.type === "pickup" ? 0.38 : 0.5;
       const f0 = rpm / 60 * 2 * base;
       e.o1.frequency.setTargetAtTime(f0, t, 0.03);
       e.o2.frequency.setTargetAtTime(f0 * 0.5, t, 0.03);
@@ -45520,7 +46237,7 @@ var AudioSys = class {
 };
 
 // src/game/story.js
-import * as THREE45 from "three";
+import * as THREE46 from "three";
 var STORAGE = "solara.story";
 var GOLD = "#ffb000";
 var VOICES = {
@@ -45684,9 +46401,9 @@ var Thug = class extends Ped {
       const auto = this.gunId === "smg" || this.gunId === "rifle";
       this.shootCd = auto ? rand(0.12, 0.3) : rand(0.5, 1.1);
       if (auto && Math.random() < 0.18) this.shootCd = rand(0.8, 1.4);
-      const muzzle = new THREE45.Vector3();
+      const muzzle = new THREE46.Vector3();
       this.gun.updateMatrixWorld(true);
-      muzzle.copy(this.gun.userData.muzzle || new THREE45.Vector3());
+      muzzle.copy(this.gun.userData.muzzle || new THREE46.Vector3());
       this.gun.localToWorld(muzzle);
       if (vic && dp > 14) {
         if (G.audio && G.audio.gunshot) G.audio.gunshot(this.gunSpec.sound, muzzle.x, muzzle.y, muzzle.z, false);
@@ -45712,7 +46429,7 @@ var Thug = class extends Ped {
 var GARAGE = { x: -303.2, z: -150, npc: [-308.6, -150, Math.PI / 2] };
 var ART = { x: -200, z: 150 };
 var RACE_PTS = [[-200, 300], [-300, 300], [-300, 200], [-300, 100], [-200, 100], [-200, 205]];
-var DECK2 = 280;
+var DECK3 = 280;
 var CHAPTERS = [
   {
     id: 1,
@@ -45815,17 +46532,17 @@ var CHAPTERS = [
       ] },
       { t: "goto", x: TOWER.x + 15.6, z: TOWER.z, r: 3, label: '스카이 타워 엘리베이터로 가세요 (<span class="kc">E</span>로 탑승)', foot: true },
       { t: "thugs", group: "deck", list: [
-        { look: "marco", id: "marco", x: TOWER.x - 11.5, z: TOWER.z - 1.5, y: DECK2, h: -Math.PI / 2, gun: "pistol", hp: 160, label: "마르코" },
-        { look: "han", id: "han", x: TOWER.x - 11.5, z: TOWER.z + 1.8, y: DECK2, h: -Math.PI / 2, gun: "pistol", hp: 99999, label: "한 형사" },
-        { look: "suit", x: TOWER.x - 6, z: TOWER.z + 9.5, y: DECK2, h: 0, gun: "smg" },
-        { look: "suit", x: TOWER.x - 6, z: TOWER.z - 9.5, y: DECK2, h: Math.PI, gun: "smg" }
+        { look: "marco", id: "marco", x: TOWER.x - 11.5, z: TOWER.z - 1.5, y: DECK3, h: -Math.PI / 2, gun: "pistol", hp: 160, label: "마르코" },
+        { look: "han", id: "han", x: TOWER.x - 11.5, z: TOWER.z + 1.8, y: DECK3, h: -Math.PI / 2, gun: "pistol", hp: 99999, label: "한 형사" },
+        { look: "suit", x: TOWER.x - 6, z: TOWER.z + 9.5, y: DECK3, h: 0, gun: "smg" },
+        { look: "suit", x: TOWER.x - 6, z: TOWER.z - 9.5, y: DECK3, h: Math.PI, gun: "smg" }
       ], hostile: false, aggro: 7, calm: true },
-      { t: "goto", x: TOWER.x + 9.5, z: TOWER.z, y: DECK2, r: 4, label: "전망대(280m)로 올라가세요" },
+      { t: "goto", x: TOWER.x + 9.5, z: TOWER.z, y: DECK3, r: 4, label: "전망대(280m)로 올라가세요" },
       { t: "photo", targets: ["marco", "han"], label: '마르코와 상대를 촬영하세요 — <span class="kc">우클릭</span>으로 조준 유지' },
       { t: "alarm", group: "deck", lines: [["marco", "Hey! Camera! Get him!", "야! 카메라다! 저놈 잡아!"], ["han", "Nobody leaves this tower. Understood?", "아무도 이 타워에서 못 나가. 알겠나?"]] },
       { t: "vanish", id: "han" },
       { t: "kill", group: "deck", label: "경호원들과 마르코를 처리하세요" },
-      { t: "goto", x: TOWER.x + 9.5, z: TOWER.z, y: DECK2, r: 2.4, label: '엘리베이터로 내려가세요 (<span class="kc">E</span>)', downTo: true },
+      { t: "goto", x: TOWER.x + 9.5, z: TOWER.z, y: DECK3, r: 2.4, label: '엘리베이터로 내려가세요 (<span class="kc">E</span>)', downTo: true },
       { t: "heat", stars: 2 },
       { t: "talk", lines: [
         ["maya", "Ray, the man next to Marco... that is Detective Han. The cop who arrested you.", "레이, 마르코 옆에 있던 남자… 한 형사야. 널 체포했던 그 형사."],
@@ -45952,8 +46669,8 @@ var CHAPTERS = [
     ]
   }
 ];
-var _v11 = new THREE45.Vector3();
-var _aim = new THREE45.Vector3();
+var _v11 = new THREE46.Vector3();
+var _aim = new THREE46.Vector3();
 var Story = class {
   constructor(scene) {
     this.scene = scene;
@@ -46239,22 +46956,22 @@ var Story = class {
     if (npc.health <= 0) npc.die(null);
   }
   makeItem(x, z, y, kind) {
-    const g = new THREE45.Group();
-    const mat = new THREE45.MeshStandardMaterial({ color: kind === "bag" ? 2830118 : 5913122, emissive: kind === "bag" ? 3997562 : 16756736, emissiveIntensity: 0.35, roughness: 0.6 });
+    const g = new THREE46.Group();
+    const mat = new THREE46.MeshStandardMaterial({ color: kind === "bag" ? 2830118 : 5913122, emissive: kind === "bag" ? 3997562 : 16756736, emissiveIntensity: 0.35, roughness: 0.6 });
     if (kind === "bag") {
-      const b = new THREE45.Mesh(new THREE45.BoxGeometry(0.62, 0.36, 0.34), mat);
+      const b = new THREE46.Mesh(new THREE46.BoxGeometry(0.62, 0.36, 0.34), mat);
       g.add(b);
-      const h = new THREE45.Mesh(new THREE45.TorusGeometry(0.12, 0.025, 6, 12, Math.PI), mat);
+      const h = new THREE46.Mesh(new THREE46.TorusGeometry(0.12, 0.025, 6, 12, Math.PI), mat);
       h.position.y = 0.18;
       g.add(h);
     } else {
-      const b = new THREE45.Mesh(new THREE45.BoxGeometry(0.56, 0.42, 0.14), mat);
+      const b = new THREE46.Mesh(new THREE46.BoxGeometry(0.56, 0.42, 0.14), mat);
       g.add(b);
-      const h = new THREE45.Mesh(new THREE45.BoxGeometry(0.16, 0.05, 0.05), mat);
+      const h = new THREE46.Mesh(new THREE46.BoxGeometry(0.16, 0.05, 0.05), mat);
       h.position.y = 0.24;
       g.add(h);
     }
-    const glow2 = new THREE45.Mesh(new THREE45.SphereGeometry(0.5, 12, 8), new THREE45.MeshBasicMaterial({ color: kind === "bag" ? 3997562 : 16756736, transparent: true, opacity: 0.16, depthWrite: false }));
+    const glow2 = new THREE46.Mesh(new THREE46.SphereGeometry(0.5, 12, 8), new THREE46.MeshBasicMaterial({ color: kind === "bag" ? 3997562 : 16756736, transparent: true, opacity: 0.16, depthWrite: false }));
     g.add(glow2);
     g.position.set(x, y + 0.75, z);
     this.scene.add(g);
@@ -46324,7 +47041,7 @@ var Story = class {
         return;
       }
       case "getcar":
-        if (P3.vehicle && !P3.vehicle.isHeli) {
+        if (P3.vehicle && !P3.vehicle.isHeli && !P3.vehicle.isBoat) {
           this.nextStep();
           return;
         }
@@ -46476,7 +47193,7 @@ var Story = class {
         break;
       }
       case "getcar":
-        if (P3.vehicle && !P3.vehicle.isHeli) this.nextStep();
+        if (P3.vehicle && !P3.vehicle.isHeli && !P3.vehicle.isBoat) this.nextStep();
         break;
       case "enter": {
         const v = this.cars[d.id];
@@ -46498,7 +47215,7 @@ var Story = class {
         const dy = d.y !== void 0 ? Math.abs(py - d.y) : 0;
         const ok = Math.hypot(px - d.x, pz - d.z) < d.r && dy < 3 && (!d.foot || !P3.vehicle) && (!d.car || P3.vehicle);
         if (d.foot && P3.vehicle && Math.hypot(px - d.x, pz - d.z) < d.r + 8) this.mission('차에서 내리세요 (<span class="kc">F</span>)');
-        if (d.downTo && Math.abs(py - DECK2) > 20) {
+        if (d.downTo && Math.abs(py - DECK3) > 20) {
           this.nextStep();
           return;
         }
@@ -47304,7 +48021,7 @@ ${text}` }];
 };
 
 // src/ui/shop.js
-import * as THREE46 from "three";
+import * as THREE47 from "three";
 var heal = (n) => (P3) => {
   P3.health = Math.min(100, P3.health + n);
   return `체력 +${n}`;
@@ -47608,7 +48325,7 @@ function loadGame() {
   P3.inv.owned = new Set(data.owned || ["fist"]);
   P3.inv.ammo = data.ammo || {};
   P3.inv.clip = data.clip || {};
-  if (data.variant && data.pal) P3.human.rebuild(data.variant, data.pal.map((h) => new THREE46.Color(h)));
+  if (data.variant && data.pal) P3.human.rebuild(data.variant, data.pal.map((h) => new THREE47.Color(h)));
   if (typeof data.hour === "number") G.atmos.setHour(data.hour);
   if (data.weather) G.atmos.setWeather(data.weather, true);
   if (data.pos) {
@@ -48712,7 +49429,7 @@ var Theme = class {
 };
 
 // src/fx/birds.js
-import * as THREE47 from "three";
+import * as THREE48 from "three";
 function birdGeo(span, len, body) {
   const pos = [], wing = [], col = [];
   const tri = (a, b, c, w, k) => {
@@ -48733,15 +49450,15 @@ function birdGeo(span, len, body) {
     tri([s * span * 0.5, 0, L4 * 0.1], [s * span, 0, -L4 * 0.12], [s * span * 0.45, 0, -L4 * 0.1], s, 0.92);
     tri([0, 0, -L4 * 0.12], [s * span * 0.5, 0, L4 * 0.1], [s * span * 0.45, 0, -L4 * 0.1], s * 0.5, 0.95);
   }
-  const g = new THREE47.BufferGeometry();
-  g.setAttribute("position", new THREE47.Float32BufferAttribute(pos, 3));
-  g.setAttribute("aWing", new THREE47.Float32BufferAttribute(wing, 1));
-  g.setAttribute("color", new THREE47.Float32BufferAttribute(col, 3));
+  const g = new THREE48.BufferGeometry();
+  g.setAttribute("position", new THREE48.Float32BufferAttribute(pos, 3));
+  g.setAttribute("aWing", new THREE48.Float32BufferAttribute(wing, 1));
+  g.setAttribute("color", new THREE48.Float32BufferAttribute(col, 3));
   g.computeVertexNormals();
   return g;
 }
 function birdMat(color, key2) {
-  const m = new THREE47.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.85, side: THREE47.DoubleSide });
+  const m = new THREE48.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.85, side: THREE48.DoubleSide });
   return atmoMat(m, key2, (sh) => {
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float aWing;\nattribute vec2 aFlap;\nuniform float uTime;").replace("#include <begin_vertex>", `#include <begin_vertex>
         {
@@ -48757,22 +49474,22 @@ function birdMat(color, key2) {
 }
 var Flock = class {
   constructor(n, geo, mat, scene) {
-    this.mesh = new THREE47.InstancedMesh(geo, mat, n);
-    this.flap = new THREE47.InstancedBufferAttribute(new Float32Array(n * 2), 2);
-    this.flap.setUsage(THREE47.DynamicDrawUsage);
+    this.mesh = new THREE48.InstancedMesh(geo, mat, n);
+    this.flap = new THREE48.InstancedBufferAttribute(new Float32Array(n * 2), 2);
+    this.flap.setUsage(THREE48.DynamicDrawUsage);
     geo.setAttribute("aFlap", this.flap);
-    this.mesh.instanceMatrix.setUsage(THREE47.DynamicDrawUsage);
+    this.mesh.instanceMatrix.setUsage(THREE48.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = false;
     this.mesh.count = 0;
     scene.add(this.mesh);
   }
 };
-var _m9 = new THREE47.Matrix4();
-var _q11 = new THREE47.Quaternion();
-var _e6 = new THREE47.Euler(0, 0, 0, "YXZ");
-var _p7 = new THREE47.Vector3();
-var _s6 = new THREE47.Vector3(1, 1, 1);
+var _m9 = new THREE48.Matrix4();
+var _q11 = new THREE48.Quaternion();
+var _e6 = new THREE48.Euler(0, 0, 0, "YXZ");
+var _p7 = new THREE48.Vector3();
+var _s6 = new THREE48.Vector3(1, 1, 1);
 var Birds = class {
   constructor(scene, blocks, statics) {
     this.gullF = new Flock(36, birdGeo(1.25, 0.6, 0.08), birdMat(15921386, "gull"), scene);
@@ -48948,7 +49665,7 @@ var Birds = class {
 };
 
 // src/world/grass.js
-import * as THREE48 from "three";
+import * as THREE49 from "three";
 var C3 = 6;
 var R = 46;
 var CAP3 = 2e4;
@@ -48974,8 +49691,8 @@ function bladeTexture() {
     g.quadraticCurveTo(x + lean * 0.3 + w * 0.3, H2 - h * 0.6, x + w, H2);
     g.fill();
   }
-  const t = new THREE48.CanvasTexture(c);
-  t.colorSpace = THREE48.SRGBColorSpace;
+  const t = new THREE49.CanvasTexture(c);
+  t.colorSpace = THREE49.SRGBColorSpace;
   t.anisotropy = 4;
   return t;
 }
@@ -48990,17 +49707,17 @@ function tuftGeo() {
       nor.push(0, 1, 0);
     }
   }
-  const g = new THREE48.BufferGeometry();
-  g.setAttribute("position", new THREE48.Float32BufferAttribute(pos, 3));
-  g.setAttribute("uv", new THREE48.Float32BufferAttribute(uv, 2));
-  g.setAttribute("normal", new THREE48.Float32BufferAttribute(nor, 3));
+  const g = new THREE49.BufferGeometry();
+  g.setAttribute("position", new THREE49.Float32BufferAttribute(pos, 3));
+  g.setAttribute("uv", new THREE49.Float32BufferAttribute(uv, 2));
+  g.setAttribute("normal", new THREE49.Float32BufferAttribute(nor, 3));
   return g;
 }
 var Grass = class {
   constructor(scene, blocks, statics) {
     this.blocks = blocks;
     this.statics = statics;
-    const m = new THREE48.MeshStandardMaterial({ map: bladeTexture(), alphaTest: 0.45, side: THREE48.DoubleSide, roughness: 0.9, color: 16777215 });
+    const m = new THREE49.MeshStandardMaterial({ map: bladeTexture(), alphaTest: 0.45, side: THREE49.DoubleSide, roughness: 0.9, color: 16777215 });
     this.mat = atmoMat(m, "grass", (sh) => {
       sh.uniforms.uGrassC = this.uC;
       sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform float uWind;\nuniform vec3 uGrassC;").replace("#include <begin_vertex>", `#include <begin_vertex>
@@ -49015,8 +49732,8 @@ var Grass = class {
             transformed.z += cos(ph * 0.8) * k * 0.22;
           }`);
     });
-    this.uC = { value: new THREE48.Vector3() };
-    this.mesh = new THREE48.InstancedMesh(tuftGeo(), this.mat, CAP3);
+    this.uC = { value: new THREE49.Vector3() };
+    this.mesh = new THREE49.InstancedMesh(tuftGeo(), this.mat, CAP3);
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = false;
@@ -49048,7 +49765,7 @@ var Grass = class {
     return true;
   }
   rebuild(cx, cz) {
-    const m = new THREE48.Matrix4(), q = new THREE48.Quaternion(), s = new THREE48.Vector3(), p = new THREE48.Vector3(), up = new THREE48.Vector3(0, 1, 0);
+    const m = new THREE49.Matrix4(), q = new THREE49.Quaternion(), s = new THREE49.Vector3(), p = new THREE49.Vector3(), up = new THREE49.Vector3(0, 1, 0);
     let n = 0;
     const r = Math.ceil(R / C3);
     for (let i = -r; i <= r && n < CAP3; i++) for (let j = -r; j <= r && n < CAP3; j++) {
@@ -49081,15 +49798,15 @@ var Grass = class {
 };
 
 // src/engine/probe.js
-import * as THREE49 from "three";
+import * as THREE50 from "three";
 var PROBE_LAYER = 3;
 var ReflectionProbe = class {
   constructor(renderer, scene, size = 128) {
     this.r = renderer;
     this.scene = scene;
-    this.rt = new THREE49.WebGLCubeRenderTarget(size, { type: THREE49.HalfFloatType, generateMipmaps: false });
+    this.rt = new THREE50.WebGLCubeRenderTarget(size, { type: THREE50.HalfFloatType, generateMipmaps: false });
     this.rt.texture.name = "reflectionProbe";
-    this.cam = new THREE49.CubeCamera(0.5, 1200, this.rt);
+    this.cam = new THREE50.CubeCamera(0.5, 1200, this.rt);
     this.cam.coordinateSystem = renderer.coordinateSystem;
     this.cam.updateCoordinateSystem();
     for (const c of this.cam.children) c.layers.set(PROBE_LAYER);
@@ -49153,7 +49870,7 @@ var ReflectionProbe = class {
 };
 
 // src/ui/photo.js
-import * as THREE50 from "three";
+import * as THREE51 from "three";
 var FILTERS = [
   { name: "기본" },
   { name: "따뜻한 필름", sat: 1.24, contrast: 1.12, tint: [1.06, 1, 0.9], vig: 0.48, grain: 0.035 },
@@ -49200,13 +49917,13 @@ var PhotoMode = class {
     G.atmos.timeFrozen = true;
     this.saved = { fov: cam.fov, grade: KEYS.map((k) => gu[k].value), tint: gu.uTint.value.clone() };
     this.pos = cam.position.clone();
-    const e = new THREE50.Euler().setFromQuaternion(cam.quaternion, "YXZ");
+    const e = new THREE51.Euler().setFromQuaternion(cam.quaternion, "YXZ");
     this.yaw = e.y;
     this.pitch = e.x;
     this.roll = 0;
     this.fov = cam.fov;
     const P3 = G.player, v = P3.vehicle;
-    this.anchor = new THREE50.Vector3(v ? v.x : P3.pos.x, v ? v.y : P3.pos.y, v ? v.z : P3.pos.z);
+    this.anchor = new THREE51.Vector3(v ? v.x : P3.pos.x, v ? v.y : P3.pos.y, v ? v.z : P3.pos.z);
     this.setFilter(0);
     document.getElementById("hud").classList.add("photo");
     this.el.hidden = false;
@@ -49607,13 +50324,13 @@ function updateTitleCamera(dt) {
 var fpsAcc = 0;
 var fpsN = 0;
 var fpsT = 0;
-var clock = new THREE51.Clock();
-var focus = new THREE51.Vector3();
+var clock = new THREE52.Clock();
+var focus = new THREE52.Vector3();
 var frameErrors = 0;
-var _cutV = new THREE51.Vector3();
-var _sunV = new THREE51.Vector3();
-var _probeC = new THREE51.Vector3();
-var _white = new THREE51.Color(1, 1, 1);
+var _cutV = new THREE52.Vector3();
+var _sunV = new THREE52.Vector3();
+var _probeC = new THREE52.Vector3();
+var _white = new THREE52.Color(1, 1, 1);
 var AE = { strength: 0.4, day: -2.1, night: -5.1 };
 G.AE = AE;
 var _lensHit = {};
@@ -49687,6 +50404,7 @@ function frameInner() {
   G.dt = dt;
   G.simTime += dt;
   if (sim) {
+    if (G.jetskis) G.jetskis.update(dt);
     if (G.mode === "play") G.player.update(dt);
     else G.player.syncMesh();
     G.traffic.update(dt);
@@ -49824,7 +50542,7 @@ function warmUp(R2, scene, camera) {
       o.visible = true;
     }
   });
-  const rt = new THREE51.WebGLRenderTarget(320, 180, { type: THREE51.HalfFloatType });
+  const rt = new THREE52.WebGLRenderTarget(320, 180, { type: THREE52.HalfFloatType });
   R2.r.shadowMap.needsUpdate = true;
   R2.r.setRenderTarget(rt);
   R2.r.render(scene, camera);
@@ -49888,8 +50606,8 @@ async function boot() {
   const app = $2("app");
   const R2 = new Renderer(app);
   R2.r.info.autoReset = false;
-  const scene = new THREE51.Scene();
-  const camera = new THREE51.PerspectiveCamera(G.settings.fov, window.innerWidth / window.innerHeight, 0.3, 24e3);
+  const scene = new THREE52.Scene();
+  const camera = new THREE52.PerspectiveCamera(G.settings.fov, window.innerWidth / window.innerHeight, 0.3, 24e3);
   G.renderer = R2;
   G.scene = scene;
   G.camera = camera;
@@ -49975,6 +50693,7 @@ async function boot() {
     });
   }
   G.helis = new Helis(scene);
+  G.jetskis = new JetSkis(scene);
   G.weapons = new Weapons(scene);
   G.player = new Player(scene, START.x, START.z);
   G.player.heading = START.heading;
@@ -50022,9 +50741,9 @@ async function boot() {
         if (i >= 0) G.helis.list.splice(i, 1);
       }
     });
-    const box3 = new THREE51.BoxGeometry(0.1, 0.1, 0.1);
-    const dummies = [new THREE51.MeshStandardMaterial(), new THREE51.MeshStandardMaterial({ emissive: 3355443, emissiveIntensity: 0.4 }), new THREE51.MeshBasicMaterial({ transparent: true, opacity: 0.2, depthWrite: false }), new THREE51.MeshBasicMaterial()].map((m) => {
-      const d = new THREE51.Mesh(box3, m);
+    const box3 = new THREE52.BoxGeometry(0.1, 0.1, 0.1);
+    const dummies = [new THREE52.MeshStandardMaterial(), new THREE52.MeshStandardMaterial({ emissive: 3355443, emissiveIntensity: 0.4 }), new THREE52.MeshBasicMaterial({ transparent: true, opacity: 0.2, depthWrite: false }), new THREE52.MeshBasicMaterial()].map((m) => {
+      const d = new THREE52.Mesh(box3, m);
       d.position.set(0, -50, 0);
       scene.add(d);
       return d;

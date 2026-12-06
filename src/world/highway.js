@@ -369,6 +369,7 @@ export class Highway {
     if (P.state === 'dead' || P.state === 'busted') return '지금은 이동할 수 없어요.';
     if (P.state !== 'foot' && P.state !== 'drive' && P.state !== 'sit' && P.state !== 'bus') return '타고 내리는 중에는 이동할 수 없어요.';
     if (P.vehicle && P.vehicle.isHeli) return '헬기는 하이웨이에 가져갈 수 없어요. 내려서 다시 시도하세요.';
+    if (P.vehicle && P.vehicle.isBoat) return '제트스키는 하이웨이에 가져갈 수 없어요. 내려서 다시 시도하세요.';
     if (P.vehicle && P.vehicle.spec.tank) return '전차는 하이웨이에 올라갈 수 없어요.';
     return null;
   }

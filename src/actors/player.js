@@ -6,7 +6,7 @@ import { Actor } from './actor.js';
 import { Humanoid, playerPalette, PLAYER_VARIANT, BLOW } from './humanoid.js';
 import { Inventory, WEAPONS, WEAPON_BY_ID, makeGunMesh } from '../combat/weapons.js';
 import { clamp, damp, dampAngle, wrapAngle, lerp, smoothstep } from '../core/math.js';
-import { groundHeight } from '../world/layout.js';
+import { groundHeight, SEA_LEVEL } from '../world/layout.js';
 import { BUS } from '../vehicles/busmodel.js';
 import { FARE } from '../ai/buses.js';
 import { GRAB, grabbable, startGrab, endGrab, release, stepGrab, stepHeld, tearFree, grabStrike, grabShove, grabThrow, canSlam, grabAnim, gripTargets } from '../combat/grapple.js';
@@ -471,6 +471,11 @@ export class Player extends Actor {
       const d = Math.min(d1, d2, d3 * 0.7);
       if (d < bd) { bd = d; best = v; }
     }
+    if (G.jetskis) for (const j of G.jetskis.list) {
+      if (j.destroyed || j.driver || j.speed > 6) continue;
+      const d = (j.x - this.pos.x) ** 2 + (j.z - this.pos.z) ** 2;
+      if (d < 4.2 * 4.2 && Math.abs(j.y - this.pos.y) < 2.6 && d < bd + 4) { bd = d; best = j; }
+    }
     if (G.helis) for (const h of G.helis.list) {
       if (h.destroyed || h.police) continue;
       const d = (h.x - this.pos.x) ** 2 + (h.z - this.pos.z) ** 2;
@@ -485,6 +490,7 @@ export class Player extends Actor {
     this.enterT = 0;
     this.enterTarget = v;
     if (v.isHeli) { this.seq = null; this.enterFrom = this.pos.clone(); v.driver = 'player'; return; }
+    if (v.isBoat) { this.seq = null; this.enterFrom = this.pos.clone(); this.enterT = 0; v.driver = 'player'; this.swimming = false; return; }
     this.seq = { v, stage: 'walk', t: 0, jack: !!(v.driver && v.driver !== 'player') };
     if (v.ai) v.ai.hold = true;
     if (this.seq.jack && G.speech) G.speech.say('playerJack', this.voice, { priority: 3, cooldown: 2500 });
@@ -600,7 +606,7 @@ export class Player extends Actor {
     v.persistent = true;
     v.sleeping = false;
     if (G.hud) G.hud.vehicleName(v.spec.name);
-    if (G.audio) { G.audio.door(v.x, v.z); G.audio.radioOn(); }
+    if (G.audio) { if (!v.isBoat) G.audio.door(v.x, v.z); G.audio.radioOn(); }
     G.cam.yaw = v.heading + Math.PI;
   }
 
@@ -623,20 +629,31 @@ export class Player extends Actor {
     let [ex, ez] = v.local(v.halfW + 0.85, 0.2);
     const probe = { x: ex, z: ez };
     if (G.world.statics.resolveCircle(probe, v.y, 1.6, 0.4)) { [ex, ez] = v.local(-v.halfW - 0.85, 0.2); }
-    this.pos.set(ex, Math.max(groundHeight(ex, ez), v.y), ez);
+    if (v.isBoat) {
+      let bestD = Infinity;
+      for (const [lx, lz] of [[1.5, 0.2], [-1.5, 0.2], [0, 2.4], [0, -2.4], [1.7, 1.4], [-1.7, 1.4], [1.7, -1.2], [-1.7, -1.2], [2.6, 0.2], [-2.6, 0.2], [0, 3.2], [0, -3.2], [0.9, -3.1], [-0.9, -3.1], [0.9, 3.1], [-0.9, 3.1], [0, -4]]) {
+        const [px, pz] = v.local(lx, lz), gy = groundHeight(px, pz, v.y + 2.5);
+        if (gy < SEA_LEVEL - 0.25 || gy > v.y + 2.4) continue;
+        const pr = { x: px, z: pz };
+        if (G.world.statics.resolveCircle(pr, gy, 1.6, 0.35)) continue;
+        const d = lx * lx + lz * lz;
+        if (d < bestD) { bestD = d; ex = px; ez = pz; }
+      }
+    }
+    this.pos.set(ex, Math.max(groundHeight(ex, ez, v.y + 2.5), v.y), ez);
     this.heading = v.heading;
     this.vehicle = null;
     this.hidden = false;
     v.driver = null;
     v.inThrottle = 0; v.inBrake = 0; v.inSteer = 0; v.inHandbrake = sp < 4; v.inBoost = false;
     v.siren = false;
-    if (G.audio) { G.audio.radioOff(); G.audio.door(v.x, v.z); }
+    if (G.audio) { G.audio.radioOff(); if (!v.isBoat) G.audio.door(v.x, v.z); }
     if (sp > 6 && !force) {
       this.state = 'foot';
       this.bailing = true;
-      this.knock(v.vx * 0.7, 3, v.vz * 0.7, Math.max(0, sp - 12) * 2.5, null);
+      this.knock(v.vx * 0.7, 3, v.vz * 0.7, Math.max(0, sp - 12) * (v.isBoat ? 1.2 : 2.5), null);
       this.bailing = false;
-      if (G.hud) G.hud.toast('달리는 차에서 <b>뛰어내렸습니다!</b>');
+      if (G.hud) G.hud.toast(v.isBoat ? '제트스키에서 <b>튕겨 나갔습니다!</b>' : '달리는 차에서 <b>뛰어내렸습니다!</b>');
     } else {
       this.state = this.dead ? 'dead' : 'foot';
       this.vel.set(v.vx * 0.5, 0, v.vz * 0.5);
@@ -676,7 +693,15 @@ export class Player extends Actor {
       this.enterT += dt / 0.55;
       const v = this.enterTarget;
       if (!v || v.removed || v.destroyed) { this.state = 'foot'; }
-      else {
+      else if (v.isBoat) {
+        // a step and a hop across onto the seat, swinging a leg over
+        const k = Math.min(1, this.enterT), e = k * k * (3 - 2 * k);
+        const seat = this.carPoint(v, v.seat.x, v.seat.y - 0.5, v.seat.z), f = this.enterFrom;
+        this.pos.set(lerp(f.x, seat.x, e), lerp(f.y, seat.y, e) + Math.sin(k * Math.PI) * 0.45, lerp(f.z, seat.z, e));
+        this.heading = dampAngle(this.heading, k < 0.3 ? Math.atan2(v.x - f.x, v.z - f.z) : v.heading, 10, dt);
+        this.human.animate(dt, { speed: 0, grounded: k > 0.85, sit: k > 0.5, straddle: true });
+        if (this.enterT >= 1) this.finishEnter();
+      } else {
         const [dx, dz] = v.local(v.halfW + 0.55, 0.3);
         this.pos.x = THREE.MathUtils.lerp(this.enterFrom.x, dx, Math.min(1, this.enterT));
         this.pos.z = THREE.MathUtils.lerp(this.enterFrom.z, dz, Math.min(1, this.enterT));
@@ -1344,9 +1369,9 @@ export class Player extends Actor {
       wheel = this.wheelGrip || (this.wheelGrip = { c: new THREE.Vector3(), a: new THREE.Vector3(), r: 0, turn: 0 });
       const rc = v.rim.c, st = v.seat;
       wheel.c.set(rc[0] - st.x, rc[1] - (st.y - 0.5), rc[2] - st.z);
-      wheel.a.fromArray(v.rim.a); wheel.r = v.rim.r; wheel.turn = -(v.steer || 0) * 6.5;
+      wheel.a.fromArray(v.rim.a); wheel.r = v.rim.r; wheel.turn = v.isBoat ? -(v.steer || 0) * 0.38 : -(v.steer || 0) * 6.5;
     }
-    this.human.animate(dt, { speed: 0, grounded: true, sit: true, steer: v.inSteer, wheel });
+    this.human.animate(dt, { speed: 0, grounded: true, sit: true, steer: v.inSteer, wheel, straddle: !!v.isBoat });
     if (this.gun) this.gun.visible = false;
     this.syncMesh();
     const r = this.human.root;

@@ -11,6 +11,7 @@ import { CameraRig } from './engine/camera.js';
 import { Fleet } from './vehicles/fleet.js';
 import { loadCarModels } from './vehicles/carmodels.js';
 import { Helis } from './vehicles/heli.js';
+import { JetSkis } from './vehicles/jetski.js';
 import { FX } from './fx/fx.js';
 import { Weapons } from './combat/weapons.js';
 import { Player } from './actors/player.js';
@@ -197,6 +198,8 @@ function frameInner() {
   G.simTime += dt;
 
   if (sim) {
+    // (the jet skis move first: their rider is seated where the hull is drawn this frame)
+    if (G.jetskis) G.jetskis.update(dt);
     if (G.mode === 'play') G.player.update(dt);
     else G.player.syncMesh();
     G.traffic.update(dt);
@@ -467,6 +470,7 @@ async function boot() {
     else carModelsP.then((m) => { if (m) G.fleet.attachModels(m); });
   }
   G.helis = new Helis(scene);
+  G.jetskis = new JetSkis(scene);
   G.weapons = new Weapons(scene);
   G.player = new Player(scene, START.x, START.z);
   G.player.heading = START.heading;

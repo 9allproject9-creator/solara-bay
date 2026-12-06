@@ -297,7 +297,7 @@ export class Missions {
     }
 
     // activity start markers
-    if (!this.active && v && !v.isHeli && !storyBusy) {
+    if (!this.active && v && !v.isHeli && !v.isBoat && !storyBusy) {
       for (const m of this.raceMarkers) if ((m.x - px) ** 2 + (m.z - pz) ** 2 < m.r * m.r) this.startRace(m.race);
       for (const m of this.jobMarkers) if (!this.active && (m.x - px) ** 2 + (m.z - pz) ** 2 < m.r * m.r) this.startDelivery();
     }
@@ -427,7 +427,7 @@ export class Missions {
   // ---------- stunt jumps ----------
   updateStunt(dt, v) {
     const s = this.stunt;
-    if (!v || v.isHeli) { if (s) this.stunt = null; G.slowmo = G.player.dead ? G.slowmo : (G.cheats.slowmo ? 0.5 : 1); return; }
+    if (!v || v.isHeli || v.isBoat) { if (s) this.stunt = null; G.slowmo = G.player.dead ? G.slowmo : (G.cheats.slowmo ? 0.5 : 1); return; }
     if (!s && v.airborne && v.airTime < 0.05 && v.vy > 3.5) {
       // took off: near a ramp?
       let rampI = -1;

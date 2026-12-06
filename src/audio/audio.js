@@ -441,7 +441,7 @@ export class AudioSys {
     const e = this.engine;
     if (v && !paused) {
       const rpm = v.rpm;
-      const base = v.type === 'muscle' ? 0.42 : v.type === 'super' || v.type === 'sports' ? 0.62 : v.type === 'van' || v.type === 'pickup' ? 0.38 : 0.5;
+      const base = v.type === 'jetski' ? 0.8 : v.type === 'muscle' ? 0.42 : v.type === 'super' || v.type === 'sports' ? 0.62 : v.type === 'van' || v.type === 'pickup' ? 0.38 : 0.5;
       const f0 = (rpm / 60) * 2 * base;
       e.o1.frequency.setTargetAtTime(f0, t, 0.03);
       e.o2.frequency.setTargetAtTime(f0 * 0.5, t, 0.03);

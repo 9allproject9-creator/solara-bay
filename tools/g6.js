@@ -18,6 +18,11 @@ window.G6SETS = {
     { label: '흐림', pos: [-760, 4, 0], look: [0, 300, -300], hour: 13, weather: 'cloudy', player: [-740, 0] },
     { label: '밤 도시 위 구름', pos: [-760, 4, 0], look: [0, 250, 0], hour: 23, player: [-740, 0] },
   ],
+  jet: [
+    { label: '서쪽 해변의 제트스키', pos: [-768, 2.2, 28], look: [-781, -0.4, 41], hour: 15, player: [-740, 30] },
+    { label: '마리나 부두 끝 제트스키', pos: [831, 2.4, 405], look: [839, -0.3, 400], hour: 17.2, player: [800, 400] },
+    { label: '해질녘 물가의 제트스키', pos: [-792, 1.4, 55], look: [-781, -0.2, 40], hour: 18.5, player: [-740, 50] },
+  ],
   night: [
     { label: '다리 위에서 본 밤 도심', pos: [-300, 14, -880], look: [0, 40, -300], hour: 22, player: [-300, -880] },
     { label: '해변을 따라 본 밤바다', pos: [-760, 3, 250], look: [-700, 2, -500], hour: 22.5, player: [-740, 250] },
@@ -109,5 +114,81 @@ window.g6lum = async (set = 'main') => {
   }
   if (ph.on) ph.exit();
   G.atmos.timeFrozen = false;
+  return out;
+};
+
+// a jet ski ride (vehicles/jetski.js) through the real chase camera: the player gets on one, then held keys drive it.
+// Returns what it did (speed, height, health, state) at each picture.
+window.g6ride = async (name, hour = 16.5, k = 0) => {
+  const G = window.__G, r = G.renderer.r, P = G.player, I = G.input, ph = G.photo;
+  r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
+  if (ph.on) ph.exit();
+  if (P.vehicle) P.exitVehicle(true);
+  G.atmos.setHour(hour); G.atmos.timeFrozen = true; G.atmos.setWeather('clear', true);
+  const J = G.jetskis.list[k];
+  const run = (n) => { for (let i = 0; i < n; i++) window.__frame(); };
+  const press = (codes) => { I.down.clear(); for (const c of codes) I.down.add(c); };
+  const [sx, sz] = J.local(-2.2, 0);
+  P.pos.set(sx, J.y + 0.6, sz); if (P.vel) P.vel.set(0, 0, 0);
+  run(50);
+  P.enterVehicle(J); run(50);
+  const cols = 3, W = 512, H = 320, labels = [];
+  const c = document.createElement('canvas'); c.width = cols * W; c.height = 3 * H;
+  const g = c.getContext('2d'), W0 = r.domElement.width, H0 = r.domElement.height, out = [];
+  const snap = (label) => {
+    const n = labels.length; labels.push(label);
+    g.drawImage(r.domElement, 0, 0, W0, H0, (n % cols) * W, Math.floor(n / cols) * H, W, H);
+    g.fillStyle = '#000a'; g.fillRect((n % cols) * W, Math.floor(n / cols) * H, W, 22);
+    g.fillStyle = '#fff'; g.font = 'bold 14px sans-serif'; g.fillText(label, (n % cols) * W + 8, Math.floor(n / cols) * H + 16);
+    out.push(`${label}: ${(J.speed * 3.6).toFixed(0)} km/h y ${J.y.toFixed(2)} hp ${J.health.toFixed(0)} state ${P.state} veh ${!!P.vehicle} air ${J.airborne}`);
+  };
+  G.cam.mode = 0;
+  snap('탄 직후');
+  press(['KeyW']); run(150); snap('가속 2.5초');
+  press(['KeyW', 'KeyA']); run(70); snap('왼쪽으로 꺾기');
+  press(['KeyW', 'ShiftLeft']); run(100); snap('부스트');
+  press(['KeyW', 'Space']); run(2); press(['KeyW']); run(16); snap('점프');
+  run(70);
+  G.cam.mode = 2; run(25); snap('1인칭(라이더 눈)'); G.cam.mode = 0;
+  press(['KeyW', 'KeyD']); run(40);
+  // side and three-quarter views of the rider, the sim paused in photo mode
+  ph.enter();
+  for (const [lx, ly, lz, lab] of [[3.6, 1.0, 0.6, '옆모습'], [2.4, 1.5, 3.6, '앞 3/4'], [-1.2, 2.2, -6, '뒤에서(항적)']]) {
+    const [px, pz] = J.local(lx, lz);
+    ph.pos.set(px, J.y + ly, pz); ph.anchor.set(px, J.y + ly, pz);
+    const dx = J.x - px, dy = J.y + 0.9 - (J.y + ly), dz = J.z - pz;
+    ph.yaw = Math.atan2(-dx, -dz); ph.pitch = Math.atan2(dy, Math.hypot(dx, dz)); ph.roll = 0; ph.fov = 50;
+    run(6); snap(lab);
+  }
+  ph.exit();
+  press([]);
+  G.atmos.timeFrozen = false;
+  await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.88) });
+  return out;
+};
+
+// getting on and off a jet ski: from the pier it is moored at, off onto that pier, off in open water (swimming), and
+// back on from the water. Returns where the player ended up each time.
+window.g6board = async (k = 3) => {
+  const G = window.__G, P = G.player, I = G.input, out = [];
+  G.renderer.r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
+  const run = (n) => { for (let i = 0; i < n; i++) window.__frame(); };
+  if (P.vehicle) P.exitVehicle(true);
+  const J = G.jetskis.list[k];
+  const [sx, sz] = J.local(0, -2.6);
+  P.pos.set(sx, 0.6, sz); P.vel && P.vel.set(0, 0, 0); run(40);
+  out.push(`pier stand: y ${P.pos.y.toFixed(2)} enterable ${P.findEnterable() === J}`);
+  P.enterVehicle(J); run(45);
+  out.push(`on: state ${P.state} veh ${P.vehicle === J}`);
+  P.exitVehicle(); run(30);
+  out.push(`off at pier: y ${P.pos.y.toFixed(2)} swim ${!!P.swimming} state ${P.state}`);
+  P.enterVehicle(J); run(45);
+  I.down.clear(); I.down.add('KeyW'); run(120); I.down.clear(); run(240);
+  out.push(`drove out: ${J.x.toFixed(0)},${J.z.toFixed(0)} speed ${(J.speed * 3.6).toFixed(0)}`);
+  P.exitVehicle(); run(60);
+  out.push(`off at sea: y ${P.pos.y.toFixed(2)} swim ${!!P.swimming} state ${P.state} enterable ${P.findEnterable() === J}`);
+  P.enterVehicle(J); run(45);
+  out.push(`back on from water: state ${P.state} veh ${P.vehicle === J}`);
+  P.exitVehicle(true); run(5);
   return out;
 };

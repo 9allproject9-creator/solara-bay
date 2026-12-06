@@ -637,7 +637,7 @@ export class Story {
         this.cars[d.id] = this.storyCar(d);
         this.nextStep(); return;
       }
-      case 'getcar': if (P.vehicle && !P.vehicle.isHeli) { this.nextStep(); return; } this.mission(d.label); break;
+      case 'getcar': if (P.vehicle && !P.vehicle.isHeli && !P.vehicle.isBoat) { this.nextStep(); return; } this.mission(d.label); break;
       case 'enter': {
         const v = this.cars[d.id];
         if (!v || v.removed) { this.nextStep(); return; }
@@ -719,7 +719,7 @@ export class Story {
         }
         break;
       }
-      case 'getcar': if (P.vehicle && !P.vehicle.isHeli) this.nextStep(); break;
+      case 'getcar': if (P.vehicle && !P.vehicle.isHeli && !P.vehicle.isBoat) this.nextStep(); break;
       case 'enter': {
         const v = this.cars[d.id];
         if (!v || v.removed || v.destroyed) { this.failChapter('차가 부서졌습니다'); return; }

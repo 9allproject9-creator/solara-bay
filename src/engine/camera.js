@@ -87,7 +87,8 @@ export class CameraRig {
         // cockpit view from the driver's eyes: dashboard, gauges and the steering wheel in front (the eyes sit
         // above and a little behind the hips: the back of the seat leans back)
         const st = fromSeat ? veh.seats[R.si] : veh.seat;
-        pos.copy(p.carPoint(veh, st.x, st.y + 0.64, st.z - 0.1));
+        // (astride a jet ski the rider leans in over the bars: the eyes are ahead of the hips)
+        pos.copy(veh.isBoat ? p.carPoint(veh, st.x, st.y + 0.66, st.z + 0.24) : p.carPoint(veh, st.x, st.y + 0.64, st.z - 0.1));
         // getting out, the view goes with the eyes (left at the seat it would watch the back of your own jacket
         // climb out of the door)
         this.exitK = p.state === 'exit' ? Math.min(1, (this.exitK || 0) + dt * 4) : 0;

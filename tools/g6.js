@@ -192,3 +192,153 @@ window.g6board = async (k = 3) => {
   P.exitVehicle(true); run(5);
   return out;
 };
+
+// Round 27: the sun's glint and the lens flare with the sun clear in the frame, the bridge pylon's wash up close
+const sunAim = (dp = -0.12, cloud = 0.06) => (G, i) => {
+  if (i !== 0) return;
+  const A = G.atmos, ph = G.photo, s = A.sunDir;
+  A.w.cloud = cloud; if (A.clouds) A.clouds.dirty = true;
+  ph.yaw = Math.atan2(-s.x, -s.z); ph.pitch = Math.atan2(s.y, Math.hypot(s.x, s.z)) + dp;
+};
+window.G6SETS.fix = [
+  { label: '해 정면 골든 아워(맑음)', pos: [-772, 3, 60], look: [-1600, 0, 260], hour: 17.6, player: [-740, 60], tick: sunAim(-0.1) },
+  { label: '해 정면 오후(맑음)', pos: [-772, 3, 60], look: [-1600, 0, 260], hour: 16.2, player: [-740, 60], tick: sunAim(-0.2) },
+  { label: '해 지기 직전 바다', pos: [-772, 2, 60], look: [-1600, 0, 260], hour: 18.3, player: [-740, 60], tick: sunAim(-0.04) },
+  { label: '밤 다리 탑 가까이', pos: [-291, 10.6, -824], look: [-287, 20, -850], hour: 22, player: [-295, -824] },
+  { label: '밤 다리 탑 중간 거리', pos: [-340, 12, -770], look: [-300, 24, -850], hour: 22, player: [-330, -770] },
+  { label: '밤 다리 멀리(해변)', pos: [-420, 4, -690], look: [-300, 26, -850], hour: 22.5, player: [-420, -690] },
+];
+
+// Round 27: the cloud shapes seen from the side (towers, slabs) and from below
+window.G6SETS.cl2 = [
+  { label: '해질녘 지평선 구름', pos: [-760, 3, 0], look: [-1600, 140, -500], hour: 18.75, player: [-740, 0] },
+  { label: '오후 옆에서 본 뭉게구름', pos: [-760, 3, 0], look: [0, 160, -200], hour: 15, player: [-740, 0] },
+  { label: '올려다본 구름', pos: [-760, 3, 0], look: [-700, 900, -300], hour: 13, player: [-740, 0] },
+  { label: '맑은 날 해 쪽(적은 구름)', pos: [-772, 3, 60], look: [-1600, 0, 260], hour: 17.6, player: [-740, 60], tick: sunAim(-0.1) },
+  { label: '높은 곳에서 본 구름', pos: [-500, 420, 100], look: [-1500, 600, -200], hour: 16, player: [-500, 100] },
+  { label: '흐린 날 옆모습', pos: [-760, 3, 0], look: [0, 160, -200], hour: 14, weather: 'cloudy', player: [-740, 0] },
+];
+window.G6SETS.cloudBig = [
+  { label: '해질녘 구름 가까이(원본 크기)', pos: [-760, 3, 0], look: [-1600, 320, -500], hour: 18.75, player: [-740, 0], fov: 50 },
+];
+window.G6SETS.swell = [
+  { label: '서쪽 바다 너울(낮은 눈높이)', pos: [-806, 1.2, 40], look: [-1000, -1, 70], hour: 15, player: [-770, 40] },
+  { label: '너울 옆에서', pos: [-830, 3, 120], look: [-900, -2, 20], hour: 16.5, player: [-770, 120] },
+  { label: '해변 쪽으로 밀려오는 너울', pos: [-900, 4, 60], look: [-760, -1, 40], hour: 15.5, player: [-770, 60] },
+  { label: '격자 끝과 먼 바다 이음매', pos: [-800, 30, 60], look: [-1150, -2, 60], hour: 14, player: [-770, 60] },
+  { label: '마리나(잔잔해야 함)', pos: [850, 4, 380], look: [830, -0.4, 430], hour: 15, player: [800, 400] },
+  { label: '밤 너울', pos: [-806, 1.5, 40], look: [-1000, -1, 70], hour: 22.5, player: [-770, 40] },
+];
+
+// riding the swell flat out away from the west beach: how often it flies off a crest without Space, how long the
+// longest flight is, and whether the hull keeps to the surface the sea shows (gap = hull bottom - water)
+window.g6surf = async (name, k = 0, secs = 12) => {
+  const G = window.__G, r = G.renderer.r, P = G.player, I = G.input, ph = G.photo;
+  r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
+  if (ph.on) ph.exit();
+  if (P.vehicle) P.exitVehicle(true);
+  G.atmos.setHour(15.5); G.atmos.timeFrozen = true; G.atmos.setWeather('clear', true);
+  const J = G.jetskis.list[k];
+  const run = (n) => { for (let i = 0; i < n; i++) window.__frame(); };
+  const press = (codes) => { I.down.clear(); for (const c of codes) I.down.add(c); };
+  const [sx, sz] = J.local(-2.2, 0);
+  P.pos.set(sx, J.y + 0.6, sz); if (P.vel) P.vel.set(0, 0, 0);
+  run(50); P.enterVehicle(J); run(50);
+  const W = 512, H = 320, c = document.createElement('canvas'); c.width = 3 * W; c.height = H;
+  const g = c.getContext('2d'), W0 = r.domElement.width, H0 = r.domElement.height;
+  let n = 0;
+  const snap = (label) => {
+    g.drawImage(r.domElement, 0, 0, W0, H0, n * W, 0, W, H);
+    g.fillStyle = '#000a'; g.fillRect(n * W, 0, W, 22); g.fillStyle = '#fff'; g.font = 'bold 14px sans-serif'; g.fillText(label, n * W + 8, 16); n++;
+  };
+  let airStarts = 0, wasAir = false, airT = 0, maxAir = 0, gapMin = 9, gapMax = -9, swMin = 9, swMax = -9, frames = 0;
+  press(['KeyW']);
+  for (let i = 0; i < secs * 60; i++) {
+    window.__frame(); frames++;
+    if (J.airborne && !wasAir) { airStarts++; airT = 0; }
+    if (J.airborne) { airT += 1 / 60; maxAir = Math.max(maxAir, airT); }
+    wasAir = J.airborne;
+    const sw = J.surf - (-0.6);
+    swMin = Math.min(swMin, sw); swMax = Math.max(swMax, sw);
+    if (!J.airborne && i > 120) { const gap = J.y - J.surf; gapMin = Math.min(gapMin, gap); gapMax = Math.max(gapMax, gap); }
+    if (i === secs * 60 - 200) {
+      ph.enter();
+      const [px, pz] = J.local(5, 1.5);
+      ph.pos.set(px, J.y + 1.2, pz); ph.anchor.set(px, J.y + 1.2, pz);
+      ph.yaw = Math.atan2(-(J.x - px), -(J.z - pz)); ph.pitch = -0.08; ph.roll = 0; ph.fov = 55;
+      run(4); snap('너울 위 옆모습'); ph.exit();
+    }
+  }
+  G.cam.mode = 0; run(20); snap('뒤 카메라');
+  ph.enter();
+  const [qx, qz] = J.local(-1.5, -9);
+  ph.pos.set(qx, J.y + 2.5, qz); ph.anchor.set(qx, J.y + 2.5, qz);
+  ph.yaw = Math.atan2(-(J.x - qx), -(J.z - qz)); ph.pitch = -0.12; ph.roll = 0; ph.fov = 55;
+  run(4); snap('뒤에서(항적)'); ph.exit();
+  press([]); G.atmos.timeFrozen = false;
+  await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.88) });
+  return { airStarts, maxAir: +maxAir.toFixed(2), gapMin: +gapMin.toFixed(2), gapMax: +gapMax.toFixed(2), swell: [+swMin.toFixed(2), +swMax.toFixed(2)], x: +J.x.toFixed(0), z: +J.z.toFixed(0), kmh: +(J.speed * 3.6).toFixed(0) };
+};
+
+// the other people on the water: the cruising rider off the west beach, then two stars at sea and the police jet
+// skis that come out. Returns depths at the loop points, the cruiser's progress, the chase distances and shots
+window.g6npc = async (name) => {
+  const G = window.__G, r = G.renderer.r, P = G.player, I = G.input, ph = G.photo, JS = G.jetskis;
+  r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
+  if (ph.on) ph.exit();
+  if (P.vehicle) P.exitVehicle(true);
+  if (G.police) G.police.clear(false);
+  G.atmos.setHour(15.5); G.atmos.timeFrozen = true; G.atmos.setWeather('clear', true);
+  const run = (n) => { for (let i = 0; i < n; i++) window.__frame(); };
+  const press = (codes) => { I.down.clear(); for (const c of codes) I.down.add(c); };
+  const W = 512, H = 320, c = document.createElement('canvas'); c.width = 3 * W; c.height = H;
+  const g = c.getContext('2d'), W0 = r.domElement.width, H0 = r.domElement.height;
+  let n = 0;
+  const snap = (label) => {
+    g.drawImage(r.domElement, 0, 0, W0, H0, n * W, 0, W, H);
+    g.fillStyle = '#000a'; g.fillRect(n * W, 0, W, 22); g.fillStyle = '#fff'; g.font = 'bold 14px sans-serif'; g.fillText(label, n * W + 8, 16); n++;
+  };
+  const look = (j, lx, ly, lz, label) => {
+    ph.enter();
+    const [px, pz] = j.local(lx, lz);
+    ph.pos.set(px, j.y + ly, pz); ph.anchor.set(px, j.y + ly, pz);
+    ph.yaw = Math.atan2(-(j.x - px), -(j.z - pz)); ph.pitch = Math.atan2(j.y + 1 - (j.y + ly), Math.hypot(j.x - px, j.z - pz)); ph.roll = 0; ph.fov = 50;
+    run(4); snap(label); ph.exit();
+  };
+  const out = {};
+  const LP = [[-890, -330], [-985, -60], [-935, 280], [-1010, 520], [-900, 590], [-860, 260], [-880, -80], [905, 160], [995, 330], [935, 620], [1045, 540], [1070, 260]];
+  out.depths = LP.map(([x, z]) => +(-0.6 - G.world.groundHeight(x, z, 0.4)).toFixed(1));
+  P.pos.set(-760, 1, 60); if (P.vel) P.vel.set(0, 0, 0);
+  run(30);
+  const cr = JS.list.find((j) => j.ai && j.ai.kind === 'cruise' && j.ai.loop === 0);
+  out.cruiser = !!cr;
+  if (cr) {
+    const x0 = cr.x, z0 = cr.z;
+    run(600);
+    out.cruiseMoved = +Math.hypot(cr.x - x0, cr.z - z0).toFixed(0); out.cruiseKmh = +(cr.speed * 3.6).toFixed(0);
+    out.cruiseDepth = +(-0.6 - G.world.groundHeight(cr.x, cr.z, 0.4)).toFixed(1);
+    look(cr, 4.5, 1.4, 2.5, 'NPC 제트스키(옆)');
+  }
+  // two stars, out on a jet ski
+  const J = JS.list[0];
+  const [sx, sz] = J.local(-2.2, 0);
+  P.pos.set(sx, J.y + 0.6, sz); run(30); P.enterVehicle(J); run(50);
+  G.police.setHeat(2);
+  let shots = 0; const nf = G.weapons.npcFire.bind(G.weapons);
+  G.weapons.npcFire = (...a) => { shots++; return nf(...a); };
+  press(['KeyW']); run(240); press(['KeyW', 'KeyA']); run(120); press(['KeyW']);
+  const ds = [];
+  for (let i = 0; i < 6; i++) {
+    run(120);
+    const cop = JS.list.find((j) => j.police && j.ai && j.rider && !j.rider.dead);
+    ds.push(cop ? +Math.hypot(cop.x - J.x, cop.z - J.z).toFixed(0) : null);
+  }
+  out.chase = ds; out.shots = shots; out.heat = G.police.heat; out.playerHp = +P.health.toFixed(0); out.onSki = P.vehicle === J;
+  const cop = JS.list.find((j) => j.police && j.rider);
+  if (cop) look(cop, 3.5, 1.3, 3, '경찰 제트스키(옆 앞)');
+  G.cam.mode = 0; run(10); snap('추격 중 뒤 카메라');
+  G.weapons.npcFire = nf;
+  press([]); G.police.clear(false); G.atmos.timeFrozen = false;
+  await fetch('/__shot?name=' + name, { method: 'POST', body: c.toDataURL('image/jpeg', 0.88) });
+  return out;
+};

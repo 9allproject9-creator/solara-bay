@@ -190,7 +190,7 @@ export class Bridges {
     for (const sd of [-1, 1]) {
       S.box(bx + sd * 16 - 4.6, SEA_LEVEL - 9, zc - 5, bx + sd * 16 + 4.6, 0.8, zc + 5, FOOT);
       // the leg in three lifts: washed brightest just above the deck, fading up
-      const lifts = [[0.8, 0.05], [yd + 1.5, 0.85], [yd + 22, 0.45], [top - 4, 0.22]];
+      const lifts = [[0.8, 0.04], [yd + 1.5, 0.4], [yd + 22, 0.24], [top - 4, 0.12]];
       for (let q = 0; q < lifts.length - 1; q++) {
         const [ya, ga] = lifts[q], [yb, gb] = lifts[q + 1];
         const wa = 1.5 - 0.6 * (ya / top), wb = 1.5 - 0.6 * (yb / top), da = 1.8 - 0.5 * (ya / top), db = 1.8 - 0.5 * (yb / top);
@@ -200,7 +200,7 @@ export class Bridges {
     // the strut under the deck, the head where the cables anchor, the aviation light
     const ys = yd - GIRD - 1.6;
     S.box(bx - legX(ys), ys, zc - 1.5, bx + legX(ys), yd - GIRD, zc + 1.5, PYL, gl(0.08));
-    S.prism([bx, top - 5, zc], [1.5, 1.7], [bx, top + 9, zc], [1.2, 1.4], PYL, gl(0.24), gl(0.14));
+    S.prism([bx, top - 5, zc], [1.5, 1.7], [bx, top + 9, zc], [1.2, 1.4], PYL, gl(0.13), gl(0.08));
     S.box(bx - 0.35, top + 9, zc - 0.35, bx + 0.35, top + 9.7, zc + 0.35, rgb('#ff3b30'), [3.2, 0.12, 0.08, 1]);
     // the pylon is solid: its footings, each leg as a stack of boxes round its lean, the strut and the head
     const solid = (x0, y0, z0, x1, y1, z1) => this.world.add({ kind: 'box', minX: x0, maxX: x1, minZ: z0, maxZ: z1, minY: y0, maxY: y1, building: true });

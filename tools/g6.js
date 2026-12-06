@@ -78,3 +78,28 @@ window.g6perf = async (set = 'main', n = 25, prep = null) => {
   G.atmos.timeFrozen = false;
   return out;
 };
+
+// the eye adaptation's measured log2 luminance at each camera of a set (renderer.js AdaptPass), for the AE keys
+window.g6lum = async (set = 'main') => {
+  const G = window.__G, P = G.player, ph = G.photo, R = G.renderer, out = [];
+  R.r.setAnimationLoop(null); G.__fixedDt = 1 / 60;
+  const px = new Float32Array(4);
+  for (const s of window.G6SETS[set]) {
+    if (ph.on) ph.exit();
+    G.atmos.setHour(s.hour ?? 12); G.atmos.timeFrozen = true; G.atmos.setWeather(s.weather || (s.rain ? 'rain' : 'clear'), true);
+    const pp = s.player || [s.pos[0], s.pos[2]];
+    P.pos.x = pp[0]; P.pos.z = pp[1];
+    for (let i = 0; i < 40; i++) window.__frame();
+    ph.enter();
+    const dx = s.look[0] - s.pos[0], dy = s.look[1] - s.pos[1], dz = s.look[2] - s.pos[2];
+    ph.pos.set(...s.pos); ph.anchor.set(...s.pos);
+    ph.yaw = Math.atan2(-dx, -dz); ph.pitch = Math.atan2(dy, Math.hypot(dx, dz)); ph.roll = 0; ph.fov = s.fov || 60;
+    R.adapt.reset = true;
+    for (let i = 0; i < 10; i++) window.__frame();
+    R.r.readRenderTargetPixels(R.adapt.ad[R.adapt.cur], 0, 0, 1, 1, px);
+    out.push(`${s.label}: ${px[0].toFixed(2)} (night ${G.atmos.night.toFixed(2)}, exp ${G.atmos.exposure.toFixed(2)})`);
+  }
+  if (ph.on) ph.exit();
+  G.atmos.timeFrozen = false;
+  return out;
+};

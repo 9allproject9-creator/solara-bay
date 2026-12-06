@@ -130,6 +130,10 @@ const focus = new THREE.Vector3();
 let frameErrors = 0;
 // cutscene camera: glide to the shot and hold it
 const _cutV = new THREE.Vector3(), _sunV = new THREE.Vector3(), _probeC = new THREE.Vector3();
+const _white = new THREE.Color(1, 1, 1);
+// eye adaptation: how strongly it corrects (0 off .. 1 full) and the log2 luminance of a typical view by day / night
+const AE = { strength: 0.4, day: -2.1, night: -5.1 };   // (measured: open views by day -1.5..-2, a street between towers -3.1, night streets -4.8..-5.5)
+G.AE = AE;
 const _lensHit = {};
 function updateCutCam(dt) {
   const c = G.cutCam, cam = G.camera;
@@ -231,10 +235,17 @@ function frameInner() {
   const gu = R.gradeU;
   // eye adaptation in the cockpit view: the dark cabin fills most of the frame, so the exposure opens up (more by
   // day, when the sunlit street outside sets it far above the shaded cabin)
+  // With the GPU eye adaptation (renderer.js AdaptPass) the exposure follows what is in view instead: it opens up in
+  // a tunnel, a shop or the cabin, closes down a little staring into the sun or over bright sand. The key (the log2
+  // luminance a typical view of that hour has) keeps the time-of-day table's look for ordinary views.
   {
-    const want = G.cam && G.cam.cockpit ? 1 + 0.6 * (1 - G.atmos.night * 0.6) : 1;
+    const ae = R.adapt ? AE.strength : 0;
+    const want = !ae && G.cam && G.cam.cockpit ? 1 + 0.6 * (1 - G.atmos.night * 0.6) : 1;
     G.adapt = (G.adapt || 1) + (want - (G.adapt || 1)) * Math.min(1, raw * 1.5);
     gu.uExposure.value = G.atmos.exposure * G.adapt;
+    gu.uAE.value = ae;
+    gu.uAEKey.value = AE.day + (AE.night - AE.day) * G.atmos.night;
+    if (R.adapt) R.adapt.dt = raw;
   }
   // speed blur from the car's speed (none in the cockpit view or when paused)
   {
@@ -282,6 +293,12 @@ function frameInner() {
     R.shafts.strength = sd.y > -0.02 && facing > 0 && !G.cam.underwater ? smoothstep(0.0, 0.5, facing) * onScreen * (0.35 + 0.65 * low) * smoothstep(-0.02, 0.08, sd.y) * clear * 1.4 : 0;
     R.shafts.mat.uniforms.uSun.value.set(_sunV.x * 0.5 + 0.5, _sunV.y * 0.5 + 0.5);
     gu.uRayCol.value.copy(G.atmos.sun.color).multiplyScalar(0.6);
+    // lens flare: the sun in the frame (its visibility, behind buildings or clouds, is measured on the GPU)
+    const fl = sd.y > -0.01 && facing > 0 && !G.cam.underwater && !G.cam.cockpit ? smoothstep(0.2, 0.7, facing) * (1 - smoothstep(0.85, 1.05, Math.max(Math.abs(_sunV.x), Math.abs(_sunV.y)))) * clear : 0;
+    R.shafts.flare = fl;
+    gu.uFlare.value = fl;
+    gu.uSunUV.value.set(_sunV.x * 0.5 + 0.5, _sunV.y * 0.5 + 0.5);
+    gu.uFlareCol.value.copy(G.atmos.sun.color).lerp(_white, 0.35);
   }
   R.render();
   if (G.photo && G.photo.wantShot) G.photo.saveShot(R.r.domElement);

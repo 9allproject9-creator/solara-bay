@@ -914,6 +914,9 @@ var ATMO = {
   uFogSunColor: { value: new THREE2.Color(0, 0, 0) },
   uFogHeightFalloff: { value: 45e-4 },
   uFogBase: { value: 0 },
+  // aerial perspective: how the haze's colour shifts looking away from the sun (cooler, bluer; violet at dusk), as a
+  // difference from fogColor so a material without it keeps the plain fog
+  uFogShade: { value: new THREE2.Vector3(0, 0, 0) },
   uNight: { value: 0 },
   uTime: { value: 0 },
   uSigTime: { value: 0 },
@@ -969,6 +972,7 @@ THREE2.ShaderChunk.fog_pars_fragment = /* glsl */
   uniform vec3 uFogSunColor;
   uniform float uFogHeightFalloff;
   uniform float uFogBase;
+  uniform vec3 uFogShade;
   varying vec3 vFogWorldPos;
 #endif`;
 THREE2.ShaderChunk.fog_fragment = /* glsl */
@@ -983,8 +987,8 @@ THREE2.ShaderChunk.fog_fragment = /* glsl */
     if ( abs( ry ) > 1e-3 ) fogInt *= ( 1.0 - exp( -ry ) ) / ry;
     float fogFactor = clamp( 1.0 - exp( -max( fogInt, 0.0 ) ), 0.0, 1.0 );
     vec3 fogDirN = fogRay / max( fogDist, 1e-3 );
-    float fogSun = pow( max( dot( fogDirN, uFogSunDir ), 0.0 ), 6.0 );
-    vec3 fogCol = fogColor + uFogSunColor * fogSun;
+    float fogMu = dot( fogDirN, uFogSunDir );
+    vec3 fogCol = fogColor + uFogShade * ( 0.5 - 0.5 * fogMu ) + uFogSunColor * pow( max( fogMu, 0.0 ), 6.0 );
     #ifdef FOG_ADDITIVE
       gl_FragColor.rgb *= ( 1.0 - fogFactor );
     #else
@@ -1045,6 +1049,7 @@ uniform vec3 uFogSunDir;
 uniform vec3 uFogSunColor;
 uniform float uFogHeightFalloff;
 uniform float uFogBase;
+uniform vec3 uFogShade;
 float fogFactorAt(vec3 wp) {
   vec3 fogRay = wp - cameraPosition;
   float fogDist = length(fogRay);
@@ -1056,7 +1061,8 @@ float fogFactorAt(vec3 wp) {
 }
 vec3 fogColorAt(vec3 wp) {
   vec3 d = normalize(wp - cameraPosition);
-  return fogColor + uFogSunColor * pow(max(dot(d, uFogSunDir), 0.0), 6.0);
+  float mu = dot(d, uFogSunDir);
+  return fogColor + uFogShade * (0.5 - 0.5 * mu) + uFogSunColor * pow(max(mu, 0.0), 6.0);
 }`
 );
 var GLSL_NOISE = (
@@ -1728,6 +1734,32 @@ var SunShaftPass = class extends Pass {
     });
     this.quad = new FullScreenQuad(this.mat);
     this.strength = 0;
+    this.visRT = new THREE3.WebGLRenderTarget(1, 1, { type: THREE3.HalfFloatType, depthBuffer: false });
+    this.visMat = new THREE3.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uSun: this.mat.uniforms.uSun, uAspect: this.mat.uniforms.uAspect },
+      vertexShader: FSV,
+      depthTest: false,
+      depthWrite: false,
+      fragmentShader: (
+        /* glsl */
+        `
+        uniform sampler2D tDiffuse, tDepth; uniform vec2 uSun; uniform float uAspect;
+        void main(){
+          float acc = 0.0;
+          for (int i = 0; i < 16; i++) {
+            float a = float(i) * 2.39996, r = sqrt((float(i) + 0.5) / 16.0) * 0.006;
+            vec2 p = uSun + vec2(cos(a) / uAspect, sin(a)) * r;
+            if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) continue;
+            float sky = step(0.99999, texture2D(tDepth, p).r);
+            float L = dot(texture2D(tDiffuse, p).rgb, vec3(0.2126, 0.7152, 0.0722));
+            acc += sky * clamp(L / 12.0, 0.0, 1.0);
+          }
+          gl_FragColor = vec4(vec3(acc / 16.0), 1.0);
+        }`
+      )
+    });
+    this.visQuad = new FullScreenQuad(this.visMat);
+    this.flare = 0;
   }
   setSize(w, h) {
     this.rt.setSize(Math.max(2, Math.floor(w / 4)), Math.max(2, Math.floor(h / 4)));
@@ -1735,6 +1767,12 @@ var SunShaftPass = class extends Pass {
   }
   render(renderer, writeBuffer, readBuffer) {
     const depth = readBuffer.depthTexture;
+    if (depth && this.flare > 0.01) {
+      this.visMat.uniforms.tDiffuse.value = readBuffer.texture;
+      this.visMat.uniforms.tDepth.value = depth;
+      renderer.setRenderTarget(this.visRT);
+      this.visQuad.render(renderer);
+    }
     if (!depth || this.strength < 0.03) {
       this.active = false;
       return;
@@ -1749,8 +1787,97 @@ var SunShaftPass = class extends Pass {
     this.rt.dispose();
     this.mat.dispose();
     this.quad.dispose();
+    this.visRT.dispose();
+    this.visMat.dispose();
+    this.visQuad.dispose();
   }
 };
+var AdaptPass = class extends Pass {
+  constructor() {
+    super();
+    this.needsSwap = false;
+    this.lumRT = new THREE3.WebGLRenderTarget(64, 64, { type: THREE3.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE3.LinearMipmapLinearFilter, magFilter: THREE3.LinearFilter });
+    const one = () => new THREE3.WebGLRenderTarget(1, 1, { type: THREE3.FloatType, depthBuffer: false, minFilter: THREE3.NearestFilter, magFilter: THREE3.NearestFilter });
+    this.ad = [one(), one()];
+    this.cur = 0;
+    this.dt = 1 / 60;
+    this.reset = true;
+    this.lumMat = new THREE3.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null } },
+      vertexShader: FSV,
+      depthTest: false,
+      depthWrite: false,
+      fragmentShader: (
+        /* glsl */
+        `
+        uniform sampler2D tDiffuse;
+        varying vec2 vUv;
+        void main(){
+          float s = 0.0;
+          for (int i = 0; i < 4; i++) {
+            vec2 o = (vec2(float(i & 1), float(i >> 1)) - 0.5) * (0.5 / 64.0);
+            vec3 c = texture2D(tDiffuse, vUv + o).rgb;
+            s += log2(clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.002, 60.0));
+          }
+          vec2 q = (vUv - 0.5) * vec2(1.0, 1.3);
+          float w = 1.0 - 0.75 * smoothstep(0.1, 0.62, length(q));
+          gl_FragColor = vec4(s * 0.25 * w, w, 0.0, 1.0);
+        }`
+      )
+    });
+    this.adMat = new THREE3.ShaderMaterial({
+      uniforms: { tLum: { value: null }, tPrev: { value: null }, uDt: { value: 0 }, uReset: { value: 1 } },
+      vertexShader: FSV,
+      depthTest: false,
+      depthWrite: false,
+      fragmentShader: (
+        /* glsl */
+        `
+        uniform sampler2D tLum, tPrev; uniform float uDt, uReset;
+        void main(){
+          vec4 m = textureLod(tLum, vec2(0.5), 6.0);
+          float cur = m.x / max(m.y, 1e-4);              // mean log2 luminance
+          float prev = texture2D(tPrev, vec2(0.5)).r;
+          if (uReset > 0.5 || !(prev == prev) || prev < -20.0 || prev > 20.0) prev = cur;
+          float speed = cur > prev ? 2.2 : 1.1;          // (log2 units: close down fast, open up slowly)
+          gl_FragColor = vec4(prev + (cur - prev) * (1.0 - exp(-uDt * speed)), 0.0, 0.0, 1.0);
+        }`
+      )
+    });
+    this.quad = new FullScreenQuad(null);
+  }
+  get texture() {
+    return this.ad[this.cur].texture;
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    this.lumMat.uniforms.tDiffuse.value = readBuffer.texture;
+    renderer.setRenderTarget(this.lumRT);
+    this.quad.material = this.lumMat;
+    this.quad.render(renderer);
+    const nx = 1 - this.cur;
+    this.adMat.uniforms.tLum.value = this.lumRT.texture;
+    this.adMat.uniforms.tPrev.value = this.ad[this.cur].texture;
+    this.adMat.uniforms.uDt.value = Math.min(0.25, this.dt);
+    this.adMat.uniforms.uReset.value = this.reset || this.dt > 0.25 ? 1 : 0;
+    renderer.setRenderTarget(this.ad[nx]);
+    this.quad.material = this.adMat;
+    this.quad.render(renderer);
+    this.cur = nx;
+    this.reset = false;
+  }
+  dispose() {
+    this.lumRT.dispose();
+    this.ad.forEach((t) => t.dispose());
+    this.lumMat.dispose();
+    this.adMat.dispose();
+    this.quad.dispose();
+  }
+};
+var BLACK1 = (() => {
+  const t = new THREE3.DataTexture(new Float32Array([0, 0, 0, 1]), 1, 1, THREE3.RGBAFormat, THREE3.FloatType);
+  t.needsUpdate = true;
+  return t;
+})();
 var SanitizeShader = {
   uniforms: { tDiffuse: { value: null } },
   vertexShader: (
@@ -1775,8 +1902,8 @@ var GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
     uExposure: { value: 1 },
-    uSat: { value: 1.16 },
-    uContrast: { value: 1.1 },
+    uSat: { value: 1.2 },
+    uContrast: { value: 1.15 },
     uVignette: { value: 0.32 },
     uTint: { value: new THREE3.Color(1, 1, 1) },
     // split toning (set per time of day in main.js): shadows lean cool, highlights warm
@@ -1794,7 +1921,18 @@ var GradeShader = {
     uLensRain: { value: 0 },
     uAspect: { value: 1 },
     uRays: { value: 0 },
-    uRayCol: { value: new THREE3.Color(1, 0.8, 0.55) }
+    uRayCol: { value: new THREE3.Color(1, 0.8, 0.55) },
+    // eye adaptation: exposure x clamp((key / adapted)^strength, min, max), adapted in log2 (AdaptPass)
+    tAdapt: { value: BLACK1 },
+    uAE: { value: 0 },
+    uAEKey: { value: 0 },
+    uAEMin: { value: 0.72 },
+    uAEMax: { value: 1.5 },
+    // lens flare from the sun (visibility from SunShaftPass)
+    tSunVis: { value: BLACK1 },
+    uSunUV: { value: new THREE3.Vector2(0.5, 0.5) },
+    uFlare: { value: 0 },
+    uFlareCol: { value: new THREE3.Color(1, 0.75, 0.5) }
   },
   vertexShader: (
     /* glsl */
@@ -1809,6 +1947,33 @@ var GradeShader = {
     uniform float uExposure, uSat, uContrast, uVignette, uDamage, uGrain, uTime, uCA, uFlash, uDesat, uWater, uSpeedBlur, uRays, uLensRain, uAspect;
     uniform vec3 uTint, uShTint, uHiTint, uRayCol;
     uniform sampler2D tRays;
+    uniform sampler2D tAdapt, tSunVis;
+    uniform float uAE, uAEKey, uAEMin, uAEMax, uFlare;
+    uniform vec2 uSunUV;
+    uniform vec3 uFlareCol;
+    // lens flare: ghosts strung along the line from the sun through the middle of the frame (each a soft disc with a
+    // brighter rim, tinted the way coated glass tints them), a faint ring, and a thin horizontal streak through the sun
+    vec3 lensFlare(vec2 uv){
+      float vis = texture2D(tSunVis, vec2(0.5)).r * uFlare;
+      if (vis < 0.002) return vec3(0.0);
+      vec2 asp = vec2(uAspect, 1.0), sp = uSunUV, toC = vec2(0.5) - sp;
+      vec3 acc = vec3(0.0);
+      for (int k = 0; k < 6; k++) {
+        float fk = float(k);
+        float g = k == 0 ? 0.42 : k == 1 ? 0.78 : k == 2 ? 1.18 : k == 3 ? 1.42 : k == 4 ? 1.85 : 2.35;
+        float r = k == 0 ? 0.035 : k == 1 ? 0.06 : k == 2 ? 0.022 : k == 3 ? 0.11 : k == 4 ? 0.045 : 0.16;
+        vec3 tint = k == 0 ? vec3(1.0, 0.6, 0.25) : k == 1 ? vec3(0.35, 0.9, 0.75) : k == 2 ? vec3(1.0, 0.85, 0.5)
+                  : k == 3 ? vec3(0.55, 0.45, 1.0) : k == 4 ? vec3(0.4, 1.0, 0.5) : vec3(1.0, 0.45, 0.6);
+        float d = length((uv - (sp + toC * g)) * asp);
+        float disc = smoothstep(r, r * 0.82, d) * (0.35 + 0.65 * smoothstep(r * 0.3, r * 0.95, d));
+        acc += tint * disc * (k == 5 ? 0.05 : 0.11) / (1.0 + fk * 0.15);
+      }
+      float ring = length((uv - (0.5 - toC * 0.2)) * asp);
+      acc += vec3(0.6, 0.75, 1.0) * smoothstep(0.03, 0.0, abs(ring - 0.42)) * 0.03;
+      float dy = abs(uv.y - sp.y), dx = abs(uv.x - sp.x) * uAspect;
+      acc += uFlareCol * exp(-dy * 260.0) * exp(-dx * 2.6) * 0.5;
+      return acc * vis;
+    }
     varying vec2 vUv;
     float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
     // raindrops on the lens: a grid of cells, a few of which hold a bead that forms, creeps down and dries. A bead is
@@ -1869,7 +2034,10 @@ var GradeShader = {
         c = mix(c, acc / wsum, smoothstep(0.0, 0.15, k));
       }
       if (uRays > 0.001) c += texture2D(tRays, vUv).rgb * uRayCol * uRays;
-      c *= uExposure * uTint;
+      if (uFlare > 0.001) c += lensFlare(vUv) * uFlareCol * 2.0;
+      float ae = 1.0;
+      if (uAE > 0.0) ae = clamp(exp2((uAEKey - texture2D(tAdapt, vec2(0.5)).r) * uAE), uAEMin, uAEMax);
+      c *= uExposure * uTint * ae;
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c *= mix(uShTint, vec3(1.0), smoothstep(0.02, 0.45, l));
       c *= mix(vec3(1.0), uHiTint, smoothstep(0.35, 2.2, l));
@@ -1933,6 +2101,8 @@ var Renderer = class {
       this.shafts = new SunShaftPass();
       c.addPass(this.shafts);
     }
+    this.adapt = new AdaptPass();
+    c.addPass(this.adapt);
     this.ao = null;
     if (q.ao && G.settings.ao !== false) {
       this.ao = new AOPass(this.camera);
@@ -1991,6 +2161,9 @@ var Renderer = class {
     const sh = this.shafts;
     this.grade.uniforms.uRays.value = sh && sh.active !== false ? sh.strength : 0;
     if (sh) this.grade.uniforms.tRays.value = sh.rt.texture;
+    this.grade.uniforms.tSunVis.value = sh ? sh.visRT.texture : BLACK1;
+    if (!sh) this.grade.uniforms.uFlare.value = 0;
+    if (this.adapt) this.grade.uniforms.tAdapt.value = this.adapt.texture;
     this.composer.render();
   }
 };
@@ -2303,9 +2476,9 @@ var K = [
   [6.4, "#2c4f8e", "#f2a06e", "#ff9a5c", 1.35, "#7d8fb8", "#3a2a22", 0.65, 1.08, 0.22, "#ffc6a0", "#6a5068", "#ff8a50"],
   [7.6, "#2f6cd0", "#d6dcea", "#ffd6a8", 3, "#adbcd6", "#725a42", 0.7, 1, 0, "#fff4e6", "#8a96aa", "#ffd2a0"],
   [12, "#1d61da", "#c4d8ee", "#fff0d6", 3.8, "#b2c2d8", "#7a6248", 0.74, 0.95, 0, "#ffffff", "#9aa6b8", "#fff0dc"],
-  [16.6, "#2a5fc4", "#e0d6c8", "#ffdcaa", 3.4, "#b6bfd2", "#7a6246", 0.72, 0.98, 0, "#fff1dc", "#9a9aa8", "#ffdcac"],
+  [16.6, "#2a5fc4", "#e6cdb0", "#ffd8a0", 3.4, "#aebbd6", "#7a6246", 0.72, 0.98, 0, "#fff1dc", "#9a9aa8", "#ffd2a0"],
   [17.9, "#38498e", "#ffa266", "#ff8239", 1.9, "#9a90b0", "#4d3a2c", 0.66, 1.03, 0.06, "#ffc08a", "#7a5a6a", "#ff8a40"],
-  [18.7, "#2a2c66", "#d9775c", "#ff6a32", 0.55, "#6a5f86", "#2c2226", 0.56, 1.05, 0.35, "#f79270", "#4a3448", "#ff6a34"],
+  [18.7, "#262b6a", "#d9775c", "#ff6a32", 0.62, "#56609a", "#2a2430", 0.56, 1.05, 0.35, "#f79270", "#4a3448", "#ff6a34"],
   [19.6, "#0d1238", "#4a2f58", "#a8bcff", 0.24, "#33305a", "#1a1214", 0.8, 1.2, 0.82, "#5a3f66", "#141226", "#40203a"],
   [21, "#03061a", "#171e3c", "#a8bcff", 0.42, "#2a3160", "#221813", 1.15, 1.32, 1, "#2c3655", "#0a0e18", "#000000"],
   [24, "#02040b", "#0d1528", "#a8bcff", 0.46, "#28305a", "#1e1512", 1.15, 1.32, 1, "#2a3550", "#0a0e18", "#000000"]
@@ -2345,7 +2518,7 @@ void main(){
 var SKY_FRAG = (
   /* glsl */
   `
-uniform vec3 uSunDir, uMoonDir, uZenith, uHorizon, uGround, uSunGlow, uSunDisk, uCloudLit, uCloudDark, uFogCol;
+uniform vec3 uSunDir, uMoonDir, uZenith, uHorizon, uGround, uSunGlow, uSunDisk, uCloudLit, uCloudDark, uFogCol, uHorShade;
 uniform float uNight, uCloudCover, uTime, uFlash, uEnvPass, uDusk, uVol;
 uniform sampler2D tClouds;
 varying vec3 vDir;
@@ -2354,8 +2527,14 @@ void main(){
   vec3 d = normalize(vDir);
   float y = d.y;
   float h = max(y, 0.0);
-  vec3 col = mix(uHorizon, uZenith, pow(h, 0.5));
+  // the horizon away from the sun is cooler than toward it (violet and blue at dusk, opposite the orange)
+  float awayS = 0.5 - 0.5 * dot(normalize(d.xz + 1e-5), normalize(uSunDir.xz + 1e-5));
+  vec3 horC = uHorizon + uHorShade * awayS;
+  vec3 col = mix(horC, uZenith, pow(h, 0.5));
   float below = smoothstep(0.0, -0.22, y);
+  // the volumetric clouds (engine/clouds.js): rgb what they scatter toward us, a what still shows through
+  vec4 vc = vec4(0.0, 0.0, 0.0, 1.0);
+  if (uVol > 0.5 && y > -0.03) vc = texture2D(tClouds, vec2(fract(atan(d.z, d.x) * 0.15915494), sqrt(max(y, 0.0))));
   col = mix(col, uGround, below);
   float mu = dot(d, uSunDir);
   float sunUp = smoothstep(-0.14, 0.04, uSunDir.y);
@@ -2382,7 +2561,9 @@ void main(){
   float envDim = uEnvPass > 0.5 ? 0.12 : 1.0;
   col += vec3(0.92, 0.94, 1.0) * (disk * 2.6 * crater * envDim + pow(max(md, 0.0), 350.0) * 0.3 * envDim + pow(max(md, 0.0), 24.0) * 0.04) * uNight * moonUp;
   float sdisk = smoothstep(0.99962, 0.99984, mu);
-  col += uSunDisk * sdisk * sunUp * (uEnvPass > 0.5 ? 0.12 : 1.0) * (1.0 - smoothstep(0.75, 1.0, uCloudCover) * 0.9);
+  // (a thick cloud hides the sun outright: the disk is so bright that what little light gets through would still
+  // show it as a pale coin)
+  col += uSunDisk * sdisk * sunUp * (uEnvPass > 0.5 ? 0.12 : 1.0) * (1.0 - smoothstep(0.75, 1.0, uCloudCover) * 0.9) * smoothstep(0.04, 0.55, vc.a);
   if (y > -0.02) {
     float yy = max(y, 0.0);
     vec2 cp = d.xz / (yy + 0.12) * 0.85;
@@ -2405,14 +2586,11 @@ void main(){
     col = mix(col, cl, c * 0.93);
   }
   if (uVol > 0.5 && y > -0.03) {
-    // the volumetric clouds (engine/clouds.js): rgb what they scatter toward us, a what still shows through
-    vec2 puv = vec2(fract(atan(d.z, d.x) * 0.15915494), sqrt(max(y, 0.0)));
-    vec4 vc = texture2D(tClouds, puv);
     float hz = smoothstep(-0.03, 0.004, y);
     col = col * mix(1.0, vc.a, hz) + vc.rgb * hz;
     col += uFlash * vec3(0.7, 0.75, 1.0) * (1.0 - vc.a) * hz * 1.6;   // lightning inside the clouds
   }
-  col = mix(col, uFogCol, exp(-h * 16.0) * 0.8 * (1.0 - below));
+  col = mix(col, uFogCol + uHorShade * awayS, exp(-h * 16.0) * 0.8 * (1.0 - below));
   col += uFlash * vec3(0.55, 0.6, 0.8) * (0.4 + 0.6 * h);
   gl_FragColor = vec4(col, 1.0);
 }`
@@ -2500,6 +2678,7 @@ var Atmosphere = class {
       uCloudLit: { value: new THREE5.Color() },
       uCloudDark: { value: new THREE5.Color() },
       uFogCol: { value: new THREE5.Color() },
+      uHorShade: { value: new THREE5.Vector3() },
       uNight: { value: 0 },
       uCloudCover: { value: 0.35 },
       uTime: { value: 0 },
@@ -2683,10 +2862,17 @@ var Atmosphere = class {
     const fog = this.scene.fog;
     fog.color.copy(c.hor);
     U.uFogCol.value.copy(c.hor);
-    fog.density = 78e-5 * w.fog * (1 + s.night * 0.25) * (hw2 ? hw2.fogK : 1);
+    fog.density = 62e-5 * w.fog * (1 + s.night * 0.25) * (hw2 ? hw2.fogK : 1);
+    {
+      const low = smoothstep(0.75, 0.06, elev) * smoothstep(-0.16, 0, elev);
+      const amt = (0.12 + 0.72 * low) * (1 - dk * 0.85);
+      _tc.copy(c.zen).lerp(c.hor, 0.3).sub(c.hor).multiplyScalar(amt);
+      ATMO.uFogShade.value.set(_tc.r, _tc.g, _tc.b);
+      U.uHorShade.value.set(_tc.r, _tc.g, _tc.b).multiplyScalar(0.8);
+    }
     ATMO.uFogSunDir.value.copy(this.sunDir);
     ATMO.uLightDir.value.copy(this.lightDir);
-    ATMO.uFogSunColor.value.copy(U.uSunGlow.value).multiplyScalar(0.45 * smoothstep(-0.14, 0.04, elev));
+    ATMO.uFogSunColor.value.copy(U.uSunGlow.value).multiplyScalar(0.38 * smoothstep(-0.14, 0.04, elev));
     const nightF = clamp(s.night + dk * 0.25, 0, 1);
     ATMO.uNight.value = nightF;
     ATMO.uGlint.value = 0.12 + 0.28 * nightF;
@@ -3583,7 +3769,7 @@ uniform float uWet;
 ${GLSL_NOISE}`).replace("#include <color_fragment>", `#include <color_fragment>
         vec2 sp = vWP.xz;
         float rip = sin(dot(sp, vec2(0.7, 0.5)) * 2.4 + vnoise(sp * 0.3) * 5.0) * 0.5 + 0.5;
-        vec3 sand = vec3(0.74, 0.64, 0.46) * (0.86 + 0.16 * fbm3(sp * 0.2)) * (0.95 + 0.06 * rip);
+        vec3 sand = vec3(0.58, 0.48, 0.33) * (0.86 + 0.16 * fbm3(sp * 0.2)) * (0.95 + 0.06 * rip);
         float wetLine = smoothstep(${(SEA_LEVEL + 0.35).toFixed(2)}, ${(SEA_LEVEL + 0.02).toFixed(2)}, vWP.y);
         float wetAll = max(wetLine, uWet * 0.6);
         sand = mix(sand, sand * vec3(0.55, 0.5, 0.45), wetAll);
@@ -49423,6 +49609,9 @@ var frameErrors = 0;
 var _cutV = new THREE51.Vector3();
 var _sunV = new THREE51.Vector3();
 var _probeC = new THREE51.Vector3();
+var _white = new THREE51.Color(1, 1, 1);
+var AE = { strength: 0.4, day: -2.1, night: -5.1 };
+G.AE = AE;
 var _lensHit = {};
 function updateCutCam(dt) {
   const c = G.cutCam, cam = G.camera;
@@ -49544,9 +49733,13 @@ function frameInner() {
   if (G.audio) G.audio.update(raw);
   const gu = R2.gradeU;
   {
-    const want = G.cam && G.cam.cockpit ? 1 + 0.6 * (1 - G.atmos.night * 0.6) : 1;
+    const ae = R2.adapt ? AE.strength : 0;
+    const want = !ae && G.cam && G.cam.cockpit ? 1 + 0.6 * (1 - G.atmos.night * 0.6) : 1;
     G.adapt = (G.adapt || 1) + (want - (G.adapt || 1)) * Math.min(1, raw * 1.5);
     gu.uExposure.value = G.atmos.exposure * G.adapt;
+    gu.uAE.value = ae;
+    gu.uAEKey.value = AE.day + (AE.night - AE.day) * G.atmos.night;
+    if (R2.adapt) R2.adapt.dt = raw;
   }
   {
     const v = G.player && G.player.vehicle;
@@ -49589,6 +49782,11 @@ function frameInner() {
     R2.shafts.strength = sd.y > -0.02 && facing > 0 && !G.cam.underwater ? smoothstep(0, 0.5, facing) * onScreen * (0.35 + 0.65 * low) * smoothstep(-0.02, 0.08, sd.y) * clear * 1.4 : 0;
     R2.shafts.mat.uniforms.uSun.value.set(_sunV.x * 0.5 + 0.5, _sunV.y * 0.5 + 0.5);
     gu.uRayCol.value.copy(G.atmos.sun.color).multiplyScalar(0.6);
+    const fl = sd.y > -0.01 && facing > 0 && !G.cam.underwater && !G.cam.cockpit ? smoothstep(0.2, 0.7, facing) * (1 - smoothstep(0.85, 1.05, Math.max(Math.abs(_sunV.x), Math.abs(_sunV.y)))) * clear : 0;
+    R2.shafts.flare = fl;
+    gu.uFlare.value = fl;
+    gu.uSunUV.value.set(_sunV.x * 0.5 + 0.5, _sunV.y * 0.5 + 0.5);
+    gu.uFlareCol.value.copy(G.atmos.sun.color).lerp(_white, 0.35);
   }
   R2.render();
   if (G.photo && G.photo.wantShot) G.photo.saveShot(R2.r.domElement);

@@ -259,7 +259,7 @@ function sandMaterial() {
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 sp = vWP.xz;
         float rip = sin(dot(sp, vec2(0.7, 0.5)) * 2.4 + vnoise(sp * 0.3) * 5.0) * 0.5 + 0.5;
-        vec3 sand = vec3(0.74, 0.64, 0.46) * (0.86 + 0.16 * fbm3(sp * 0.2)) * (0.95 + 0.06 * rip);
+        vec3 sand = vec3(0.58, 0.48, 0.33) * (0.86 + 0.16 * fbm3(sp * 0.2)) * (0.95 + 0.06 * rip);
         float wetLine = smoothstep(${(SEA_LEVEL + 0.35).toFixed(2)}, ${(SEA_LEVEL + 0.02).toFixed(2)}, vWP.y);
         float wetAll = max(wetLine, uWet * 0.6);
         sand = mix(sand, sand * vec3(0.55, 0.5, 0.45), wetAll);

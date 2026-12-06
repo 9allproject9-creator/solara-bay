@@ -8,6 +8,9 @@ export const ATMO = {
   uFogSunColor: { value: new THREE.Color(0, 0, 0) },
   uFogHeightFalloff: { value: 0.0045 },
   uFogBase: { value: 0 },
+  // aerial perspective: how the haze's colour shifts looking away from the sun (cooler, bluer; violet at dusk), as a
+  // difference from fogColor so a material without it keeps the plain fog
+  uFogShade: { value: new THREE.Vector3(0, 0, 0) },
   uNight: { value: 0 },
   uTime: { value: 0 },
   uSigTime: { value: 0 },
@@ -58,6 +61,7 @@ THREE.ShaderChunk.fog_pars_fragment = /* glsl */`
   uniform vec3 uFogSunColor;
   uniform float uFogHeightFalloff;
   uniform float uFogBase;
+  uniform vec3 uFogShade;
   varying vec3 vFogWorldPos;
 #endif`;
 THREE.ShaderChunk.fog_fragment = /* glsl */`
@@ -71,8 +75,8 @@ THREE.ShaderChunk.fog_fragment = /* glsl */`
     if ( abs( ry ) > 1e-3 ) fogInt *= ( 1.0 - exp( -ry ) ) / ry;
     float fogFactor = clamp( 1.0 - exp( -max( fogInt, 0.0 ) ), 0.0, 1.0 );
     vec3 fogDirN = fogRay / max( fogDist, 1e-3 );
-    float fogSun = pow( max( dot( fogDirN, uFogSunDir ), 0.0 ), 6.0 );
-    vec3 fogCol = fogColor + uFogSunColor * fogSun;
+    float fogMu = dot( fogDirN, uFogSunDir );
+    vec3 fogCol = fogColor + uFogShade * ( 0.5 - 0.5 * fogMu ) + uFogSunColor * pow( max( fogMu, 0.0 ), 6.0 );
     #ifdef FOG_ADDITIVE
       gl_FragColor.rgb *= ( 1.0 - fogFactor );
     #else
@@ -136,6 +140,7 @@ uniform vec3 uFogSunDir;
 uniform vec3 uFogSunColor;
 uniform float uFogHeightFalloff;
 uniform float uFogBase;
+uniform vec3 uFogShade;
 float fogFactorAt(vec3 wp) {
   vec3 fogRay = wp - cameraPosition;
   float fogDist = length(fogRay);
@@ -147,7 +152,8 @@ float fogFactorAt(vec3 wp) {
 }
 vec3 fogColorAt(vec3 wp) {
   vec3 d = normalize(wp - cameraPosition);
-  return fogColor + uFogSunColor * pow(max(dot(d, uFogSunDir), 0.0), 6.0);
+  float mu = dot(d, uFogSunDir);
+  return fogColor + uFogShade * (0.5 - 0.5 * mu) + uFogSunColor * pow(max(mu, 0.0), 6.0);
 }`;
 
 export const FOG_UNIFORMS = () => THREE.UniformsUtils.merge([THREE.UniformsLib.fog]);

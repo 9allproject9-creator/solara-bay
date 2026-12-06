@@ -14,9 +14,9 @@ const K = [
   [6.4, '#2c4f8e', '#f2a06e', '#ff9a5c', 1.35, '#7d8fb8', '#3a2a22', 0.65, 1.08, 0.22, '#ffc6a0', '#6a5068', '#ff8a50'],
   [7.6, '#2f6cd0', '#d6dcea', '#ffd6a8', 3.0, '#adbcd6', '#725a42', 0.7, 1.0, 0.0, '#fff4e6', '#8a96aa', '#ffd2a0'],
   [12.0, '#1d61da', '#c4d8ee', '#fff0d6', 3.8, '#b2c2d8', '#7a6248', 0.74, 0.95, 0.0, '#ffffff', '#9aa6b8', '#fff0dc'],
-  [16.6, '#2a5fc4', '#e0d6c8', '#ffdcaa', 3.4, '#b6bfd2', '#7a6246', 0.72, 0.98, 0.0, '#fff1dc', '#9a9aa8', '#ffdcac'],
+  [16.6, '#2a5fc4', '#e6cdb0', '#ffd8a0', 3.4, '#aebbd6', '#7a6246', 0.72, 0.98, 0.0, '#fff1dc', '#9a9aa8', '#ffd2a0'],
   [17.9, '#38498e', '#ffa266', '#ff8239', 1.9, '#9a90b0', '#4d3a2c', 0.66, 1.03, 0.06, '#ffc08a', '#7a5a6a', '#ff8a40'],
-  [18.7, '#2a2c66', '#d9775c', '#ff6a32', 0.55, '#6a5f86', '#2c2226', 0.56, 1.05, 0.35, '#f79270', '#4a3448', '#ff6a34'],
+  [18.7, '#262b6a', '#d9775c', '#ff6a32', 0.62, '#56609a', '#2a2430', 0.56, 1.05, 0.35, '#f79270', '#4a3448', '#ff6a34'],
   [19.6, '#0d1238', '#4a2f58', '#a8bcff', 0.24, '#33305a', '#1a1214', 0.8, 1.2, 0.82, '#5a3f66', '#141226', '#40203a'],
   [21.0, '#03061a', '#171e3c', '#a8bcff', 0.42, '#2a3160', '#221813', 1.15, 1.32, 1.0, '#2c3655', '#0a0e18', '#000000'],
   [24.0, '#02040b', '#0d1528', '#a8bcff', 0.46, '#28305a', '#1e1512', 1.15, 1.32, 1.0, '#2a3550', '#0a0e18', '#000000'],
@@ -44,7 +44,7 @@ void main(){
   gl_Position = p.xyww;
 }`;
 const SKY_FRAG = /* glsl */`
-uniform vec3 uSunDir, uMoonDir, uZenith, uHorizon, uGround, uSunGlow, uSunDisk, uCloudLit, uCloudDark, uFogCol;
+uniform vec3 uSunDir, uMoonDir, uZenith, uHorizon, uGround, uSunGlow, uSunDisk, uCloudLit, uCloudDark, uFogCol, uHorShade;
 uniform float uNight, uCloudCover, uTime, uFlash, uEnvPass, uDusk, uVol;
 uniform sampler2D tClouds;
 varying vec3 vDir;
@@ -53,8 +53,14 @@ void main(){
   vec3 d = normalize(vDir);
   float y = d.y;
   float h = max(y, 0.0);
-  vec3 col = mix(uHorizon, uZenith, pow(h, 0.5));
+  // the horizon away from the sun is cooler than toward it (violet and blue at dusk, opposite the orange)
+  float awayS = 0.5 - 0.5 * dot(normalize(d.xz + 1e-5), normalize(uSunDir.xz + 1e-5));
+  vec3 horC = uHorizon + uHorShade * awayS;
+  vec3 col = mix(horC, uZenith, pow(h, 0.5));
   float below = smoothstep(0.0, -0.22, y);
+  // the volumetric clouds (engine/clouds.js): rgb what they scatter toward us, a what still shows through
+  vec4 vc = vec4(0.0, 0.0, 0.0, 1.0);
+  if (uVol > 0.5 && y > -0.03) vc = texture2D(tClouds, vec2(fract(atan(d.z, d.x) * 0.15915494), sqrt(max(y, 0.0))));
   col = mix(col, uGround, below);
   float mu = dot(d, uSunDir);
   float sunUp = smoothstep(-0.14, 0.04, uSunDir.y);
@@ -81,7 +87,9 @@ void main(){
   float envDim = uEnvPass > 0.5 ? 0.12 : 1.0;
   col += vec3(0.92, 0.94, 1.0) * (disk * 2.6 * crater * envDim + pow(max(md, 0.0), 350.0) * 0.3 * envDim + pow(max(md, 0.0), 24.0) * 0.04) * uNight * moonUp;
   float sdisk = smoothstep(0.99962, 0.99984, mu);
-  col += uSunDisk * sdisk * sunUp * (uEnvPass > 0.5 ? 0.12 : 1.0) * (1.0 - smoothstep(0.75, 1.0, uCloudCover) * 0.9);
+  // (a thick cloud hides the sun outright: the disk is so bright that what little light gets through would still
+  // show it as a pale coin)
+  col += uSunDisk * sdisk * sunUp * (uEnvPass > 0.5 ? 0.12 : 1.0) * (1.0 - smoothstep(0.75, 1.0, uCloudCover) * 0.9) * smoothstep(0.04, 0.55, vc.a);
   if (y > -0.02) {
     float yy = max(y, 0.0);
     vec2 cp = d.xz / (yy + 0.12) * 0.85;
@@ -104,14 +112,11 @@ void main(){
     col = mix(col, cl, c * 0.93);
   }
   if (uVol > 0.5 && y > -0.03) {
-    // the volumetric clouds (engine/clouds.js): rgb what they scatter toward us, a what still shows through
-    vec2 puv = vec2(fract(atan(d.z, d.x) * 0.15915494), sqrt(max(y, 0.0)));
-    vec4 vc = texture2D(tClouds, puv);
     float hz = smoothstep(-0.03, 0.004, y);
     col = col * mix(1.0, vc.a, hz) + vc.rgb * hz;
     col += uFlash * vec3(0.7, 0.75, 1.0) * (1.0 - vc.a) * hz * 1.6;   // lightning inside the clouds
   }
-  col = mix(col, uFogCol, exp(-h * 16.0) * 0.8 * (1.0 - below));
+  col = mix(col, uFogCol + uHorShade * awayS, exp(-h * 16.0) * 0.8 * (1.0 - below));
   col += uFlash * vec3(0.55, 0.6, 0.8) * (0.4 + 0.6 * h);
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -195,6 +200,7 @@ export class Atmosphere {
       uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uGround: { value: new THREE.Color() },
       uSunGlow: { value: new THREE.Color() }, uSunDisk: { value: new THREE.Color() },
       uCloudLit: { value: new THREE.Color() }, uCloudDark: { value: new THREE.Color() }, uFogCol: { value: new THREE.Color() },
+      uHorShade: { value: new THREE.Vector3() },
       uNight: { value: 0 }, uCloudCover: { value: 0.35 }, uTime: { value: 0 }, uFlash: { value: 0 }, uEnvPass: { value: 0 }, uDusk: { value: 0 },
     };
     this.skyU = U;
@@ -364,10 +370,19 @@ export class Atmosphere {
     fog.color.copy(c.hor);
     U.uFogCol.value.copy(c.hor);
     // (far out over the open sea the haze thins, so the town reads across the water: highway.js fogK)
-    fog.density = 0.00078 * w.fog * (1 + s.night * 0.25) * (hw ? hw.fogK : 1);
+    fog.density = 0.00062 * w.fog * (1 + s.night * 0.25) * (hw ? hw.fogK : 1);
+    // aerial perspective: away from a low sun the haze turns toward the zenith's colour (violet-blue at dusk), a
+    // little bluer away from the sun all day; nothing at night or under a closed sky
+    {
+      const low = smoothstep(0.75, 0.06, elev) * smoothstep(-0.16, 0.0, elev);
+      const amt = (0.12 + 0.72 * low) * (1 - dk * 0.85);
+      _tc.copy(c.zen).lerp(c.hor, 0.3).sub(c.hor).multiplyScalar(amt);
+      ATMO.uFogShade.value.set(_tc.r, _tc.g, _tc.b);
+      U.uHorShade.value.set(_tc.r, _tc.g, _tc.b).multiplyScalar(0.8);
+    }
     ATMO.uFogSunDir.value.copy(this.sunDir);
     ATMO.uLightDir.value.copy(this.lightDir);
-    ATMO.uFogSunColor.value.copy(U.uSunGlow.value).multiplyScalar(0.45 * smoothstep(-0.14, 0.04, elev));
+    ATMO.uFogSunColor.value.copy(U.uSunGlow.value).multiplyScalar(0.38 * smoothstep(-0.14, 0.04, elev));
 
     // shared material uniforms
     const nightF = clamp(s.night + dk * 0.25, 0, 1);
